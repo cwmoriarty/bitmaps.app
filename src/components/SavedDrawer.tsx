@@ -145,6 +145,7 @@ export function SavedDrawer({
                   ['flightsim', 'MS FLIGHT SIM'],
                   ['battlehawks', 'BATTLEHAWKS 42'],
                   ['f15', 'F-15 SE III'],
+                  ['falcon4', 'FALCON 4.0'],
                   ['pmtiles', 'R2 PMTILES'],
                 ] as const
               ).map(([preset, label]) => (

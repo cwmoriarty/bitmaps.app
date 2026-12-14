@@ -55,6 +55,7 @@ export type MapStylePreset =
   | 'flightsim'
   | 'battlehawks'
   | 'f15'
+  | 'falcon4'
   | 'pmtiles';
 export type DisplayMode = 'vga' | 'ega' | 'cga';
 export type ResolutionMode = 'scaled' | 'hd';

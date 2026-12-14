@@ -185,6 +185,21 @@ function getEmulatorPalette(
     };
   }
 
+  if (preset === 'falcon4') {
+    return {
+      bg: '#4e5d42',
+      water: '#103554',
+      waterLine: '#6ea8c9',
+      park: '#364a2e',
+      boundary: '#ff4444',
+      roadMinor: '#3c4237',
+      roadMajor: '#696e5f',
+      highway: '#c9c29b',
+      label: '#66ff66',
+      labelHalo: '#000000',
+    };
+  }
+
   // TIGER/Line 1990s US Census vector plot (default)
   return isDark
     ? {
@@ -337,8 +352,8 @@ export function resolveMapStyle(
           'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 14, 3.5],
         },
       },
-      // Flat-shaded DOS vector buildings in Flight Simulator / Battlehawks / F-15 modes
-      ...(preset === 'flightsim' || preset === 'battlehawks' || preset === 'f15'
+      // Flat-shaded DOS vector buildings in Flight Simulator / Battlehawks / F-15 / Falcon 4.0 modes
+      ...(preset === 'flightsim' || preset === 'battlehawks' || preset === 'f15' || preset === 'falcon4'
         ? ([
             {
               id: 'fs-buildings',
@@ -350,11 +365,13 @@ export function resolveMapStyle(
                 'fill-extrusion-color':
                   displayMode === 'cga'
                     ? '#ff55ff'
-                    : preset === 'f15'
-                      ? '#8f7d5e'
-                      : preset === 'battlehawks'
-                        ? '#7a725c'
-                        : '#aaaaaa',
+                    : preset === 'falcon4'
+                      ? '#6d7564'
+                      : preset === 'f15'
+                        ? '#8f7d5e'
+                        : preset === 'battlehawks'
+                          ? '#7a725c'
+                          : '#aaaaaa',
                 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 18],
                 'fill-extrusion-opacity': 0.95,
               },

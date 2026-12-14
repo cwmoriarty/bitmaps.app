@@ -338,6 +338,7 @@ export function App() {
                   ['flightsim', 'MS FLIGHT SIM'],
                   ['battlehawks', 'BATTLEHAWKS 42'],
                   ['f15', 'F-15 SE III'],
+                  ['falcon4', 'FALCON 4.0'],
                 ] as const
               ).map(([preset, label]) => (
                 <button
@@ -381,12 +382,21 @@ export function App() {
         </header>
       )}
 
-      {/* DOS Flight Simulator / Battlehawks 1942 / F-15 Strike Eagle III cockpit */}
-      {(stylePreset === 'flightsim' || stylePreset === 'battlehawks' || stylePreset === 'f15') && (
+      {/* DOS Flight Simulator / Battlehawks 1942 / F-15 Strike Eagle III / Falcon 4.0 cockpit */}
+      {(stylePreset === 'flightsim' ||
+        stylePreset === 'battlehawks' ||
+        stylePreset === 'f15' ||
+        stylePreset === 'falcon4') && (
         <FlightSimHUD
           mapRef={mapRef}
           variant={
-            stylePreset === 'f15' ? 'f15' : stylePreset === 'battlehawks' ? 'battlehawks' : 'msfs'
+            stylePreset === 'falcon4'
+              ? 'falcon4'
+              : stylePreset === 'f15'
+                ? 'f15'
+                : stylePreset === 'battlehawks'
+                  ? 'battlehawks'
+                  : 'msfs'
           }
           onExit={() => setStylePreset('tiger')}
         />
@@ -397,7 +407,8 @@ export function App() {
         !directionsOpen &&
         stylePreset !== 'flightsim' &&
         stylePreset !== 'battlehawks' &&
-        stylePreset !== 'f15' && (
+        stylePreset !== 'f15' &&
+        stylePreset !== 'falcon4' && (
         <PlaceSheet
           place={selectedPlace}
           isSaved={savedPlaces.some((p) => p.id === selectedPlace.id)}

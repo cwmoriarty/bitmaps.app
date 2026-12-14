@@ -291,7 +291,9 @@ export function MapView({
             ? 'BATTLEHAWKS 42'
             : stylePreset === 'f15'
               ? 'F-15 SE III'
-              : stylePreset === 'pmtiles'
+              : stylePreset === 'falcon4'
+                ? 'FALCON 4.0'
+                : stylePreset === 'pmtiles'
             ? 'R2 PMTILES'
             : 'TIGER';
 
