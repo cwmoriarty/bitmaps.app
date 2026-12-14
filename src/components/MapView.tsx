@@ -285,7 +285,9 @@ export function MapView({
         ? 'ARC/INFO'
         : stylePreset === 'flightsim'
           ? 'MS FLIGHT SIM'
-          : stylePreset === 'pmtiles'
+          : stylePreset === 'battlehawks'
+            ? 'BATTLEHAWKS 42'
+            : stylePreset === 'pmtiles'
             ? 'R2 PMTILES'
             : 'TIGER';
 

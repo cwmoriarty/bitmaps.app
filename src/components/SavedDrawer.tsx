@@ -142,6 +142,7 @@ export function SavedDrawer({
                   ['encarta98', 'ENCARTA 98'],
                   ['arcinfo', 'ARC/INFO'],
                   ['flightsim', 'MS FLIGHT SIM'],
+                  ['battlehawks', 'BATTLEHAWKS 42'],
                   ['pmtiles', 'R2 PMTILES'],
                 ] as const
               ).map(([preset, label]) => (

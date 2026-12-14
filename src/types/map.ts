@@ -47,6 +47,12 @@ export interface RouteResult {
   destination: Place;
 }
 
-export type MapStylePreset = 'tiger' | 'encarta98' | 'arcinfo' | 'flightsim' | 'pmtiles';
+export type MapStylePreset =
+  | 'tiger'
+  | 'encarta98'
+  | 'arcinfo'
+  | 'flightsim'
+  | 'battlehawks'
+  | 'pmtiles';
 export type DisplayMode = 'vga' | 'ega' | 'cga';
 export type ResolutionMode = 'scaled' | 'hd';

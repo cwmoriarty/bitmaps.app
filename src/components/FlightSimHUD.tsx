@@ -3,17 +3,21 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 
 interface FlightSimHUDProps {
   mapRef: React.MutableRefObject<MapLibreMap | null>;
+  variant: 'msfs' | 'battlehawks';
   onExit: () => void;
 }
 
 // Classic Microsoft Flight Simulator 4.0 starting airfield: Meigs Field, Chicago (KCGX)
 const MEIGS_FIELD = { lng: -87.6079, lat: 41.8589, heading: 360 };
+// Battlehawks 1942 Pacific Theater: Midway Atoll
+const MIDWAY_ATOLL = { lng: -177.3735, lat: 28.2072, heading: 270 };
 
-export function FlightSimHUD({ mapRef, onExit }: FlightSimHUDProps) {
+export function FlightSimHUD({ mapRef, variant, onExit }: FlightSimHUDProps) {
+  const isBattlehawks = variant === 'battlehawks';
   const [paused, setPaused] = useState(false);
   const [heading, setHeading] = useState(360);
-  const [airspeed, setAirspeed] = useState(115); // knots (Cessna 182 cruise)
-  const [altitude, setAltitude] = useState(1500); // feet MSL
+  const [airspeed, setAirspeed] = useState(isBattlehawks ? 185 : 115); // knots
+  const [altitude, setAltitude] = useState(isBattlehawks ? 2400 : 1500); // feet MSL
   const [vsi, setVsi] = useState(0); // ft/min
   const [throttle, setThrottle] = useState(72); // %
   const [bank, setBank] = useState(0); // degrees (-30..30)
@@ -149,22 +153,23 @@ export function FlightSimHUD({ mapRef, onExit }: FlightSimHUDProps) {
     return () => cancelAnimationFrame(rafId);
   }, [mapRef]);
 
-  const jumpToMeigs = () => {
+  const jumpToLandmark = () => {
     const map = mapRef.current;
     if (!map) return;
-    stateRef.current.heading = MEIGS_FIELD.heading;
-    stateRef.current.altitude = 900;
+    const target = isBattlehawks ? MIDWAY_ATOLL : MEIGS_FIELD;
+    stateRef.current.heading = target.heading;
+    stateRef.current.altitude = isBattlehawks ? 1800 : 900;
     stateRef.current.bank = 0;
     map.jumpTo({
-      center: [MEIGS_FIELD.lng, MEIGS_FIELD.lat],
-      bearing: MEIGS_FIELD.heading,
+      center: [target.lng, target.lat],
+      bearing: target.heading,
       pitch: 74,
-      zoom: 14.5,
+      zoom: isBattlehawks ? 13.5 : 14.5,
     });
-    setHeading(360);
-    setAltitude(900);
+    setHeading(target.heading);
+    setAltitude(stateRef.current.altitude);
     setBank(0);
-    setCoords({ lat: MEIGS_FIELD.lat, lng: MEIGS_FIELD.lng });
+    setCoords({ lat: target.lat, lng: target.lng });
   };
 
   const holdKey = (code: string) => ({
@@ -175,15 +180,40 @@ export function FlightSimHUD({ mapRef, onExit }: FlightSimHUDProps) {
 
   return (
     <>
-      <div className="fs-sky-band" aria-hidden="true" />
+      <div className={`fs-sky-band ${isBattlehawks ? 'bh-sky' : ''}`} aria-hidden="true" />
 
-      <section className="fs-cockpit" aria-label="Microsoft Flight Simulator Cockpit">
+      {isBattlehawks && (
+        <div className="bh-gunsight" aria-hidden="true">
+          <svg viewBox="0 0 120 120" width="120" height="120" shapeRendering="crispEdges">
+            <circle cx="60" cy="60" r="36" fill="none" stroke="#ffff55" strokeWidth="1.5" opacity="0.8" />
+            <circle cx="60" cy="60" r="14" fill="none" stroke="#ffff55" strokeWidth="1.5" opacity="0.8" />
+            <line x1="60" y1="12" x2="60" y2="46" stroke="#ffff55" strokeWidth="1.5" />
+            <line x1="60" y1="74" x2="60" y2="108" stroke="#ffff55" strokeWidth="1.5" />
+            <line x1="12" y1="60" x2="46" y2="60" stroke="#ffff55" strokeWidth="1.5" />
+            <line x1="74" y1="60" x2="108" y2="60" stroke="#ffff55" strokeWidth="1.5" />
+            <rect x="59" y="59" width="2" height="2" fill="#ff5555" />
+          </svg>
+        </div>
+      )}
+
+      <section
+        className={`fs-cockpit ${isBattlehawks ? 'bh-cockpit' : ''}`}
+        aria-label={isBattlehawks ? 'Battlehawks 1942 Cockpit' : 'Microsoft Flight Simulator Cockpit'}
+      >
         <div className="fs-cockpit-bar">
-          <span>MICROSOFT FLIGHT SIMULATOR // CESSNA 182</span>
-          <span className="vga-status-hide-sm">NAV1 113.90 · COM1 121.30 · WASD / ARROWS</span>
+          <span>
+            {isBattlehawks
+              ? 'BATTLEHAWKS 1942 // SBD DAUNTLESS'
+              : 'MICROSOFT FLIGHT SIMULATOR // CESSNA 182'}
+          </span>
+          <span className="vga-status-hide-sm">
+            {isBattlehawks
+              ? 'PACIFIC THEATER · AMMO 600 · FUEL 88%'
+              : 'NAV1 113.90 · COM1 121.30 · WASD / ARROWS'}
+          </span>
           <div style={{ display: 'flex', gap: 4 }}>
-            <button type="button" className="btn btn-sm" onClick={jumpToMeigs}>
-              MEIGS FIELD
+            <button type="button" className="btn btn-sm" onClick={jumpToLandmark}>
+              {isBattlehawks ? 'MIDWAY ATOLL' : 'MEIGS FIELD'}
             </button>
             <button type="button" className="btn btn-sm" onClick={onExit}>
               EXIT

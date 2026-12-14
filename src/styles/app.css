@@ -832,6 +832,24 @@ body,
   z-index: 6;
 }
 
+.fs-sky-band.bh-sky {
+  background: linear-gradient(180deg, #001f4d 0%, #1c4e80 65%, #7da6c4 100%);
+}
+
+.bh-gunsight {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 19;
+}
+
+.fs-cockpit.bh-cockpit {
+  background: #23261b;
+  color: #e0d8b0;
+}
+
 .app-shell[data-display='cga'] .fs-sky-band {
   background: #000000;
   border-bottom: 2px solid #55ffff;
