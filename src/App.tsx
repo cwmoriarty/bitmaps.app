@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { User } from 'firebase/auth';
 import { Moon, Square, Sun } from 'lucide-react';
+import { FlightSimHUD } from './components/FlightSimHUD';
 import { MapView } from './components/MapView';
 import { NavigationPanel } from './components/NavigationPanel';
 import { PlaceSheet } from './components/PlaceSheet';
@@ -333,6 +334,7 @@ export function App() {
                   ['tiger', 'TIGER'],
                   ['encarta98', 'ENCARTA 98'],
                   ['arcinfo', 'ARC/INFO'],
+                  ['flightsim', 'FS4 SIM'],
                 ] as const
               ).map(([preset, label]) => (
                 <button
@@ -376,8 +378,13 @@ export function App() {
         </header>
       )}
 
+      {/* DOS Flight Simulator cockpit */}
+      {stylePreset === 'flightsim' && (
+        <FlightSimHUD mapRef={mapRef} onExit={() => setStylePreset('tiger')} />
+      )}
+
       {/* Place info sheet */}
-      {selectedPlace && !directionsOpen && (
+      {selectedPlace && !directionsOpen && stylePreset !== 'flightsim' && (
         <PlaceSheet
           place={selectedPlace}
           isSaved={savedPlaces.some((p) => p.id === selectedPlace.id)}

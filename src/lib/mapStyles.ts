@@ -1,4 +1,4 @@
-import maplibregl, { type StyleSpecification } from 'maplibre-gl';
+import maplibregl, { type LayerSpecification, type StyleSpecification } from 'maplibre-gl';
 import { Protocol } from 'pmtiles';
 import type { DisplayMode, MapStylePreset, ResolutionMode } from '../types/map';
 import type { ColorScheme } from './theme';
@@ -125,6 +125,21 @@ function getEmulatorPalette(
     };
   }
 
+  if (preset === 'flightsim') {
+    return {
+      bg: '#1c5c2e',
+      water: '#0048aa',
+      waterLine: '#55ffff',
+      park: '#267a3e',
+      boundary: '#ffff55',
+      roadMinor: '#383838',
+      roadMajor: '#888888',
+      highway: '#ffff55',
+      label: '#ffffff',
+      labelHalo: '#000000',
+    };
+  }
+
   // TIGER/Line 1990s US Census vector plot (default)
   return isDark
     ? {
@@ -181,6 +196,7 @@ export function resolveMapStyle(
   return {
     version: 8,
     name: `bitmaps-${preset}-${displayMode}`,
+    projection: { type: 'mercator' },
     glyphs: OPENFREEMAP_GLYPHS,
     sources: {
       openmaptiles: {
@@ -276,6 +292,23 @@ export function resolveMapStyle(
           'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 14, 3.5],
         },
       },
+      // Flat-shaded DOS vector buildings in Flight Simulator mode
+      ...(preset === 'flightsim'
+        ? ([
+            {
+              id: 'fs-buildings',
+              type: 'fill-extrusion',
+              source: 'openmaptiles',
+              'source-layer': 'building',
+              minzoom: 12,
+              paint: {
+                'fill-extrusion-color': displayMode === 'cga' ? '#ff55ff' : '#aaaaaa',
+                'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 18],
+                'fill-extrusion-opacity': 0.95,
+              },
+            },
+          ] as LayerSpecification[])
+        : []),
       // Sparse place labels only (cities, towns)
       {
         id: 'place-labels',

@@ -86,6 +86,10 @@ export function MapView({
       'bottom-right'
     );
 
+    map.on('style.load', () => {
+      map.setProjection({ type: 'mercator' });
+    });
+
     map.on('click', (e) => {
       onMapClickRef.current({ lng: e.lngLat.lng, lat: e.lngLat.lat });
     });
@@ -279,9 +283,11 @@ export function MapView({
       ? 'ENCARTA 98'
       : stylePreset === 'arcinfo'
         ? 'ARC/INFO'
-        : stylePreset === 'pmtiles'
-          ? 'R2 PMTILES'
-          : 'TIGER';
+        : stylePreset === 'flightsim'
+          ? 'FLIGHT SIM'
+          : stylePreset === 'pmtiles'
+            ? 'R2 PMTILES'
+            : 'TIGER';
 
   return (
     <div className="map-container">
