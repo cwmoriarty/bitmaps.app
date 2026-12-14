@@ -33,6 +33,7 @@ interface SavedDrawerProps {
   stylePreset: MapStylePreset;
   displayMode: DisplayMode;
   resolutionMode: ResolutionMode;
+  ansiMode: boolean;
   pmtilesUrl: string;
   colorScheme: ColorScheme;
   onClose: () => void;
@@ -44,6 +45,7 @@ interface SavedDrawerProps {
   onChangeStylePreset: (preset: MapStylePreset) => void;
   onChangeDisplayMode: (mode: DisplayMode) => void;
   onChangeResolutionMode: (mode: ResolutionMode) => void;
+  onToggleAnsiMode: () => void;
   onChangePmtilesUrl: (url: string) => void;
   onToggleColorScheme: () => void;
 }
@@ -63,6 +65,7 @@ export function SavedDrawer({
   stylePreset,
   displayMode,
   resolutionMode,
+  ansiMode,
   pmtilesUrl,
   colorScheme,
   onClose,
@@ -74,6 +77,7 @@ export function SavedDrawer({
   onChangeStylePreset,
   onChangeDisplayMode,
   onChangeResolutionMode,
+  onToggleAnsiMode,
   onChangePmtilesUrl,
   onToggleColorScheme,
 }: SavedDrawerProps) {
@@ -213,7 +217,14 @@ export function SavedDrawer({
               </button>
             </div>
 
-            <div style={{ marginTop: 10 }}>
+            <div style={{ marginTop: 10, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${ansiMode ? 'btn-primary' : ''}`}
+                onClick={onToggleAnsiMode}
+              >
+                ANSI ART: {ansiMode ? 'ON' : 'OFF'}
+              </button>
               <button type="button" className="btn btn-sm" onClick={onToggleColorScheme}>
                 {colorScheme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
                 {colorScheme === 'dark' ? 'Switch to Light' : 'Switch to Dark'}

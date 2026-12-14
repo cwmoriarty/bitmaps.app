@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import maplibregl, { type Map as MapLibreMap, type Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { getLabelColors, getTargetPixelRatio, resolveMapStyle } from '../lib/mapStyles';
+import { getLabelColors, getPixelGridStep, getTargetPixelRatio, resolveMapStyle } from '../lib/mapStyles';
 import type { ColorScheme } from '../lib/theme';
 import type {
   DisplayMode,
@@ -241,11 +241,15 @@ export function MapView({
         if (overlaps) continue;
         placed.push(box);
 
+        const gridStep = getPixelGridStep(displayMode, resolutionMode);
+        const snapX = Math.round(pt.x / gridStep) * gridStep;
+        const snapY = Math.round(pt.y / gridStep) * gridStep;
+
         ctx.lineWidth = 4;
         ctx.strokeStyle = haloColor;
-        ctx.strokeText(item.name, Math.round(pt.x), Math.round(pt.y));
+        ctx.strokeText(item.name, snapX, snapY);
         ctx.fillStyle = labelColor;
-        ctx.fillText(item.name, Math.round(pt.x), Math.round(pt.y));
+        ctx.fillText(item.name, snapX, snapY);
       }
     };
 
@@ -300,8 +304,9 @@ export function MapView({
         outCanvas.height = h;
       }
 
-      const cellW = 10;
-      const cellH = 16;
+      const gridStep = getPixelGridStep(displayMode, resolutionMode);
+      const cellW = Math.max(8, gridStep * 4);
+      const cellH = Math.max(12, gridStep * 6);
       const cols = Math.max(20, Math.floor(w / cellW));
       const rows = Math.max(12, Math.floor(h / cellH));
 
@@ -505,47 +510,22 @@ export function MapView({
     }
   }, [userLocation, userHeading, isNavigating]);
 
-  const presetLabel =
-    stylePreset === 'encarta98'
-      ? 'ENCARTA 98'
-      : stylePreset === 'arcinfo'
-        ? 'ARC/INFO'
-        : stylePreset === 'gmaps2005'
-          ? 'GMAPS 05'
-          : stylePreset === 'flightsim'
-          ? 'MS FLIGHT SIM'
-          : stylePreset === 'battlehawks'
-            ? 'BATTLEHAWKS 42'
-            : stylePreset === 'f15'
-              ? 'F-15 SE III'
-              : stylePreset === 'falcon4'
-                ? 'FALCON 4.0'
-                : stylePreset === 'owlfly2'
-                  ? 'OWL FLY II'
-                  : stylePreset === 'pmtiles'
-            ? 'R2 PMTILES'
-            : 'TIGER';
+  const gridStep = getPixelGridStep(displayMode, resolutionMode);
+  const gridCellPx = gridStep * 16;
 
   return (
     <div className="map-container">
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
       <canvas ref={labelsCanvasRef} className="crisp-labels-overlay" aria-hidden="true" />
       {ansiMode && <canvas ref={ansiCanvasRef} className="ansi-overlay" aria-hidden="true" />}
-      <div className="vga-grid-overlay" aria-hidden="true" />
-      <footer className="vga-statusbar">
-        <div className="vga-status-group">
-          <span className="vga-status-cell">BITMAPS.APP // {presetLabel}</span>
-          <span className="vga-status-cell vga-status-hide-sm">
-            {ansiMode ? 'ANSI CP437' : displayMode.toUpperCase()} ·{' '}
-            {resolutionMode === 'hd' ? 'HD SCALED' : 'SCALED'}
-          </span>
-        </div>
-        <div className="vga-status-group">
-          <span className="vga-status-cell">
-            © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>
-          </span>
-        </div>
-      </footer>
+      <div
+        className="vga-grid-overlay"
+        style={{ backgroundSize: `${gridCellPx}px ${gridCellPx}px` }}
+        aria-hidden="true"
+      />
+      <div className="osm-attribution">
+        © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>
+      </div>
     </div>
   );
 }

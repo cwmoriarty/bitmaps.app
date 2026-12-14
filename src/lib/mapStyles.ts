@@ -437,11 +437,19 @@ export function resolveMapStyle(
   };
 }
 
+/**
+ * Integer CSS pixel step so pixelated vector map, grid, ANSI cells, and snapped labels
+ * all align to the exact same hardware pixel grid.
+ */
+export function getPixelGridStep(displayMode: DisplayMode, resolutionMode: ResolutionMode): number {
+  if (resolutionMode === 'hd') return 1;
+  if (displayMode === 'cga') return 4;
+  return 2; // EGA & VGA
+}
+
 export function getTargetPixelRatio(displayMode: DisplayMode, resolutionMode: ResolutionMode): number {
   if (resolutionMode === 'hd') {
     return typeof window !== 'undefined' ? window.devicePixelRatio || 2 : 2;
   }
-  if (displayMode === 'cga') return 0.45;
-  if (displayMode === 'ega') return 0.65;
-  return 0.85;
+  return 1 / getPixelGridStep(displayMode, resolutionMode);
 }

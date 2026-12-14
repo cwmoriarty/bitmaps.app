@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { User } from 'firebase/auth';
-import { Moon, Square, Sun } from 'lucide-react';
+import { Square } from 'lucide-react';
 import { FlightSimHUD } from './components/FlightSimHUD';
 import { MapView } from './components/MapView';
 import { OwlFlyHUD } from './components/OwlFlyHUD';
@@ -373,68 +373,6 @@ export function App() {
             onOpenDrawer={() => setDrawerOpen(true)}
             onOpenDirections={() => handleOpenDirectionsTo()}
           />
-
-          <div className="top-right-actions">
-            <div className="retro-strip" role="toolbar" aria-label="Emulator and display modes">
-              {(
-                [
-                  ['tiger', 'TIGER'],
-                  ['encarta98', 'ENCARTA 98'],
-                  ['arcinfo', 'ARC/INFO'],
-                  ['gmaps2005', 'GMAPS 05'],
-                  ['flightsim', 'MS FLIGHT SIM'],
-                  ['battlehawks', 'BATTLEHAWKS 42'],
-                  ['f15', 'F-15 SE III'],
-                  ['falcon4', 'FALCON 4.0'],
-                  ['owlfly2', 'OWL FLY II'],
-                ] as const
-              ).map(([preset, label]) => (
-                <button
-                  key={preset}
-                  type="button"
-                  className={`retro-chip ${stylePreset === preset ? 'active' : ''}`}
-                  onClick={() => setStylePreset(preset)}
-                >
-                  {label}
-                </button>
-              ))}
-              <button
-                type="button"
-                className="retro-chip"
-                onClick={() =>
-                  setDisplayMode((m) => (m === 'vga' ? 'ega' : m === 'ega' ? 'cga' : 'vga'))
-                }
-                title="Cycle CGA / EGA / VGA display mode"
-              >
-                {displayMode.toUpperCase()}
-              </button>
-              <button
-                type="button"
-                className={`retro-chip ${ansiMode ? 'active' : ''}`}
-                onClick={() => setAnsiMode((a) => !a)}
-                title="Toggle live CP437 ANSI ART render mode"
-              >
-                ANSI ART
-              </button>
-              <button
-                type="button"
-                className={`retro-chip ${resolutionMode === 'hd' ? 'active' : ''}`}
-                onClick={() => setResolutionMode((r) => (r === 'scaled' ? 'hd' : 'scaled'))}
-                title="Toggle Scaled vs HD Scaled resolution"
-              >
-                {resolutionMode === 'hd' ? 'HD' : 'SCALED'}
-              </button>
-              <button
-                type="button"
-                className="icon-btn floating"
-                onClick={toggleColorScheme}
-                aria-label={colorScheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-                title={colorScheme === 'dark' ? 'Light theme' : 'Dark theme'}
-              >
-                {colorScheme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-              </button>
-            </div>
-          </div>
         </header>
       )}
 
@@ -518,6 +456,7 @@ export function App() {
         stylePreset={stylePreset}
         displayMode={displayMode}
         resolutionMode={resolutionMode}
+        ansiMode={ansiMode}
         pmtilesUrl={pmtilesUrl}
         colorScheme={colorScheme}
         onClose={() => setDrawerOpen(false)}
@@ -529,9 +468,26 @@ export function App() {
         onChangeStylePreset={setStylePreset}
         onChangeDisplayMode={setDisplayMode}
         onChangeResolutionMode={setResolutionMode}
+        onToggleAnsiMode={() => setAnsiMode((a) => !a)}
         onChangePmtilesUrl={setPmtilesUrl}
         onToggleColorScheme={toggleColorScheme}
       />
+
+      {/* cwmoriarty ecosystem fixed bottom-left signature */}
+      <div className="libleft">
+        <div className="libleft-brand">
+          👨‍💻 <a href="https://cwmoriarty.com">cwmoriarty.com</a>
+        </div>
+        <a
+          className="libleft-updated"
+          href={`https://github.com/cwmoriarty/bitmaps.app/commit/${__BUILD_SHA__}`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <span>Updated</span>
+          <span className="tabular">{__BUILD_UPDATED__}</span>
+        </a>
+      </div>
     </div>
   );
 }
