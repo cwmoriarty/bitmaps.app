@@ -56,15 +56,59 @@ function saveLocal<T>(key: string, items: T[]): void {
   }
 }
 
+const VALID_PRESETS: MapStylePreset[] = [
+  'tiger',
+  'encarta98',
+  'arcinfo',
+  'gmaps2005',
+  'flightsim',
+  'battlehawks',
+  'f15',
+  'falcon4',
+  'owlfly2',
+  'pmtiles',
+];
+
+function readInitialUrlParams() {
+  const params = new URLSearchParams(window.location.search);
+  const modeParam = params.get('mode') as MapStylePreset | null;
+  const displayParam = params.get('display') as DisplayMode | null;
+  const resParam = params.get('res') as ResolutionMode | null;
+  const ansiParam = params.get('ansi');
+
+  return {
+    preset: modeParam && VALID_PRESETS.includes(modeParam) ? modeParam : ('tiger' as MapStylePreset),
+    display:
+      displayParam === 'cga' || displayParam === 'ega' || displayParam === 'vga'
+        ? displayParam
+        : ('vga' as DisplayMode),
+    res: resParam === 'hd' || resParam === 'scaled' ? resParam : ('scaled' as ResolutionMode),
+    ansi: ansiParam === '1' || ansiParam === 'true',
+  };
+}
+
 export function App() {
   const { resolved: colorScheme, toggle: toggleColorScheme } = useColorScheme();
   const mapRef = useRef<MapLibreMap | null>(null);
+  const initialUrl = useRef(readInitialUrlParams()).current;
 
-  const [stylePreset, setStylePreset] = useState<MapStylePreset>('tiger');
-  const [displayMode, setDisplayMode] = useState<DisplayMode>('vga');
-  const [resolutionMode, setResolutionMode] = useState<ResolutionMode>('scaled');
-  const [ansiMode, setAnsiMode] = useState<boolean>(false);
+  const [stylePreset, setStylePreset] = useState<MapStylePreset>(initialUrl.preset);
+  const [displayMode, setDisplayMode] = useState<DisplayMode>(initialUrl.display);
+  const [resolutionMode, setResolutionMode] = useState<ResolutionMode>(initialUrl.res);
+  const [ansiMode, setAnsiMode] = useState<boolean>(initialUrl.ansi);
   const [pmtilesUrl, setPmtilesUrl] = useState<string>(DEFAULT_PMTILES_URL);
+
+  // Sync visual params to URL query string
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    params.set('mode', stylePreset);
+    params.set('display', displayMode);
+    params.set('res', resolutionMode);
+    if (ansiMode) params.set('ansi', '1');
+    else params.delete('ansi');
+    const nextUrl = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
+    window.history.replaceState(null, '', nextUrl);
+  }, [stylePreset, displayMode, resolutionMode, ansiMode]);
   const [mapCenter, setMapCenter] = useState<LngLat>({ lng: -74.006, lat: 40.7128 });
 
   const [user, setUser] = useState<User | null>(null);

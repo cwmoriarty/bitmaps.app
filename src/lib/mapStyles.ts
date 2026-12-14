@@ -243,6 +243,15 @@ function getEmulatorPalette(
       };
 }
 
+export function getLabelColors(
+  preset: MapStylePreset,
+  displayMode: DisplayMode,
+  scheme: ColorScheme
+): { label: string; halo: string } {
+  const p = getEmulatorPalette(preset, displayMode, scheme);
+  return { label: p.label, halo: p.labelHalo };
+}
+
 /**
  * Builds a clean, low-density 90s GIS vector style with fewer vectors per screen
  * (no dense POI/building/alley clutter) for TIGER, Encarta 98, ARC/INFO, or R2 PMTiles.
@@ -251,7 +260,8 @@ export function resolveMapStyle(
   preset: MapStylePreset,
   displayMode: DisplayMode,
   scheme: ColorScheme,
-  pmtilesUrl: string
+  pmtilesUrl: string,
+  includeWebGLLabels = true
 ): StyleSpecification {
   const p = getEmulatorPalette(preset, displayMode, scheme);
   const usePMTiles = preset === 'pmtiles' && pmtilesUrl.trim().length > 0;
@@ -399,26 +409,30 @@ export function resolveMapStyle(
             },
           ] as LayerSpecification[])
         : []),
-      // Sparse place labels only (cities, towns)
-      {
-        id: 'place-labels',
-        type: 'symbol',
-        source: 'openmaptiles',
-        'source-layer': 'place',
-        filter: ['in', ['get', 'class'], ['literal', ['city', 'town']]],
-        layout: {
-          'text-field': ['upcase', ['get', 'name']],
-          'text-font': ['Noto Sans Regular'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 4, 10, 12, 13],
-          'text-padding': 18,
-          'symbol-sort-key': ['coalesce', ['get', 'rank'], 10],
-        },
-        paint: {
-          'text-color': p.label,
-          'text-halo-color': p.labelHalo,
-          'text-halo-width': 1.5,
-        },
-      },
+      // Sparse place labels in WebGL only when not using the post-scale crisp label overlay
+      ...(includeWebGLLabels
+        ? ([
+            {
+              id: 'place-labels',
+              type: 'symbol',
+              source: 'openmaptiles',
+              'source-layer': 'place',
+              filter: ['in', ['get', 'class'], ['literal', ['city', 'town']]],
+              layout: {
+                'text-field': ['upcase', ['get', 'name']],
+                'text-font': ['Noto Sans Regular'],
+                'text-size': ['interpolate', ['linear'], ['zoom'], 4, 10, 12, 13],
+                'text-padding': 18,
+                'symbol-sort-key': ['coalesce', ['get', 'rank'], 10],
+              },
+              paint: {
+                'text-color': p.label,
+                'text-halo-color': p.labelHalo,
+                'text-halo-width': 1.5,
+              },
+            },
+          ] as LayerSpecification[])
+        : []),
     ],
   };
 }

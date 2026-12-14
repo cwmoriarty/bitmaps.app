@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import maplibregl, { type Map as MapLibreMap, type Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { getTargetPixelRatio, resolveMapStyle } from '../lib/mapStyles';
+import { getLabelColors, getTargetPixelRatio, resolveMapStyle } from '../lib/mapStyles';
 import type { ColorScheme } from '../lib/theme';
 import type {
   DisplayMode,
@@ -89,6 +89,7 @@ export function MapView({
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const ansiCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const labelsCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const selectedMarkerRef = useRef<Marker | null>(null);
   const userMarkerRef = useRef<Marker | null>(null);
@@ -105,7 +106,7 @@ export function MapView({
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl),
+      style: resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl, false),
       center: [-74.006, 40.7128],
       zoom: 12,
       pitch: 0,
@@ -151,8 +152,121 @@ export function MapView({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    map.setStyle(resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl));
+    map.setStyle(resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl, false));
   }, [stylePreset, displayMode, colorScheme, pmtilesUrl]);
+
+  // Crisp full-DPI vintage font labels drawn AFTER vector scaling so text never turns muddy
+  useEffect(() => {
+    const map = mapRef.current;
+    const canvas = labelsCanvasRef.current;
+    if (!map || !canvas) return;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const { label: labelColor, halo: haloColor } = getLabelColors(
+      stylePreset,
+      displayMode,
+      colorScheme
+    );
+
+    const fontSpec =
+      displayMode === 'cga'
+        ? '10px "Press Start 2P", monospace'
+        : displayMode === 'ega'
+          ? '18px "VT323", monospace'
+          : '700 12px "IBM Plex Mono", monospace';
+
+    let rafPending = false;
+
+    const drawLabels = () => {
+      rafPending = false;
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (!w || !h) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      if (ansiMode || !map.isStyleLoaded() || !map.getSource('openmaptiles')) return;
+
+      const features = map.querySourceFeatures('openmaptiles', {
+        sourceLayer: 'place',
+        filter: ['in', ['get', 'class'], ['literal', ['city', 'town']]],
+      });
+
+      const seen = new Set<string>();
+      const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+
+      ctx.font = fontSpec;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'miter';
+
+      const sorted = features
+        .map((f) => ({
+          name: String(f.properties?.name || '').toUpperCase(),
+          rank: Number(f.properties?.rank ?? 10),
+          coords:
+            f.geometry.type === 'Point' ? (f.geometry.coordinates as [number, number]) : null,
+        }))
+        .filter((item) => item.name && item.coords)
+        .sort((a, b) => a.rank - b.rank);
+
+      for (const item of sorted) {
+        if (seen.has(item.name) || !item.coords) continue;
+        seen.add(item.name);
+
+        const pt = map.project(item.coords);
+        if (pt.x < 40 || pt.x > w - 40 || pt.y < 50 || pt.y > h - 40) continue;
+
+        const metrics = ctx.measureText(item.name);
+        const padX = 12;
+        const box = {
+          x1: pt.x - metrics.width / 2 - padX,
+          y1: pt.y - 12,
+          x2: pt.x + metrics.width / 2 + padX,
+          y2: pt.y + 12,
+        };
+
+        const overlaps = placed.some(
+          (b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2)
+        );
+        if (overlaps) continue;
+        placed.push(box);
+
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = haloColor;
+        ctx.strokeText(item.name, Math.round(pt.x), Math.round(pt.y));
+        ctx.fillStyle = labelColor;
+        ctx.fillText(item.name, Math.round(pt.x), Math.round(pt.y));
+      }
+    };
+
+    const schedule = () => {
+      if (!rafPending) {
+        rafPending = true;
+        requestAnimationFrame(drawLabels);
+      }
+    };
+
+    schedule();
+    map.on('render', schedule);
+    map.on('idle', schedule);
+    window.addEventListener('resize', schedule);
+
+    return () => {
+      map.off('render', schedule);
+      map.off('idle', schedule);
+      window.removeEventListener('resize', schedule);
+    };
+  }, [stylePreset, displayMode, colorScheme, ansiMode]);
 
   // Update pixel ratio when displayMode or resolutionMode changes (Scaled vs HD Scaled)
   useEffect(() => {
@@ -415,6 +529,7 @@ export function MapView({
   return (
     <div className="map-container">
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
+      <canvas ref={labelsCanvasRef} className="crisp-labels-overlay" aria-hidden="true" />
       {ansiMode && <canvas ref={ansiCanvasRef} className="ansi-overlay" aria-hidden="true" />}
       <div className="vga-grid-overlay" aria-hidden="true" />
       <footer className="vga-statusbar">
