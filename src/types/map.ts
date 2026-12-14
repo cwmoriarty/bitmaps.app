@@ -53,6 +53,7 @@ export type MapStylePreset =
   | 'arcinfo'
   | 'flightsim'
   | 'battlehawks'
+  | 'f15'
   | 'pmtiles';
 export type DisplayMode = 'vga' | 'ega' | 'cga';
 export type ResolutionMode = 'scaled' | 'hd';

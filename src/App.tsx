@@ -336,6 +336,7 @@ export function App() {
                   ['arcinfo', 'ARC/INFO'],
                   ['flightsim', 'MS FLIGHT SIM'],
                   ['battlehawks', 'BATTLEHAWKS 42'],
+                  ['f15', 'F-15 SE III'],
                 ] as const
               ).map(([preset, label]) => (
                 <button
@@ -379,17 +380,23 @@ export function App() {
         </header>
       )}
 
-      {/* DOS Flight Simulator / Battlehawks 1942 cockpit */}
-      {(stylePreset === 'flightsim' || stylePreset === 'battlehawks') && (
+      {/* DOS Flight Simulator / Battlehawks 1942 / F-15 Strike Eagle III cockpit */}
+      {(stylePreset === 'flightsim' || stylePreset === 'battlehawks' || stylePreset === 'f15') && (
         <FlightSimHUD
           mapRef={mapRef}
-          variant={stylePreset === 'battlehawks' ? 'battlehawks' : 'msfs'}
+          variant={
+            stylePreset === 'f15' ? 'f15' : stylePreset === 'battlehawks' ? 'battlehawks' : 'msfs'
+          }
           onExit={() => setStylePreset('tiger')}
         />
       )}
 
       {/* Place info sheet */}
-      {selectedPlace && !directionsOpen && stylePreset !== 'flightsim' && stylePreset !== 'battlehawks' && (
+      {selectedPlace &&
+        !directionsOpen &&
+        stylePreset !== 'flightsim' &&
+        stylePreset !== 'battlehawks' &&
+        stylePreset !== 'f15' && (
         <PlaceSheet
           place={selectedPlace}
           isSaved={savedPlaces.some((p) => p.id === selectedPlace.id)}

@@ -287,7 +287,9 @@ export function MapView({
           ? 'MS FLIGHT SIM'
           : stylePreset === 'battlehawks'
             ? 'BATTLEHAWKS 42'
-            : stylePreset === 'pmtiles'
+            : stylePreset === 'f15'
+              ? 'F-15 SE III'
+              : stylePreset === 'pmtiles'
             ? 'R2 PMTILES'
             : 'TIGER';
 

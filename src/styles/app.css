@@ -836,6 +836,25 @@ body,
   background: linear-gradient(180deg, #001f4d 0%, #1c4e80 65%, #7da6c4 100%);
 }
 
+.fs-sky-band.f15-sky {
+  background: linear-gradient(180deg, #001a4d 0%, #1a5c9e 65%, #d6c598 100%);
+}
+
+.f15-hud-overlay {
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 19;
+  filter: drop-shadow(0 0 3px rgba(85, 255, 85, 0.55));
+}
+
+.fs-cockpit.f15-cockpit {
+  background: #0d1210;
+  color: #55ff55;
+}
+
 .bh-gunsight {
   position: absolute;
   top: 42%;

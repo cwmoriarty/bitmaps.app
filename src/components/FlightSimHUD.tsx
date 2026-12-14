@@ -3,7 +3,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 
 interface FlightSimHUDProps {
   mapRef: React.MutableRefObject<MapLibreMap | null>;
-  variant: 'msfs' | 'battlehawks';
+  variant: 'msfs' | 'battlehawks' | 'f15';
   onExit: () => void;
 }
 
@@ -11,15 +11,19 @@ interface FlightSimHUDProps {
 const MEIGS_FIELD = { lng: -87.6079, lat: 41.8589, heading: 360 };
 // Battlehawks 1942 Pacific Theater: Midway Atoll
 const MIDWAY_ATOLL = { lng: -177.3735, lat: 28.2072, heading: 270 };
+// F-15 Strike Eagle III test range: Nellis AFB, Nevada (KLSV)
+const NELLIS_AFB = { lng: -115.0343, lat: 36.2362, heading: 30 };
 
 export function FlightSimHUD({ mapRef, variant, onExit }: FlightSimHUDProps) {
   const isBattlehawks = variant === 'battlehawks';
+  const isF15 = variant === 'f15';
+  const cruiseSpeed = isF15 ? 480 : isBattlehawks ? 185 : 115;
   const [paused, setPaused] = useState(false);
   const [heading, setHeading] = useState(360);
-  const [airspeed, setAirspeed] = useState(isBattlehawks ? 185 : 115); // knots
-  const [altitude, setAltitude] = useState(isBattlehawks ? 2400 : 1500); // feet MSL
+  const [airspeed, setAirspeed] = useState(cruiseSpeed); // knots
+  const [altitude, setAltitude] = useState(isF15 ? 4500 : isBattlehawks ? 2400 : 1500); // feet MSL
   const [vsi, setVsi] = useState(0); // ft/min
-  const [throttle, setThrottle] = useState(72); // %
+  const [throttle, setThrottle] = useState(isF15 ? 85 : 72); // %
   const [bank, setBank] = useState(0); // degrees (-30..30)
   const [coords, setCoords] = useState({ lat: MEIGS_FIELD.lat, lng: MEIGS_FIELD.lng });
 
@@ -156,18 +160,20 @@ export function FlightSimHUD({ mapRef, variant, onExit }: FlightSimHUDProps) {
   const jumpToLandmark = () => {
     const map = mapRef.current;
     if (!map) return;
-    const target = isBattlehawks ? MIDWAY_ATOLL : MEIGS_FIELD;
+    const target = isF15 ? NELLIS_AFB : isBattlehawks ? MIDWAY_ATOLL : MEIGS_FIELD;
     stateRef.current.heading = target.heading;
-    stateRef.current.altitude = isBattlehawks ? 1800 : 900;
+    stateRef.current.altitude = isF15 ? 4500 : isBattlehawks ? 1800 : 900;
+    stateRef.current.airspeed = cruiseSpeed;
     stateRef.current.bank = 0;
     map.jumpTo({
       center: [target.lng, target.lat],
       bearing: target.heading,
       pitch: 74,
-      zoom: isBattlehawks ? 13.5 : 14.5,
+      zoom: isF15 ? 12.8 : isBattlehawks ? 13.5 : 14.5,
     });
     setHeading(target.heading);
     setAltitude(stateRef.current.altitude);
+    setAirspeed(cruiseSpeed);
     setBank(0);
     setCoords({ lat: target.lat, lng: target.lng });
   };
@@ -180,7 +186,32 @@ export function FlightSimHUD({ mapRef, variant, onExit }: FlightSimHUDProps) {
 
   return (
     <>
-      <div className={`fs-sky-band ${isBattlehawks ? 'bh-sky' : ''}`} aria-hidden="true" />
+      <div className={`fs-sky-band ${isF15 ? 'f15-sky' : isBattlehawks ? 'bh-sky' : ''}`} aria-hidden="true" />
+
+      {isF15 && (
+        <div className="f15-hud-overlay" aria-hidden="true">
+          <svg viewBox="0 0 240 160" width="240" height="160" shapeRendering="crispEdges">
+            {/* Heading tape */}
+            <line x1="60" y1="16" x2="180" y2="16" stroke="#55ff55" strokeWidth="1.5" />
+            <line x1="120" y1="12" x2="120" y2="20" stroke="#55ff55" strokeWidth="1.5" />
+            {/* Pitch ladder */}
+            <g transform={`rotate(${-bank} 120 82)`}>
+              <line x1="82" y1="54" x2="106" y2="54" stroke="#55ff55" strokeWidth="1.5" />
+              <line x1="134" y1="54" x2="158" y2="54" stroke="#55ff55" strokeWidth="1.5" />
+              <line x1="70" y1="82" x2="104" y2="82" stroke="#55ff55" strokeWidth="1.5" />
+              <line x1="136" y1="82" x2="170" y2="82" stroke="#55ff55" strokeWidth="1.5" />
+              <line x1="82" y1="110" x2="106" y2="110" stroke="#55ff55" strokeWidth="1.5" strokeDasharray="4 3" />
+              <line x1="134" y1="110" x2="158" y2="110" stroke="#55ff55" strokeWidth="1.5" strokeDasharray="4 3" />
+            </g>
+            {/* Velocity vector & target diamond */}
+            <circle cx="120" cy="82" r="5" fill="none" stroke="#55ff55" strokeWidth="1.5" />
+            <line x1="110" y1="82" x2="115" y2="82" stroke="#55ff55" strokeWidth="1.5" />
+            <line x1="125" y1="82" x2="130" y2="82" stroke="#55ff55" strokeWidth="1.5" />
+            <line x1="120" y1="73" x2="120" y2="77" stroke="#55ff55" strokeWidth="1.5" />
+            <polygon points="120,66 130,82 120,98 110,82" fill="none" stroke="#55ff55" strokeWidth="1" opacity="0.65" />
+          </svg>
+        </div>
+      )}
 
       {isBattlehawks && (
         <div className="bh-gunsight" aria-hidden="true">
@@ -197,23 +228,33 @@ export function FlightSimHUD({ mapRef, variant, onExit }: FlightSimHUDProps) {
       )}
 
       <section
-        className={`fs-cockpit ${isBattlehawks ? 'bh-cockpit' : ''}`}
-        aria-label={isBattlehawks ? 'Battlehawks 1942 Cockpit' : 'Microsoft Flight Simulator Cockpit'}
+        className={`fs-cockpit ${isF15 ? 'f15-cockpit' : isBattlehawks ? 'bh-cockpit' : ''}`}
+        aria-label={
+          isF15
+            ? 'F-15 Strike Eagle III Cockpit'
+            : isBattlehawks
+              ? 'Battlehawks 1942 Cockpit'
+              : 'Microsoft Flight Simulator Cockpit'
+        }
       >
         <div className="fs-cockpit-bar">
           <span>
-            {isBattlehawks
-              ? 'BATTLEHAWKS 1942 // SBD DAUNTLESS'
-              : 'MICROSOFT FLIGHT SIMULATOR // CESSNA 182'}
+            {isF15
+              ? 'F-15 STRIKE EAGLE III // F-15E'
+              : isBattlehawks
+                ? 'BATTLEHAWKS 1942 // SBD DAUNTLESS'
+                : 'MICROSOFT FLIGHT SIMULATOR // CESSNA 182'}
           </span>
           <span className="vga-status-hide-sm">
-            {isBattlehawks
-              ? 'PACIFIC THEATER · AMMO 600 · FUEL 88%'
-              : 'NAV1 113.90 · COM1 121.30 · WASD / ARROWS'}
+            {isF15
+              ? 'RDR: A/A · WPN: AIM-120 · M61 940'
+              : isBattlehawks
+                ? 'PACIFIC THEATER · AMMO 600 · FUEL 88%'
+                : 'NAV1 113.90 · COM1 121.30 · WASD / ARROWS'}
           </span>
           <div style={{ display: 'flex', gap: 4 }}>
             <button type="button" className="btn btn-sm" onClick={jumpToLandmark}>
-              {isBattlehawks ? 'MIDWAY ATOLL' : 'MEIGS FIELD'}
+              {isF15 ? 'NELLIS AFB' : isBattlehawks ? 'MIDWAY ATOLL' : 'MEIGS FIELD'}
             </button>
             <button type="button" className="btn btn-sm" onClick={onExit}>
               EXIT
