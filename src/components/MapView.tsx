@@ -17,6 +17,7 @@ interface MapViewProps {
   stylePreset: MapStylePreset;
   displayMode: DisplayMode;
   resolutionMode: ResolutionMode;
+  ansiMode: boolean;
   colorScheme: ColorScheme;
   pmtilesUrl: string;
   selectedPlace: Place | null;
@@ -35,10 +36,44 @@ const ROUTE_SOURCE_ID = 'bitmaps-route-source';
 const ROUTE_CASING_LAYER_ID = 'bitmaps-route-casing';
 const ROUTE_LINE_LAYER_ID = 'bitmaps-route-line';
 
+const ANSI_CHARS = [' ', '·', '░', '▒', '▓', '█'];
+const ANSI_PALETTE: Array<[number, number, number, string]> = [
+  [0, 0, 0, '#000000'],
+  [170, 0, 0, '#aa0000'],
+  [0, 170, 0, '#00aa00'],
+  [170, 85, 0, '#aa5500'],
+  [0, 0, 170, '#0000aa'],
+  [170, 0, 170, '#aa00aa'],
+  [0, 170, 170, '#00aaaa'],
+  [170, 170, 170, '#aaaaaa'],
+  [85, 85, 85, '#555555'],
+  [255, 85, 85, '#ff5555'],
+  [85, 255, 85, '#55ff55'],
+  [255, 255, 85, '#ffff55'],
+  [85, 85, 255, '#5555ff'],
+  [255, 85, 255, '#ff55ff'],
+  [85, 255, 255, '#55ffff'],
+  [255, 255, 255, '#ffffff'],
+];
+
+function nearestAnsiColor(r: number, g: number, b: number): string {
+  let best = '#000000';
+  let bestDist = Infinity;
+  for (const [pr, pg, pb, hex] of ANSI_PALETTE) {
+    const d = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2;
+    if (d < bestDist) {
+      bestDist = d;
+      best = hex;
+    }
+  }
+  return best;
+}
+
 export function MapView({
   stylePreset,
   displayMode,
   resolutionMode,
+  ansiMode,
   colorScheme,
   pmtilesUrl,
   selectedPlace,
@@ -53,6 +88,7 @@ export function MapView({
   mapRefOut,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const ansiCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const selectedMarkerRef = useRef<Marker | null>(null);
   const userMarkerRef = useRef<Marker | null>(null);
@@ -74,6 +110,7 @@ export function MapView({
       zoom: 12,
       pitch: 0,
       pixelRatio: getTargetPixelRatio(displayMode, resolutionMode),
+      canvasContextAttributes: { preserveDrawingBuffer: true },
       attributionControl: false,
     });
 
@@ -123,6 +160,82 @@ export function MapView({
     if (!map) return;
     map.setPixelRatio(getTargetPixelRatio(displayMode, resolutionMode));
   }, [displayMode, resolutionMode]);
+
+  // Live CP437 ANSI ART renderer over the MapLibre WebGL canvas
+  useEffect(() => {
+    const map = mapRef.current;
+    const outCanvas = ansiCanvasRef.current;
+    if (!map || !outCanvas || !ansiMode) return;
+
+    const sampleCanvas = document.createElement('canvas');
+    const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+    const outCtx = outCanvas.getContext('2d');
+    if (!sampleCtx || !outCtx) return;
+
+    let rafPending = false;
+
+    const renderAnsi = () => {
+      rafPending = false;
+      const src = map.getCanvas();
+      const w = outCanvas.clientWidth;
+      const h = outCanvas.clientHeight;
+      if (!w || !h || !src.width || !src.height) return;
+
+      if (outCanvas.width !== w || outCanvas.height !== h) {
+        outCanvas.width = w;
+        outCanvas.height = h;
+      }
+
+      const cellW = 10;
+      const cellH = 16;
+      const cols = Math.max(20, Math.floor(w / cellW));
+      const rows = Math.max(12, Math.floor(h / cellH));
+
+      if (sampleCanvas.width !== cols || sampleCanvas.height !== rows) {
+        sampleCanvas.width = cols;
+        sampleCanvas.height = rows;
+      }
+
+      sampleCtx.drawImage(src, 0, 0, cols, rows);
+      const { data } = sampleCtx.getImageData(0, 0, cols, rows);
+
+      outCtx.fillStyle = '#000000';
+      outCtx.fillRect(0, 0, w, h);
+      outCtx.font = `${cellH}px "VT323", "Courier New", monospace`;
+      outCtx.textBaseline = 'top';
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = (y * cols + x) * 4;
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+          const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+          const charIdx = Math.min(ANSI_CHARS.length - 1, Math.floor(luma * ANSI_CHARS.length));
+          const ch = ANSI_CHARS[charIdx];
+          if (ch === ' ') continue;
+          outCtx.fillStyle = nearestAnsiColor(r, g, b);
+          outCtx.fillText(ch, x * cellW, y * cellH);
+        }
+      }
+    };
+
+    const schedule = () => {
+      if (!rafPending) {
+        rafPending = true;
+        requestAnimationFrame(renderAnsi);
+      }
+    };
+
+    schedule();
+    map.on('render', schedule);
+    window.addEventListener('resize', schedule);
+
+    return () => {
+      map.off('render', schedule);
+      window.removeEventListener('resize', schedule);
+    };
+  }, [ansiMode, stylePreset, displayMode]);
 
   // Render route polyline (and re-apply after style reloads)
   useEffect(() => {
@@ -300,12 +413,14 @@ export function MapView({
   return (
     <div className="map-container">
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
+      {ansiMode && <canvas ref={ansiCanvasRef} className="ansi-overlay" aria-hidden="true" />}
       <div className="vga-grid-overlay" aria-hidden="true" />
       <footer className="vga-statusbar">
         <div className="vga-status-group">
           <span className="vga-status-cell">BITMAPS.APP // {presetLabel}</span>
           <span className="vga-status-cell vga-status-hide-sm">
-            {displayMode.toUpperCase()} · {resolutionMode === 'hd' ? 'HD SCALED' : 'SCALED'}
+            {ansiMode ? 'ANSI CP437' : displayMode.toUpperCase()} ·{' '}
+            {resolutionMode === 'hd' ? 'HD SCALED' : 'SCALED'}
           </span>
         </div>
         <div className="vga-status-group">

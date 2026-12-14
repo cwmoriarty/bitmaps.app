@@ -62,6 +62,7 @@ export function App() {
   const [stylePreset, setStylePreset] = useState<MapStylePreset>('tiger');
   const [displayMode, setDisplayMode] = useState<DisplayMode>('vga');
   const [resolutionMode, setResolutionMode] = useState<ResolutionMode>('scaled');
+  const [ansiMode, setAnsiMode] = useState<boolean>(false);
   const [pmtilesUrl, setPmtilesUrl] = useState<string>(DEFAULT_PMTILES_URL);
   const [mapCenter, setMapCenter] = useState<LngLat>({ lng: -74.006, lat: 40.7128 });
 
@@ -282,6 +283,7 @@ export function App() {
         stylePreset={stylePreset}
         displayMode={displayMode}
         resolutionMode={resolutionMode}
+        ansiMode={ansiMode}
         colorScheme={colorScheme}
         pmtilesUrl={pmtilesUrl}
         selectedPlace={selectedPlace}
@@ -359,6 +361,14 @@ export function App() {
                 title="Cycle CGA / EGA / VGA display mode"
               >
                 {displayMode.toUpperCase()}
+              </button>
+              <button
+                type="button"
+                className={`retro-chip ${ansiMode ? 'active' : ''}`}
+                onClick={() => setAnsiMode((a) => !a)}
+                title="Toggle live CP437 ANSI ART render mode"
+              >
+                ANSI ART
               </button>
               <button
                 type="button"
