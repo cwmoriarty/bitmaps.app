@@ -5,6 +5,9 @@ Open-data vector maps and turn-by-turn navigation PWA hosted on GitHub Pages, ba
 ## Structure
 
 - `src/` — React + TypeScript + Vite PWA using MapLibre GL JS, OpenFreeMap vector tiles, optional R2 PMTiles, and Firebase Auth/Firestore.
+- `apps/ios/` — Native iOS & iPadOS SwiftUI package (MapLibre Native + VGA UI Kit + Cloudflare Worker API client).
+- `apps/android/` — Native Android phone & tablet Jetpack Compose app (MapLibre Native + VGA UI Kit).
+- `shared/styles/` — Shared MapLibre JSON vector styles (`vga-dark.json`).
 - `workers/api-proxy/` — Cloudflare Worker proxying Photon geocoding and OSRM routing with CORS, edge caching, rate limiting, and optional R2 PMTiles serving.
 - `firestore.rules` & `firebase.json` — User-scoped Firestore security rules.
 - `.github/workflows/deploy.yml` — Static build and GitHub Pages deployment.
