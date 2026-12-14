@@ -141,6 +141,7 @@ export function SavedDrawer({
                   ['tiger', 'TIGER'],
                   ['encarta98', 'ENCARTA 98'],
                   ['arcinfo', 'ARC/INFO'],
+                  ['gmaps2005', 'GMAPS 05'],
                   ['flightsim', 'MS FLIGHT SIM'],
                   ['battlehawks', 'BATTLEHAWKS 42'],
                   ['f15', 'F-15 SE III'],

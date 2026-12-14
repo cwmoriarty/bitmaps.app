@@ -170,6 +170,21 @@ function getEmulatorPalette(
     };
   }
 
+  if (preset === 'gmaps2005') {
+    return {
+      bg: '#f2efe9',
+      water: '#99b3cc',
+      waterLine: '#7a9ab8',
+      park: '#c7dfb1',
+      boundary: '#a3a3a3',
+      roadMinor: '#ffffff',
+      roadMajor: '#f8d568',
+      highway: '#f59f3d',
+      label: '#222222',
+      labelHalo: '#ffffff',
+    };
+  }
+
   // TIGER/Line 1990s US Census vector plot (default)
   return isDark
     ? {
