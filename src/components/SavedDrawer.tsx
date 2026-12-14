@@ -146,6 +146,7 @@ export function SavedDrawer({
                   ['battlehawks', 'BATTLEHAWKS 42'],
                   ['f15', 'F-15 SE III'],
                   ['falcon4', 'FALCON 4.0'],
+                  ['owlfly2', 'OWL FLY II'],
                   ['pmtiles', 'R2 PMTILES'],
                 ] as const
               ).map(([preset, label]) => (

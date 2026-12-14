@@ -200,6 +200,21 @@ function getEmulatorPalette(
     };
   }
 
+  if (preset === 'owlfly2') {
+    return {
+      bg: '#2c6e3b',
+      water: '#0c3070',
+      waterLine: '#55ffff',
+      park: '#1e522b',
+      boundary: '#ff3333',
+      roadMinor: '#444444',
+      roadMajor: '#777777',
+      highway: '#ffff55',
+      label: '#55ff55',
+      labelHalo: '#000000',
+    };
+  }
+
   // TIGER/Line 1990s US Census vector plot (default)
   return isDark
     ? {
@@ -352,8 +367,12 @@ export function resolveMapStyle(
           'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 14, 3.5],
         },
       },
-      // Flat-shaded DOS vector buildings in Flight Simulator / Battlehawks / F-15 / Falcon 4.0 modes
-      ...(preset === 'flightsim' || preset === 'battlehawks' || preset === 'f15' || preset === 'falcon4'
+      // Flat-shaded DOS vector buildings in Flight Simulator / Battlehawks / F-15 / Falcon 4.0 / OWL FLY II modes
+      ...(preset === 'flightsim' ||
+      preset === 'battlehawks' ||
+      preset === 'f15' ||
+      preset === 'falcon4' ||
+      preset === 'owlfly2'
         ? ([
             {
               id: 'fs-buildings',
@@ -365,15 +384,17 @@ export function resolveMapStyle(
                 'fill-extrusion-color':
                   displayMode === 'cga'
                     ? '#ff55ff'
-                    : preset === 'falcon4'
-                      ? '#6d7564'
-                      : preset === 'f15'
-                        ? '#8f7d5e'
-                        : preset === 'battlehawks'
-                          ? '#7a725c'
-                          : '#aaaaaa',
-                'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 18],
-                'fill-extrusion-opacity': 0.95,
+                    : preset === 'owlfly2'
+                      ? '#8b99a8'
+                      : preset === 'falcon4'
+                        ? '#6d7564'
+                        : preset === 'f15'
+                          ? '#8f7d5e'
+                          : preset === 'battlehawks'
+                            ? '#7a725c'
+                            : '#aaaaaa',
+                'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 22],
+                'fill-extrusion-opacity': 0.96,
               },
             },
           ] as LayerSpecification[])

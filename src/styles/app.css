@@ -864,6 +864,29 @@ body,
   color: #55ff55;
 }
 
+.fs-sky-band.owl-sky-day {
+  background: linear-gradient(180deg, #001c66 0%, #1c5ec2 65%, #7ab8ff 100%);
+}
+
+.fs-sky-band.owl-sky-night {
+  background: linear-gradient(180deg, #02040a 0%, #071024 70%, #14223d 100%);
+}
+
+.owl-hud-overlay {
+  position: absolute;
+  top: 38%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 19;
+  filter: drop-shadow(0 0 2px rgba(85, 255, 85, 0.55));
+}
+
+.fs-cockpit.owl-cockpit {
+  background: #1a1e22;
+  color: #55ff55;
+}
+
 .bh-gunsight {
   position: absolute;
   top: 42%;

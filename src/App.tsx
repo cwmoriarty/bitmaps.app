@@ -4,6 +4,7 @@ import type { User } from 'firebase/auth';
 import { Moon, Square, Sun } from 'lucide-react';
 import { FlightSimHUD } from './components/FlightSimHUD';
 import { MapView } from './components/MapView';
+import { OwlFlyHUD } from './components/OwlFlyHUD';
 import { NavigationPanel } from './components/NavigationPanel';
 import { PlaceSheet } from './components/PlaceSheet';
 import { SavedDrawer } from './components/SavedDrawer';
@@ -341,6 +342,7 @@ export function App() {
                   ['battlehawks', 'BATTLEHAWKS 42'],
                   ['f15', 'F-15 SE III'],
                   ['falcon4', 'FALCON 4.0'],
+                  ['owlfly2', 'OWL FLY II'],
                 ] as const
               ).map(([preset, label]) => (
                 <button
@@ -412,13 +414,19 @@ export function App() {
         />
       )}
 
+      {/* OWL FLY II (Wire City 86) cockpit */}
+      {stylePreset === 'owlfly2' && (
+        <OwlFlyHUD mapRef={mapRef} onExit={() => setStylePreset('tiger')} />
+      )}
+
       {/* Place info sheet */}
       {selectedPlace &&
         !directionsOpen &&
         stylePreset !== 'flightsim' &&
         stylePreset !== 'battlehawks' &&
         stylePreset !== 'f15' &&
-        stylePreset !== 'falcon4' && (
+        stylePreset !== 'falcon4' &&
+        stylePreset !== 'owlfly2' && (
         <PlaceSheet
           place={selectedPlace}
           isSaved={savedPlaces.some((p) => p.id === selectedPlace.id)}

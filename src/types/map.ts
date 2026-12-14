@@ -56,6 +56,7 @@ export type MapStylePreset =
   | 'battlehawks'
   | 'f15'
   | 'falcon4'
+  | 'owlfly2'
   | 'pmtiles';
 export type DisplayMode = 'vga' | 'ega' | 'cga';
 export type ResolutionMode = 'scaled' | 'hd';

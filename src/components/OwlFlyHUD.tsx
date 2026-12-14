@@ -1,0 +1,290 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Map as MapLibreMap } from 'maplibre-gl';
+
+interface OwlFlyHUDProps {
+  mapRef: React.MutableRefObject<MapLibreMap | null>;
+  onExit: () => void;
+}
+
+export function OwlFlyHUD({ mapRef, onExit }: OwlFlyHUDProps) {
+  const [cockpitVisible, setCockpitVisible] = useState(true);
+  const [nightMode, setNightMode] = useState(false);
+  const [rightMfd, setRightMfd] = useState<'MAP' | 'SENSOR'>('MAP');
+  const [afterburner, setAfterburner] = useState(false);
+  const [heading, setHeading] = useState(0);
+  const [speed, setSpeed] = useState(280);
+  const [altitude, setAltitude] = useState(1400);
+  const [throttle, setThrottle] = useState(70);
+  const [fuel, setFuel] = useState(100);
+  const [missiles, setMissiles] = useState(4);
+  const [bank, setBank] = useState(0);
+  const [radarAngle, setRadarAngle] = useState(0);
+  const [coords, setCoords] = useState({ lat: 40.7128, lng: -74.006 });
+
+  const keysRef = useRef<Set<string>>(new Set());
+  const stateRef = useRef({
+    heading: 0,
+    speed: 280,
+    altitude: 1400,
+    throttle: 70,
+    fuel: 100,
+    bank: 0,
+    afterburner: false,
+  });
+
+  stateRef.current.afterburner = afterburner;
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const c = map.getCenter();
+    setCoords({ lat: c.lat, lng: c.lng });
+    stateRef.current.heading = ((map.getBearing() % 360) + 360) % 360;
+    map.easeTo({ pitch: 76, zoom: 14.2, duration: 450 });
+    return () => {
+      map.easeTo({ pitch: 0, bearing: 0, duration: 350 });
+    };
+  }, [mapRef]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.code === 'Escape') {
+        onExit();
+        return;
+      }
+      if (e.code === 'F2') {
+        e.preventDefault();
+        setCockpitVisible((v) => !v);
+        return;
+      }
+      if (e.code === 'KeyN') {
+        setNightMode((n) => !n);
+        return;
+      }
+      if (e.code === 'KeyM') {
+        setRightMfd((m) => (m === 'MAP' ? 'SENSOR' : 'MAP'));
+        return;
+      }
+      if (e.code === 'KeyA') {
+        setAfterburner((a) => !a);
+        return;
+      }
+      if (e.code === 'Backspace') {
+        setMissiles((m) => (m > 0 ? m - 1 : 4));
+        return;
+      }
+      keysRef.current.add(e.code);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysRef.current.delete(e.code);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [onExit]);
+
+  useEffect(() => {
+    let rafId = 0;
+    let last = performance.now();
+    let uiTick = 0;
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const map = mapRef.current;
+      const s = stateRef.current;
+      const keys = keysRef.current;
+
+      if (map) {
+        const bankLeft = keys.has('ArrowLeft');
+        const bankRight = keys.has('ArrowRight');
+        const rudderLeft = keys.has('KeyZ');
+        const rudderRight = keys.has('KeyC');
+        const noseUp = keys.has('ArrowDown');
+        const noseDown = keys.has('ArrowUp');
+        const thrUp = keys.has('KeyW') || keys.has('Equal');
+        const thrDown = keys.has('KeyS') || keys.has('Minus');
+
+        if (bankLeft) s.bank = Math.max(-45, s.bank - 95 * dt);
+        else if (bankRight) s.bank = Math.min(45, s.bank + 95 * dt);
+        else {
+          s.bank *= Math.pow(0.04, dt);
+          if (Math.abs(s.bank) < 0.3) s.bank = 0;
+        }
+
+        const rudderRate = rudderLeft ? -28 : rudderRight ? 28 : 0;
+        s.heading = (s.heading + (s.bank * 1.3 + rudderRate) * dt + 360) % 360;
+
+        if (thrUp) s.throttle = Math.min(100, s.throttle + 35 * dt);
+        if (thrDown) s.throttle = Math.max(15, s.throttle - 35 * dt);
+
+        const targetSpd = s.throttle * (s.afterburner ? 6.2 : 4.0);
+        s.speed += (targetSpd - s.speed) * Math.min(1, dt * 1.8);
+
+        if (noseUp) s.altitude = Math.min(14000, s.altitude + 950 * dt);
+        if (noseDown) s.altitude = Math.max(180, s.altitude - 950 * dt);
+
+        if (s.afterburner) {
+          s.fuel = Math.max(0, s.fuel - 1.2 * dt);
+        }
+
+        const c = map.getCenter();
+        const rad = (s.heading * Math.PI) / 180;
+        const degPerSec = (s.speed / 280) * 0.00135;
+        const dLat = Math.cos(rad) * degPerSec * dt;
+        const dLng = (Math.sin(rad) * degPerSec * dt) / Math.max(0.2, Math.cos((c.lat * Math.PI) / 180));
+        const zoom = Math.max(11, Math.min(16, 15.5 - (s.altitude / 14000) * 4.5));
+
+        map.jumpTo({
+          center: [c.lng + dLng, c.lat + dLat],
+          bearing: s.heading,
+          pitch: 76,
+          zoom,
+        });
+
+        uiTick += dt;
+        if (uiTick > 0.08) {
+          uiTick = 0;
+          setHeading(Math.round(s.heading));
+          setSpeed(Math.round(s.speed));
+          setAltitude(Math.round(s.altitude));
+          setThrottle(Math.round(s.throttle));
+          setFuel(Math.round(s.fuel));
+          setBank(Math.round(s.bank));
+          setRadarAngle((a) => (a + 18) % 360);
+          setCoords({ lat: c.lat + dLat, lng: c.lng + dLng });
+        }
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [mapRef]);
+
+  const stallWarn = speed < 110;
+
+  return (
+    <>
+      {/* OWL FLY II VGA Mode 13h Sky */}
+      <div className={`fs-sky-band ${nightMode ? 'owl-sky-night' : 'owl-sky-day'}`} aria-hidden="true" />
+
+      {/* Center F-15 style HUD with Speed Tape, Altitude Tape, Aiming Ring & Horizon Bar */}
+      <div className="owl-hud-overlay" aria-hidden="true">
+        <svg viewBox="0 0 320 170" width="320" height="170" shapeRendering="crispEdges">
+          {/* Top Heading Tape */}
+          <line x1="90" y1="14" x2="230" y2="14" stroke="#55ff55" strokeWidth="1.5" />
+          <text x="160" y="10" fill="#55ff55" fontSize="9" textAnchor="middle" fontFamily="monospace">
+            HDG {String(heading).padStart(3, '0')}
+          </text>
+
+          {/* Left Speed Tape + Red Stall Line */}
+          <line x1="46" y1="30" x2="46" y2="140" stroke="#55ff55" strokeWidth="1.5" />
+          <line x1="36" y1="126" x2="46" y2="126" stroke="#ff5555" strokeWidth="2" />
+          <text x="42" y="85" fill={stallWarn ? '#ff5555' : '#55ff55'} fontSize="10" textAnchor="end" fontFamily="monospace">
+            {speed}
+          </text>
+
+          {/* Right Altitude Tape + Red Terrain Line */}
+          <line x1="274" y1="30" x2="274" y2="140" stroke="#55ff55" strokeWidth="1.5" />
+          <line x1="274" y1="132" x2="284" y2="132" stroke="#ff5555" strokeWidth="2" />
+          <text x="278" y="85" fill="#55ff55" fontSize="10" textAnchor="start" fontFamily="monospace">
+            {altitude}
+          </text>
+
+          {/* Center Aiming Ring + Horizon-Leveled Gunsight Bar */}
+          <circle cx="160" cy="85" r="24" fill="none" stroke="#55ff55" strokeWidth="1.5" />
+          <g transform={`rotate(${-bank} 160 85)`}>
+            <line x1="124" y1="85" x2="148" y2="85" stroke="#55ff55" strokeWidth="1.5" />
+            <line x1="172" y1="85" x2="196" y2="85" stroke="#55ff55" strokeWidth="1.5" />
+          </g>
+          <rect x="159" y="84" width="2" height="2" fill="#ffff55" />
+        </svg>
+      </div>
+
+      {/* OWL FLY II Bottom Cockpit Panel (F2 toggles) */}
+      {cockpitVisible && (
+        <section className="fs-cockpit owl-cockpit" aria-label="OWL FLY II Cockpit">
+          <div className="fs-cockpit-bar">
+            <span>OWL FLY II // WIRE CITY 86 · OSM VECTOR</span>
+            <span className="vga-status-hide-sm">
+              ←/→ BANK · ↑/↓ YOKE · W/S THR · A AB · N NIGHT · F2 COCKPIT · M MFD
+            </span>
+            <div style={{ display: 'flex', gap: 4 }}>
+              <button type="button" className="btn btn-sm" onClick={() => setNightMode((n) => !n)}>
+                {nightMode ? 'DAY' : 'NIGHT'}
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => setAfterburner((a) => !a)}>
+                {afterburner ? 'AB ON' : 'AB'}
+              </button>
+              <button type="button" className="btn btn-sm" onClick={onExit}>
+                ESC
+              </button>
+            </div>
+          </div>
+
+          <div className="fs-instruments">
+            {/* Left MFD: Circular Radar (Vipers Green / Bandits Yellow) */}
+            <div className="fs-horizon" title="OWL FLY II Radar">
+              <svg viewBox="0 0 72 72" width="66" height="66" shapeRendering="crispEdges">
+                <rect width="72" height="72" fill="#041008" />
+                <circle cx="36" cy="36" r="30" fill="none" stroke="#2d6a4f" strokeWidth="1.5" />
+                <circle cx="36" cy="36" r="15" fill="none" stroke="#1e4633" strokeWidth="1" />
+                <line
+                  x1="36"
+                  y1="36"
+                  x2={36 + Math.cos((radarAngle * Math.PI) / 180) * 30}
+                  y2={36 + Math.sin((radarAngle * Math.PI) / 180) * 30}
+                  stroke="#55ff55"
+                  strokeWidth="1.5"
+                />
+                {/* Vipers (green) & Bandits (yellow) */}
+                <rect x="26" y="42" width="3" height="3" fill="#55ff55" />
+                <rect x="44" y="46" width="3" height="3" fill="#55ff55" />
+                <rect x="30" y="18" width="3" height="3" fill="#ffff55" />
+                <rect x="48" y="24" width="3" height="3" fill="#ffff55" />
+                <rect x="35" y="35" width="2" height="2" fill="#ffffff" />
+              </svg>
+            </div>
+
+            <div className="fs-gauge">
+              <div className="fs-gauge-label">SPD / THR</div>
+              <div className="fs-gauge-val">
+                {speed} · {throttle}%
+              </div>
+            </div>
+
+            <div className="fs-gauge">
+              <div className="fs-gauge-label">ALT / HDG</div>
+              <div className="fs-gauge-val">
+                {altitude} · {String(heading).padStart(3, '0')}°
+              </div>
+            </div>
+
+            <div className="fs-gauge">
+              <div className="fs-gauge-label">FUEL / MSL</div>
+              <div className="fs-gauge-val">
+                {fuel}% · {missiles}
+              </div>
+            </div>
+
+            {/* Right MFD: Map / Sensor toggle */}
+            <div className="fs-gauge vga-status-hide-sm" style={{ minWidth: 140 }}>
+              <div className="fs-gauge-label">MFD: {rightMfd} (M)</div>
+              <div className="fs-gauge-val" style={{ fontSize: 11 }}>
+                {rightMfd === 'MAP'
+                  ? `${coords.lat.toFixed(3)}, ${coords.lng.toFixed(3)}`
+                  : 'VIPERS 13 · BANDITS 13'}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+    </>
+  );
+}

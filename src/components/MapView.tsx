@@ -406,7 +406,9 @@ export function MapView({
               ? 'F-15 SE III'
               : stylePreset === 'falcon4'
                 ? 'FALCON 4.0'
-                : stylePreset === 'pmtiles'
+                : stylePreset === 'owlfly2'
+                  ? 'OWL FLY II'
+                  : stylePreset === 'pmtiles'
             ? 'R2 PMTILES'
             : 'TIGER';
 
