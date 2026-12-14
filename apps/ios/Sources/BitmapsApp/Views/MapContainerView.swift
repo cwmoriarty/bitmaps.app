@@ -7,7 +7,7 @@ public struct MapContainerView: UIViewRepresentable {
     public var zoom: Double
 
     public init(
-        styleURL: URL = URL(string: "https://tiles.openfreemap.org/styles/liberty")!,
+        styleURL: URL = URL(string: "https://bitmaps.app/styles/vga-dark.json")!,
         center: CLLocationCoordinate2D = CLLocationCoordinate2D(latitude: 40.7128, longitude: -74.0060),
         zoom: Double = 12
     ) {

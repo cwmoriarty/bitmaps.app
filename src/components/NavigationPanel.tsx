@@ -1,16 +1,7 @@
 import { useState } from 'react';
-import {
-  ArrowUpDown,
-  Bike,
-  Car,
-  Footprints,
-  LocateFixed,
-  Navigation,
-  Square,
-  X,
-} from 'lucide-react';
 import { formatDistance, formatDuration, searchPlaces } from '../lib/api';
 import type { LngLat, Place, RouteResult, TravelMode } from '../types/map';
+import { PixelIcon } from './PixelIcon';
 
 interface NavigationPanelProps {
   origin: Place | null;
@@ -91,10 +82,10 @@ export function NavigationPanel({
             title="Swap origin and destination"
             aria-label="Swap origin and destination"
           >
-            <ArrowUpDown size={16} />
+            <PixelIcon name="swap" size={16} />
           </button>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close directions">
-            <X size={18} />
+            <PixelIcon name="close" size={16} />
           </button>
         </div>
       </div>
@@ -117,7 +108,7 @@ export function NavigationPanel({
               aria-label="Use current GPS location"
               style={{ width: 28, height: 28 }}
             >
-              <LocateFixed size={15} />
+              <PixelIcon name="locate" size={16} />
             </button>
           </div>
 
@@ -165,7 +156,7 @@ export function NavigationPanel({
             className={`mode-tab ${mode === 'driving' ? 'active' : ''}`}
             onClick={() => onChangeMode('driving')}
           >
-            <Car size={15} />
+            <PixelIcon name="car" size={16} />
             Drive
           </button>
           <button
@@ -173,7 +164,7 @@ export function NavigationPanel({
             className={`mode-tab ${mode === 'cycling' ? 'active' : ''}`}
             onClick={() => onChangeMode('cycling')}
           >
-            <Bike size={15} />
+            <PixelIcon name="bike" size={16} />
             Cycle
           </button>
           <button
@@ -181,7 +172,7 @@ export function NavigationPanel({
             className={`mode-tab ${mode === 'walking' ? 'active' : ''}`}
             onClick={() => onChangeMode('walking')}
           >
-            <Footprints size={15} />
+            <PixelIcon name="walk" size={16} />
             Walk
           </button>
         </div>
@@ -201,7 +192,7 @@ export function NavigationPanel({
                 className={`btn ${isNavigating ? 'btn-danger' : 'btn-primary'}`}
                 onClick={onToggleNavigation}
               >
-                {isNavigating ? <Square size={14} /> : <Navigation size={15} />}
+                <PixelIcon name={isNavigating ? 'stop' : 'directions'} size={16} />
                 {isNavigating ? 'Stop' : 'Start'}
               </button>
             </div>

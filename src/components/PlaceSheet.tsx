@@ -1,5 +1,5 @@
-import { Bookmark, Briefcase, Home, MapPin, Navigation, X } from 'lucide-react';
 import type { Place, SavedPlaceTag } from '../types/map';
+import { PixelIcon } from './PixelIcon';
 
 interface PlaceSheetProps {
   place: Place;
@@ -24,7 +24,7 @@ export function PlaceSheet({
           <p className="panel-sub">{place.subtitle}</p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Close place details">
-          <X size={18} />
+          <PixelIcon name="close" size={16} />
         </button>
       </div>
 
@@ -39,7 +39,7 @@ export function PlaceSheet({
             className="btn btn-primary"
             onClick={() => onDirections(place)}
           >
-            <Navigation size={15} />
+            <PixelIcon name="directions" size={16} />
             Directions
           </button>
 
@@ -48,7 +48,7 @@ export function PlaceSheet({
             className="btn"
             onClick={() => onSave(place, 'favorite')}
           >
-            <Bookmark size={15} />
+            <PixelIcon name="bookmark" size={16} />
             {isSaved ? 'Saved' : 'Save'}
           </button>
 
@@ -58,7 +58,7 @@ export function PlaceSheet({
             onClick={() => onSave(place, 'home')}
             title="Save as Home"
           >
-            <Home size={14} />
+            <PixelIcon name="home" size={16} />
             Home
           </button>
 
@@ -68,7 +68,7 @@ export function PlaceSheet({
             onClick={() => onSave(place, 'work')}
             title="Save as Work"
           >
-            <Briefcase size={14} />
+            <PixelIcon name="work" size={16} />
             Work
           </button>
 
@@ -78,7 +78,7 @@ export function PlaceSheet({
             onClick={() => onSave(place, 'pin')}
             title="Save as Pin"
           >
-            <MapPin size={14} />
+            <PixelIcon name="pin" size={16} />
             Pin
           </button>
         </div>

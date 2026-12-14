@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { User } from 'firebase/auth';
-import { Square } from 'lucide-react';
 import { FlightSimHUD } from './components/FlightSimHUD';
 import { MapView } from './components/MapView';
 import { OwlFlyHUD } from './components/OwlFlyHUD';
 import { NavigationPanel } from './components/NavigationPanel';
+import { PixelIcon } from './components/PixelIcon';
 import { PlaceSheet } from './components/PlaceSheet';
 import { SavedDrawer } from './components/SavedDrawer';
 import { SearchBar } from './components/SearchBar';
@@ -323,6 +323,13 @@ export function App() {
 
   const activeManeuver = route?.maneuvers[activeStepIndex];
 
+  const isFlightSimActive =
+    stylePreset === 'flightsim' ||
+    stylePreset === 'battlehawks' ||
+    stylePreset === 'f15' ||
+    stylePreset === 'falcon4' ||
+    stylePreset === 'owlfly2';
+
   return (
     <div className="app-shell" data-display={displayMode} data-resolution={resolutionMode}>
       <MapView
@@ -360,13 +367,12 @@ export function App() {
             type="button"
             className="btn btn-sm"
             onClick={() => setIsNavigating(false)}
-            style={{ background: 'rgba(0,0,0,0.2)', color: 'inherit', border: 'none' }}
           >
-            <Square size={13} />
+            <PixelIcon name="stop" size={14} />
             End
           </button>
         </div>
-      ) : (
+      ) : !isFlightSimActive ? (
         <header className="top-controls">
           <SearchBar
             bias={mapCenter}
@@ -375,7 +381,7 @@ export function App() {
             onOpenDirections={() => handleOpenDirectionsTo()}
           />
         </header>
-      )}
+      ) : null}
 
       {/* DOS Flight Simulator / Battlehawks 1942 / F-15 Strike Eagle III / Falcon 4.0 cockpit */}
       {(stylePreset === 'flightsim' ||

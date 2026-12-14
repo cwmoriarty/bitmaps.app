@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { MapPin, Menu, Navigation, Search, X } from 'lucide-react';
 import { searchPlaces } from '../lib/api';
 import type { LngLat, Place } from '../types/map';
+import { PixelIcon } from './PixelIcon';
 
 interface SearchBarProps {
   bias?: LngLat;
@@ -74,10 +74,10 @@ export function SearchBar({
           aria-label="Open saved places and settings"
           title="Saved places & settings"
         >
-          <Menu size={19} />
+          <PixelIcon name="menu" size={16} />
         </button>
 
-        <Search size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+        <PixelIcon name="search" size={16} color="var(--text-muted)" />
 
         <input
           className="search-input"
@@ -100,7 +100,7 @@ export function SearchBar({
             }}
             aria-label="Clear search"
           >
-            <X size={16} />
+            <PixelIcon name="close" size={16} />
           </button>
         )}
 
@@ -111,7 +111,7 @@ export function SearchBar({
           aria-label="Directions"
           title="Directions"
         >
-          <Navigation size={18} />
+          <PixelIcon name="directions" size={16} />
         </button>
       </div>
 
@@ -131,7 +131,7 @@ export function SearchBar({
                   setOpen(false);
                 }}
               >
-                <MapPin size={16} style={{ color: 'var(--accent)', marginTop: 2, flexShrink: 0 }} />
+                <PixelIcon name="pin" size={16} color="var(--accent)" />
                 <div>
                   <div className="result-title">{place.name}</div>
                   <div className="result-sub">{place.subtitle}</div>

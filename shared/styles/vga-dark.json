@@ -1,6 +1,7 @@
 {
   "version": 8,
-  "name": "bitmaps.app VGA Phosphor Dark",
+  "name": "bitmaps.app TIGER VGA Dark",
+  "projection": { "type": "mercator" },
   "sources": {
     "openmaptiles": {
       "type": "vector",

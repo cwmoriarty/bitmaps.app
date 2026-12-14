@@ -1,17 +1,3 @@
-import {
-  Bookmark,
-  Briefcase,
-  Clock,
-  Home,
-  LogIn,
-  LogOut,
-  MapPin,
-  Moon,
-  Sun,
-  Trash2,
-  User as UserIcon,
-  X,
-} from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { isFirebaseConfigured } from '../lib/firebase';
 import type { ColorScheme } from '../lib/theme';
@@ -24,6 +10,7 @@ import type {
   SavedPlace,
   SavedPlaceTag,
 } from '../types/map';
+import { PixelIcon } from './PixelIcon';
 
 interface SavedDrawerProps {
   open: boolean;
@@ -51,10 +38,10 @@ interface SavedDrawerProps {
 }
 
 function tagIcon(tag: SavedPlaceTag) {
-  if (tag === 'home') return <Home size={15} style={{ color: 'var(--accent)' }} />;
-  if (tag === 'work') return <Briefcase size={15} style={{ color: 'var(--accent)' }} />;
-  if (tag === 'pin') return <MapPin size={15} style={{ color: 'var(--accent)' }} />;
-  return <Bookmark size={15} style={{ color: 'var(--accent)' }} />;
+  if (tag === 'home') return <PixelIcon name="home" size={16} color="var(--accent)" />;
+  if (tag === 'work') return <PixelIcon name="work" size={16} color="var(--accent)" />;
+  if (tag === 'pin') return <PixelIcon name="pin" size={16} color="var(--accent)" />;
+  return <PixelIcon name="bookmark" size={16} color="var(--accent)" />;
 }
 
 export function SavedDrawer({
@@ -93,7 +80,7 @@ export function SavedDrawer({
             <span>bitmaps.app</span>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close drawer">
-            <X size={18} />
+            <PixelIcon name="close" size={16} />
           </button>
         </div>
 
@@ -109,7 +96,7 @@ export function SavedDrawer({
               <div className="list-card">
                 <div className="list-row">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                    <UserIcon size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                    <PixelIcon name="user" size={16} color="var(--accent)" />
                     <div style={{ minWidth: 0 }}>
                       <div className="result-title" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {user.isAnonymous ? 'Guest session' : user.displayName || user.email || 'Signed in'}
@@ -118,7 +105,7 @@ export function SavedDrawer({
                     </div>
                   </div>
                   <button type="button" className="btn btn-sm" onClick={onSignOut}>
-                    <LogOut size={14} />
+                    <PixelIcon name="logout" size={16} />
                     Sign out
                   </button>
                 </div>
@@ -126,7 +113,7 @@ export function SavedDrawer({
             ) : (
               <div className="action-row">
                 <button type="button" className="btn btn-primary btn-sm" onClick={onSignInGoogle}>
-                  <LogIn size={14} />
+                  <PixelIcon name="login" size={16} />
                   Google Sign-In
                 </button>
                 <button type="button" className="btn btn-sm" onClick={onSignInGuest}>
@@ -227,7 +214,7 @@ export function SavedDrawer({
                 ANSI ART: {ansiMode ? 'ON' : 'OFF'}
               </button>
               <button type="button" className="btn btn-sm" onClick={onToggleColorScheme}>
-                {colorScheme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+                <PixelIcon name={colorScheme === 'dark' ? 'sun' : 'moon'} size={16} />
                 {colorScheme === 'dark' ? 'Switch to Light' : 'Switch to Dark'}
               </button>
             </div>
@@ -263,7 +250,7 @@ export function SavedDrawer({
                       aria-label={`Remove ${place.name}`}
                       style={{ width: 30, height: 30 }}
                     >
-                      <Trash2 size={14} />
+                      <PixelIcon name="trash" size={16} />
                     </button>
                   </div>
                 ))}
@@ -290,7 +277,7 @@ export function SavedDrawer({
                         }
                       }}
                     >
-                      <Clock size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                      <PixelIcon name="clock" size={16} color="var(--text-muted)" />
                       <div style={{ minWidth: 0 }}>
                         <div className="result-title">{item.place?.name || item.query}</div>
                         {item.place && <div className="result-sub">{item.place.subtitle}</div>}

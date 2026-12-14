@@ -66,7 +66,7 @@ private fun MapStage(colors: VGAColors, modifier: Modifier = Modifier) {
                 MapLibre.getInstance(context)
                 MapView(context).apply {
                     getMapAsync { map ->
-                        map.setStyle("https://tiles.openfreemap.org/styles/liberty")
+                        map.setStyle("https://bitmaps.app/styles/vga-dark.json")
                         map.cameraPosition = CameraPosition.Builder()
                             .target(LatLng(40.7128, -74.0060))
                             .zoom(12.0)

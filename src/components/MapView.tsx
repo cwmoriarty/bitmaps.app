@@ -1,7 +1,13 @@
 import { useEffect, useRef } from 'react';
 import maplibregl, { type Map as MapLibreMap, type Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { getLabelColors, getPixelGridStep, getTargetPixelRatio, resolveMapStyle } from '../lib/mapStyles';
+import {
+  getEmulatorPalette,
+  getLabelColors,
+  getPixelGrid,
+  getTargetPixelRatio,
+  resolveMapStyle,
+} from '../lib/mapStyles';
 import type { ColorScheme } from '../lib/theme';
 import type {
   DisplayMode,
@@ -37,9 +43,17 @@ const ROUTE_CASING_LAYER_ID = 'bitmaps-route-casing';
 const ROUTE_LINE_LAYER_ID = 'bitmaps-route-line';
 
 const ANSI_CHARS = [' ', '·', '░', '▒', '▓', '█'];
-// Classic SYMAP / BASIC dot-matrix line-printer ramp (light paper -> heavy overstrike ink)
-const BASIC_ASCII_RAMP = [' ', '.', ':', '-', '=', '+', '*', '#', '@'];
-const ANSI_PALETTE: Array<[number, number, number, string]> = [
+// Harvard SYMAP / BASIC line-printer overstrike density symbols
+const SYMAP_RAMP = [' ', '.', ':', '-', '+', '=', '*', '#', '@'];
+
+const CGA_PALETTE_RGB: Array<[number, number, number, string]> = [
+  [0, 0, 0, '#000000'],
+  [85, 255, 255, '#55ffff'],
+  [255, 85, 255, '#ff55ff'],
+  [255, 255, 255, '#ffffff'],
+];
+
+const EGA_PALETTE_RGB: Array<[number, number, number, string]> = [
   [0, 0, 0, '#000000'],
   [170, 0, 0, '#aa0000'],
   [0, 170, 0, '#00aa00'],
@@ -58,10 +72,42 @@ const ANSI_PALETTE: Array<[number, number, number, string]> = [
   [255, 255, 255, '#ffffff'],
 ];
 
+function buildRgb555Lut(palette: Array<[number, number, number, string]>): Uint32Array {
+  const lut = new Uint32Array(32768);
+  for (let r5 = 0; r5 < 32; r5++) {
+    const r = (r5 << 3) | (r5 >> 2);
+    for (let g5 = 0; g5 < 32; g5++) {
+      const g = (g5 << 3) | (g5 >> 2);
+      for (let b5 = 0; b5 < 32; b5++) {
+        const b = (b5 << 3) | (b5 >> 2);
+        let bestDist = Infinity;
+        let br = 0;
+        let bg = 0;
+        let bb = 0;
+        for (const [pr, pg, pb] of palette) {
+          const d = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2;
+          if (d < bestDist) {
+            bestDist = d;
+            br = pr;
+            bg = pg;
+            bb = pb;
+          }
+        }
+        // Little-endian ABGR32 for ImageData Uint32Array view
+        lut[(r5 << 10) | (g5 << 5) | b5] = (255 << 24) | (bb << 16) | (bg << 8) | br;
+      }
+    }
+  }
+  return lut;
+}
+
+const CGA_LUT = buildRgb555Lut(CGA_PALETTE_RGB);
+const EGA_LUT = buildRgb555Lut(EGA_PALETTE_RGB);
+
 function nearestAnsiColor(r: number, g: number, b: number): string {
   let best = '#000000';
   let bestDist = Infinity;
-  for (const [pr, pg, pb, hex] of ANSI_PALETTE) {
+  for (const [pr, pg, pb, hex] of EGA_PALETTE_RGB) {
     const d = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2;
     if (d < bestDist) {
       bestDist = d;
@@ -69,6 +115,29 @@ function nearestAnsiColor(r: number, g: number, b: number): string {
     }
   }
   return best;
+}
+
+function parseHexRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  const n = Number.parseInt(clean, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function createCrosshairElement(fg: string, bg: string, size = 19, interactive = false): HTMLElement {
+  const el = document.createElement(interactive ? 'button' : 'div');
+  if (interactive) (el as HTMLButtonElement).type = 'button';
+  el.style.width = `${size}px`;
+  el.style.height = `${size}px`;
+  el.style.padding = '0';
+  el.style.border = 'none';
+  el.style.background = 'transparent';
+  el.style.cursor = interactive ? 'pointer' : 'default';
+  el.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 17 17" shape-rendering="crispEdges">
+    <path d="M7 0h3v5h2v2h5v3h-5v2h-2v5H7v-5H5v-2H0V7h5V5h2z" fill="${bg}"/>
+    <path d="M8 1h1v5h2v2h5v1h-5v2H9v5H8v-5H6V9H1V8h5V6h2z" fill="${fg}"/>
+    <rect x="7" y="7" width="3" height="3" fill="${fg}"/>
+  </svg>`;
+  return el;
 }
 
 export function MapView({
@@ -90,6 +159,7 @@ export function MapView({
   mapRefOut,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const hwCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const ansiCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const basicCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const labelsCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -103,18 +173,18 @@ export function MapView({
   onMapClickRef.current = onMapClick;
   onMapCenterChangeRef.current = onMapCenterChange;
 
-  // Initialize MapLibre once
+  // Initialize MapLibre once with WebGL MSAA disabled for authentic hard pixel edges
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl, false),
+      style: resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl),
       center: [-74.006, 40.7128],
       zoom: 12,
       pitch: 0,
-      pixelRatio: getTargetPixelRatio(displayMode, resolutionMode),
-      canvasContextAttributes: { preserveDrawingBuffer: true },
+      pixelRatio: getTargetPixelRatio(displayMode, resolutionMode, stylePreset),
+      canvasContextAttributes: { antialias: false, preserveDrawingBuffer: true },
       attributionControl: false,
     });
 
@@ -126,10 +196,6 @@ export function MapView({
       }),
       'bottom-right'
     );
-
-    map.on('style.load', () => {
-      map.setProjection({ type: 'mercator' });
-    });
 
     map.on('click', (e) => {
       onMapClickRef.current({ lng: e.lngLat.lng, lat: e.lngLat.lat });
@@ -151,14 +217,94 @@ export function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Update map style when preset, displayMode, scheme, or PMTiles URL changes
+  // Update map style & projection when preset, displayMode, scheme, or PMTiles URL changes
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    map.setStyle(resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl, false));
+    const nextProjection = stylePreset === 'encarta98' && displayMode === 'vga' ? 'globe' : 'mercator';
+    const applyProj = () => {
+      if (map.isStyleLoaded()) {
+        map.setProjection({ type: nextProjection });
+      }
+    };
+    map.setStyle(resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl));
+    map.once('style.load', applyProj);
+    return () => {
+      map.off('style.load', applyProj);
+    };
   }, [stylePreset, displayMode, colorScheme, pmtilesUrl]);
 
-  // Crisp full-DPI vintage font labels drawn AFTER vector scaling so text never turns muddy
+  // Update pixel ratio when displayMode, resolutionMode, or stylePreset changes
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.setPixelRatio(getTargetPixelRatio(displayMode, resolutionMode, stylePreset));
+  }, [displayMode, resolutionMode, stylePreset]);
+
+  // Strict CGA (4-color, 4x5 tall CRT pixels) & EGA (16-color, 2x3 tall CRT pixels) Hardware Framebuffer Quantizer
+  const useHardwareQuantizer =
+    !ansiMode && stylePreset !== 'basic' && (displayMode === 'cga' || displayMode === 'ega');
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const hwCanvas = hwCanvasRef.current;
+    if (!map || !hwCanvas || !useHardwareQuantizer) return;
+
+    const ctx = hwCanvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return;
+
+    const lut = displayMode === 'cga' ? CGA_LUT : EGA_LUT;
+    let rafPending = false;
+
+    const quantizeFrame = () => {
+      rafPending = false;
+      const src = map.getCanvas();
+      const w = hwCanvas.clientWidth;
+      const h = hwCanvas.clientHeight;
+      if (!w || !h || !src.width || !src.height) return;
+
+      const grid = getPixelGrid(displayMode, resolutionMode, stylePreset);
+      const cols = Math.max(32, Math.floor(w / grid.x));
+      const rows = Math.max(24, Math.floor(h / grid.y));
+
+      if (hwCanvas.width !== cols || hwCanvas.height !== rows) {
+        hwCanvas.width = cols;
+        hwCanvas.height = rows;
+      }
+
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(src, 0, 0, cols, rows);
+      const img = ctx.getImageData(0, 0, cols, rows);
+      const data = img.data;
+      const u32 = new Uint32Array(data.buffer);
+
+      for (let i = 0, len = u32.length; i < len; i++) {
+        const off = i << 2;
+        const idx = ((data[off] >> 3) << 10) | ((data[off + 1] >> 3) << 5) | (data[off + 2] >> 3);
+        u32[i] = lut[idx];
+      }
+
+      ctx.putImageData(img, 0, 0);
+    };
+
+    const schedule = () => {
+      if (!rafPending) {
+        rafPending = true;
+        requestAnimationFrame(quantizeFrame);
+      }
+    };
+
+    schedule();
+    map.on('render', schedule);
+    window.addEventListener('resize', schedule);
+
+    return () => {
+      map.off('render', schedule);
+      window.removeEventListener('resize', schedule);
+    };
+  }, [useHardwareQuantizer, displayMode, resolutionMode, stylePreset]);
+
+  // Post-scale labels: 1-bit thresholded IBM PC BIOS bitmap glyphs (or mixed-case Arial/Georgia for 2005 GMaps / Encarta 98)
   useEffect(() => {
     const map = mapRef.current;
     const canvas = labelsCanvasRef.current;
@@ -172,13 +318,91 @@ export function MapView({
       displayMode,
       colorScheme
     );
+    const [lr, lg, lb] = parseHexRgb(labelColor);
+    const [hr, hg, hb] = parseHexRgb(haloColor);
+
+    const isModernMixedCase =
+      displayMode === 'vga' && (stylePreset === 'gmaps2005' || stylePreset === 'encarta98');
 
     const fontSpec =
       displayMode === 'cga'
-        ? '10px "Press Start 2P", monospace'
+        ? '16px "IBM CGA 8x8", monospace'
         : displayMode === 'ega'
-          ? '18px "VT323", monospace'
-          : '700 12px "IBM Plex Mono", monospace';
+          ? '14px "IBM EGA 8x14", monospace'
+          : stylePreset === 'gmaps2005'
+            ? '700 12px Arial, Helvetica, sans-serif'
+            : stylePreset === 'encarta98'
+              ? '700 13px Georgia, "Times New Roman", serif'
+              : '16px "IBM VGA 8x16", monospace';
+
+    // Offscreen 1-bit glyph stamp cache so BIOS bitmap labels have ZERO grayscale anti-aliasing
+    const stampCache = new Map<string, HTMLCanvasElement>();
+    const scratch = document.createElement('canvas');
+    const scratchCtx = scratch.getContext('2d', { willReadFrequently: true });
+
+    const get1BitStamp = (text: string): HTMLCanvasElement | null => {
+      const cached = stampCache.get(text);
+      if (cached) return cached;
+      if (!scratchCtx) return null;
+
+      scratchCtx.font = fontSpec;
+      const m = scratchCtx.measureText(text);
+      const sw = Math.max(8, Math.ceil(m.width) + 6);
+      const sh = 24;
+      scratch.width = sw;
+      scratch.height = sh;
+
+      scratchCtx.clearRect(0, 0, sw, sh);
+      scratchCtx.font = fontSpec;
+      scratchCtx.textAlign = 'center';
+      scratchCtx.textBaseline = 'middle';
+      scratchCtx.fillStyle = '#ffffff';
+      scratchCtx.fillText(text, Math.floor(sw / 2), Math.floor(sh / 2));
+
+      const mask = scratchCtx.getImageData(0, 0, sw, sh);
+      const md = mask.data;
+
+      const out = document.createElement('canvas');
+      out.width = sw;
+      out.height = sh;
+      const octx = out.getContext('2d');
+      if (!octx) return null;
+      const outImg = octx.createImageData(sw, sh);
+      const od = outImg.data;
+
+      // Pass 1: 1px 8-neighbor hard 1-bit halo
+      for (let y = 1; y < sh - 1; y++) {
+        for (let x = 1; x < sw - 1; x++) {
+          const i = (y * sw + x) * 4;
+          if (md[i + 3] >= 112) continue;
+          if (
+            md[i - 4 + 3] >= 112 ||
+            md[i + 4 + 3] >= 112 ||
+            md[i - sw * 4 + 3] >= 112 ||
+            md[i + sw * 4 + 3] >= 112
+          ) {
+            od[i] = hr;
+            od[i + 1] = hg;
+            od[i + 2] = hb;
+            od[i + 3] = 255;
+          }
+        }
+      }
+
+      // Pass 2: 1-bit foreground glyph pixels
+      for (let i = 0; i < md.length; i += 4) {
+        if (md[i + 3] >= 112) {
+          od[i] = lr;
+          od[i + 1] = lg;
+          od[i + 2] = lb;
+          od[i + 3] = 255;
+        }
+      }
+
+      octx.putImageData(outImg, 0, 0);
+      stampCache.set(text, out);
+      return out;
+    };
 
     let rafPending = false;
 
@@ -188,16 +412,19 @@ export function MapView({
       const h = canvas.clientHeight;
       if (!w || !h) return;
 
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = isModernMixedCase ? window.devicePixelRatio || 1 : 1;
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
         canvas.width = Math.round(w * dpr);
         canvas.height = Math.round(h * dpr);
       }
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, w, h);
 
-      if (ansiMode || stylePreset === 'basic' || !map.isStyleLoaded() || !map.getSource('openmaptiles')) return;
+      if (ansiMode || stylePreset === 'basic' || !map.isStyleLoaded() || !map.getSource('openmaptiles')) {
+        return;
+      }
 
       const features = map.querySourceFeatures('openmaptiles', {
         sourceLayer: 'place',
@@ -206,19 +433,22 @@ export function MapView({
 
       const seen = new Set<string>();
       const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+      const grid = getPixelGrid(displayMode, resolutionMode, stylePreset);
 
       ctx.font = fontSpec;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.lineJoin = 'miter';
 
       const sorted = features
-        .map((f) => ({
-          name: String(f.properties?.name || '').toUpperCase(),
-          rank: Number(f.properties?.rank ?? 10),
-          coords:
-            f.geometry.type === 'Point' ? (f.geometry.coordinates as [number, number]) : null,
-        }))
+        .map((f) => {
+          const rawName = String(f.properties?.name || '');
+          return {
+            name: isModernMixedCase ? rawName : rawName.toUpperCase(),
+            rank: Number(f.properties?.rank ?? 10),
+            coords:
+              f.geometry.type === 'Point' ? (f.geometry.coordinates as [number, number]) : null,
+          };
+        })
         .filter((item) => item.name && item.coords)
         .sort((a, b) => a.rank - b.rank);
 
@@ -244,15 +474,26 @@ export function MapView({
         if (overlaps) continue;
         placed.push(box);
 
-        const gridStep = getPixelGridStep(displayMode, resolutionMode);
-        const snapX = Math.round(pt.x / gridStep) * gridStep;
-        const snapY = Math.round(pt.y / gridStep) * gridStep;
+        const snapX = Math.round(pt.x / grid.x) * grid.x;
+        const snapY = Math.round(pt.y / grid.y) * grid.y;
 
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = haloColor;
-        ctx.strokeText(item.name, snapX, snapY);
-        ctx.fillStyle = labelColor;
-        ctx.fillText(item.name, snapX, snapY);
+        if (isModernMixedCase) {
+          ctx.lineWidth = 3;
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = haloColor;
+          ctx.strokeText(item.name, snapX, snapY);
+          ctx.fillStyle = labelColor;
+          ctx.fillText(item.name, snapX, snapY);
+        } else {
+          const stamp = get1BitStamp(item.name);
+          if (stamp) {
+            ctx.drawImage(
+              stamp,
+              Math.round(snapX - stamp.width / 2),
+              Math.round(snapY - stamp.height / 2)
+            );
+          }
+        }
       }
     };
 
@@ -263,6 +504,9 @@ export function MapView({
       }
     };
 
+    if (document.fonts?.ready) {
+      document.fonts.ready.then(schedule).catch(() => {});
+    }
     schedule();
     map.on('render', schedule);
     map.on('idle', schedule);
@@ -273,16 +517,9 @@ export function MapView({
       map.off('idle', schedule);
       window.removeEventListener('resize', schedule);
     };
-  }, [stylePreset, displayMode, colorScheme, ansiMode]);
+  }, [stylePreset, displayMode, resolutionMode, colorScheme, ansiMode]);
 
-  // Update pixel ratio when displayMode or resolutionMode changes (Scaled vs HD Scaled)
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    map.setPixelRatio(getTargetPixelRatio(displayMode, resolutionMode));
-  }, [displayMode, resolutionMode]);
-
-  // Live CP437 ANSI ART renderer over the MapLibre WebGL canvas
+  // Live CP437 ANSI ART renderer using authentic IBM VGA 8x16 glyphs
   useEffect(() => {
     const map = mapRef.current;
     const outCanvas = ansiCanvasRef.current;
@@ -307,9 +544,9 @@ export function MapView({
         outCanvas.height = h;
       }
 
-      const gridStep = getPixelGridStep(displayMode, resolutionMode);
-      const cellW = Math.max(8, gridStep * 4);
-      const cellH = Math.max(12, gridStep * 6);
+      const grid = getPixelGrid(displayMode, resolutionMode, stylePreset);
+      const cellW = Math.max(8, grid.x * 4);
+      const cellH = Math.max(16, grid.y * 6);
       const cols = Math.max(20, Math.floor(w / cellW));
       const rows = Math.max(12, Math.floor(h / cellH));
 
@@ -323,7 +560,7 @@ export function MapView({
 
       outCtx.fillStyle = '#000000';
       outCtx.fillRect(0, 0, w, h);
-      outCtx.font = `${cellH}px "VT323", "Courier New", monospace`;
+      outCtx.font = `${cellH}px "IBM VGA 8x16", monospace`;
       outCtx.textBaseline = 'top';
 
       for (let y = 0; y < rows; y++) {
@@ -357,9 +594,9 @@ export function MapView({
       map.off('render', schedule);
       window.removeEventListener('resize', schedule);
     };
-  }, [ansiMode, stylePreset, displayMode]);
+  }, [ansiMode, stylePreset, displayMode, resolutionMode]);
 
-  // Vintage BASIC / SYMAP dot-matrix line-printer mode (slow top-to-bottom printhead animation)
+  // Harvard SYMAP / BASIC 132-column tractor-feed line printer mode (no double-overdraw, cleared label margins, sprocket holes)
   useEffect(() => {
     const map = mapRef.current;
     const outCanvas = basicCanvasRef.current;
@@ -373,25 +610,6 @@ export function MapView({
     let timerId = 0;
     let lines: string[] = [];
     let currentRow = 0;
-    let cellW = 8;
-    let cellH = 13;
-
-    const drawPaperBackground = (w: number, h: number) => {
-      outCtx.fillStyle = '#f3f1e7';
-      outCtx.fillRect(0, 0, w, h);
-
-      // Subtle continuous-form green-bar / dot-matrix horizontal guide lines
-      for (let y = 0; y < h; y += cellH * 3) {
-        outCtx.fillStyle = 'rgba(45, 106, 79, 0.06)';
-        outCtx.fillRect(0, y, w, cellH);
-        outCtx.strokeStyle = 'rgba(45, 106, 79, 0.14)';
-        outCtx.lineWidth = 1;
-        outCtx.beginPath();
-        outCtx.moveTo(0, y + 0.5);
-        outCtx.lineTo(w, y + 0.5);
-        outCtx.stroke();
-      }
-    };
 
     const startPrintJob = () => {
       window.clearInterval(timerId);
@@ -405,10 +623,48 @@ export function MapView({
       outCanvas.height = Math.round(h * dpr);
       outCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      cellW = 8;
-      cellH = 13;
-      const cols = Math.max(30, Math.floor(w / cellW));
+      const cellW = 8;
+      const cellH = 14;
+      const marginSprocket = 22;
+      // Authentic 132-column mainframe/wide-carriage fanfold (or 80-col on narrow viewports)
+      const maxCols = w >= 1120 ? 132 : w >= 700 ? 80 : Math.max(32, Math.floor((w - 44) / cellW));
+      const cols = Math.min(maxCols, Math.max(32, Math.floor((w - marginSprocket * 2) / cellW)));
       const rows = Math.max(16, Math.floor(h / cellH));
+      const sheetW = cols * cellW + marginSprocket * 2;
+      const sheetX = Math.max(0, Math.floor((w - sheetW) / 2));
+
+      // Dark platen backdrop outside the fanfold paper
+      outCtx.fillStyle = '#1b1f1d';
+      outCtx.fillRect(0, 0, w, h);
+
+      const drawRowPaper = (rowIdx: number) => {
+        const y = rowIdx * cellH;
+        const isGreenBar = Math.floor(rowIdx / 3) % 2 === 1;
+        outCtx.fillStyle = isGreenBar ? '#e4eedf' : '#f4f2e8';
+        outCtx.fillRect(sheetX, y, sheetW, cellH);
+
+        if (rowIdx % 3 === 0) {
+          outCtx.fillStyle = 'rgba(45, 106, 79, 0.22)';
+          outCtx.fillRect(sheetX, y, sheetW, 1);
+        }
+
+        // Left & right tractor-feed perforation borders & sprocket holes
+        outCtx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+        outCtx.fillRect(sheetX + marginSprocket - 3, y, 1, cellH);
+        outCtx.fillRect(sheetX + sheetW - marginSprocket + 2, y, 1, cellH);
+
+        if (rowIdx % 2 === 0) {
+          outCtx.fillStyle = '#1b1f1d';
+          outCtx.beginPath();
+          outCtx.arc(sheetX + 10, y + cellH / 2, 3.2, 0, Math.PI * 2);
+          outCtx.arc(sheetX + sheetW - 10, y + cellH / 2, 3.2, 0, Math.PI * 2);
+          outCtx.fill();
+        }
+      };
+
+      for (let r = 0; r < rows + 1; r++) {
+        drawRowPaper(r);
+      }
 
       sampleCanvas.width = cols;
       sampleCanvas.height = rows;
@@ -421,15 +677,14 @@ export function MapView({
         for (let x = 0; x < cols; x++) {
           const i = (y * cols + x) * 4;
           const luma = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255;
-          // Invert luma so darker map features print heavier ASCII ink
           const ink = 1 - luma;
-          const idx = Math.min(BASIC_ASCII_RAMP.length - 1, Math.floor(ink * BASIC_ASCII_RAMP.length));
-          rowChars.push(BASIC_ASCII_RAMP[idx]);
+          const idx = Math.min(SYMAP_RAMP.length - 1, Math.floor(ink * SYMAP_RAMP.length));
+          rowChars.push(SYMAP_RAMP[idx]);
         }
         grid.push(rowChars);
       }
 
-      // Stamp city/town names directly into the ASCII character buffer
+      // Stamp uppercase place labels with a cleared 1-character blank margin (Harvard SYMAP style)
       if (map.isStyleLoaded() && map.getSource('openmaptiles')) {
         const features = map.querySourceFeatures('openmaptiles', {
           sourceLayer: 'place',
@@ -442,10 +697,12 @@ export function MapView({
           seen.add(name);
           const pt = map.project(f.geometry.coordinates as [number, number]);
           const r = Math.floor(pt.y / cellH);
-          const cStart = Math.floor(pt.x / cellW - name.length / 2);
-          if (r >= 1 && r < rows - 1 && cStart >= 1 && cStart + name.length < cols - 1) {
-            for (let k = 0; k < name.length; k++) {
-              grid[r][cStart + k] = name[k];
+          const relX = ((pt.x / w) * cols) | 0;
+          const padded = ` ${name} `;
+          const cStart = Math.floor(relX - padded.length / 2);
+          if (r >= 1 && r < rows - 1 && cStart >= 0 && cStart + padded.length < cols) {
+            for (let k = 0; k < padded.length; k++) {
+              grid[r][cStart + k] = padded[k];
             }
           }
         }
@@ -453,28 +710,35 @@ export function MapView({
 
       lines = grid.map((r) => r.join(''));
       currentRow = 0;
-      drawPaperBackground(w, h);
 
-      outCtx.font = `12px "IBM Plex Mono", "Courier New", monospace`;
+      outCtx.font = `13px "Courier New", Courier, monospace`;
       outCtx.textBaseline = 'top';
 
-      // Slowly print 1 line every 70ms like a dot-matrix line printer
       timerId = window.setInterval(() => {
         if (currentRow >= lines.length) {
           window.clearInterval(timerId);
           return;
         }
-        const y = currentRow * cellH;
-        // Clear previous printhead bar if any
-        if (currentRow > 0) {
-          outCtx.fillStyle = '#262b27';
-          outCtx.fillText(lines[currentRow - 1], 4, (currentRow - 1) * cellH);
+        // Redraw clean paper strip on current row (prevents double-overdraw & clears previous printhead bar)
+        drawRowPaper(currentRow);
+        outCtx.font = `13px "Courier New", Courier, monospace`;
+        outCtx.fillStyle = '#1f2421';
+        outCtx.fillText(lines[currentRow], sheetX + marginSprocket, currentRow * cellH + 1);
+
+        // Draw active printhead guide bar on next row
+        if (currentRow + 1 < lines.length) {
+          drawRowPaper(currentRow + 1);
+          outCtx.fillStyle = 'rgba(170, 0, 0, 0.25)';
+          outCtx.fillRect(
+            sheetX + marginSprocket,
+            (currentRow + 1) * cellH + cellH - 2,
+            cols * cellW,
+            2
+          );
         }
-        // Print current line with crisp ribbon ink
-        outCtx.fillStyle = '#181c19';
-        outCtx.fillText(lines[currentRow], 4, y);
+
         currentRow += 1;
-      }, 70);
+      }, 65);
     };
 
     const onIdle = () => startPrintJob();
@@ -491,10 +755,12 @@ export function MapView({
     };
   }, [stylePreset]);
 
-  // Render route polyline (and re-apply after style reloads)
+  // Render route polyline using palette-accurate colors & square/miter vector joins
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
+
+    const palette = getEmulatorPalette(stylePreset, displayMode, colorScheme);
 
     const syncRoute = () => {
       if (!map.isStyleLoaded()) return;
@@ -515,27 +781,33 @@ export function MapView({
       const existing = map.getSource(ROUTE_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
       if (existing) {
         existing.setData(geojson);
+        if (map.getLayer(ROUTE_CASING_LAYER_ID)) {
+          map.setPaintProperty(ROUTE_CASING_LAYER_ID, 'line-color', palette.routeCasing);
+        }
+        if (map.getLayer(ROUTE_LINE_LAYER_ID)) {
+          map.setPaintProperty(ROUTE_LINE_LAYER_ID, 'line-color', palette.routeLine);
+        }
       } else if (route) {
         map.addSource(ROUTE_SOURCE_ID, { type: 'geojson', data: geojson });
         map.addLayer({
           id: ROUTE_CASING_LAYER_ID,
           type: 'line',
           source: ROUTE_SOURCE_ID,
-          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          layout: { 'line-join': 'miter', 'line-cap': 'square' },
           paint: {
-            'line-color': '#ffffff',
-            'line-width': 9,
-            'line-opacity': 0.85,
+            'line-color': palette.routeCasing,
+            'line-width': displayMode === 'cga' || displayMode === 'ega' ? 4 : 7,
+            'line-opacity': 1,
           },
         });
         map.addLayer({
           id: ROUTE_LINE_LAYER_ID,
           type: 'line',
           source: ROUTE_SOURCE_ID,
-          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          layout: { 'line-join': 'miter', 'line-cap': 'square' },
           paint: {
-            'line-color': colorScheme === 'dark' ? '#74c69d' : '#2d6a4f',
-            'line-width': 5.5,
+            'line-color': palette.routeLine,
+            'line-width': displayMode === 'cga' || displayMode === 'ega' ? 2 : 4,
           },
         });
       }
@@ -555,9 +827,9 @@ export function MapView({
     return () => {
       map.off('style.load', syncRoute);
     };
-  }, [route, colorScheme, isNavigating]);
+  }, [route, stylePreset, displayMode, colorScheme, isNavigating]);
 
-  // Selected place marker
+  // Selected place marker: 1-bit GIS target crosshair
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -565,10 +837,10 @@ export function MapView({
     selectedMarkerRef.current?.remove();
     selectedMarkerRef.current = null;
 
-    if (selectedPlace) {
-      const marker = new maplibregl.Marker({
-        color: colorScheme === 'dark' ? '#74c69d' : '#2d6a4f',
-      })
+    if (selectedPlace && stylePreset !== 'basic') {
+      const palette = getEmulatorPalette(stylePreset, displayMode, colorScheme);
+      const el = createCrosshairElement(palette.routeLine, palette.labelHalo, 21, false);
+      const marker = new maplibregl.Marker({ element: el })
         .setLngLat([selectedPlace.coords.lng, selectedPlace.coords.lat])
         .addTo(map);
       selectedMarkerRef.current = marker;
@@ -581,9 +853,9 @@ export function MapView({
         });
       }
     }
-  }, [selectedPlace, colorScheme, route]);
+  }, [selectedPlace, stylePreset, displayMode, colorScheme, route]);
 
-  // Saved place markers
+  // Saved place markers: 1-bit GIS crosshairs
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -591,17 +863,12 @@ export function MapView({
     for (const m of savedMarkersRef.current) m.remove();
     savedMarkersRef.current = [];
 
+    if (stylePreset === 'basic') return;
+    const palette = getEmulatorPalette(stylePreset, displayMode, colorScheme);
+
     for (const place of savedPlaces) {
-      const el = document.createElement('button');
-      el.type = 'button';
+      const el = createCrosshairElement(palette.highway, palette.labelHalo, 15, true);
       el.title = place.name;
-      el.style.width = '14px';
-      el.style.height = '14px';
-      el.style.borderRadius = '50%';
-      el.style.border = '2px solid #ffffff';
-      el.style.background = '#2d6a4f';
-      el.style.cursor = 'pointer';
-      el.style.boxShadow = '0 2px 6px rgba(0,0,0,0.35)';
       el.addEventListener('click', (e) => {
         e.stopPropagation();
         onSelectSavedPlace(place);
@@ -612,7 +879,7 @@ export function MapView({
         .addTo(map);
       savedMarkersRef.current.push(marker);
     }
-  }, [savedPlaces, onSelectSavedPlace]);
+  }, [savedPlaces, stylePreset, displayMode, colorScheme, onSelectSavedPlace]);
 
   // Live user location marker & active navigation camera follow
   useEffect(() => {
@@ -620,13 +887,8 @@ export function MapView({
     if (!map || !userLocation) return;
 
     if (!userMarkerRef.current) {
-      const el = document.createElement('div');
-      el.style.width = '18px';
-      el.style.height = '18px';
-      el.style.borderRadius = '50%';
-      el.style.background = '#2d6a4f';
-      el.style.border = '3px solid #ffffff';
-      el.style.boxShadow = '0 0 0 6px rgba(45, 106, 79, 0.25)';
+      const palette = getEmulatorPalette(stylePreset, displayMode, colorScheme);
+      const el = createCrosshairElement(palette.routeLine, palette.labelHalo, 19, false);
       userMarkerRef.current = new maplibregl.Marker({ element: el })
         .setLngLat([userLocation.lng, userLocation.lat])
         .addTo(map);
@@ -643,24 +905,39 @@ export function MapView({
         duration: 600,
       });
     }
-  }, [userLocation, userHeading, isNavigating]);
+  }, [userLocation, userHeading, isNavigating, stylePreset, displayMode, colorScheme]);
 
-  const gridStep = getPixelGridStep(displayMode, resolutionMode);
-  const gridCellPx = gridStep * 16;
+  const grid = getPixelGrid(displayMode, resolutionMode, stylePreset);
+  const gridCellW = grid.x * 16;
+  const gridCellH = grid.y * 16;
 
   return (
     <div className="map-container">
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
+      {useHardwareQuantizer && (
+        <canvas ref={hwCanvasRef} className="hw-quantizer-overlay" aria-hidden="true" />
+      )}
       <canvas ref={labelsCanvasRef} className="crisp-labels-overlay" aria-hidden="true" />
       {stylePreset === 'basic' && (
         <canvas ref={basicCanvasRef} className="basic-printer-overlay" aria-hidden="true" />
       )}
       {ansiMode && <canvas ref={ansiCanvasRef} className="ansi-overlay" aria-hidden="true" />}
-      <div
-        className="vga-grid-overlay"
-        style={{ backgroundSize: `${gridCellPx}px ${gridCellPx}px` }}
-        aria-hidden="true"
-      />
+      {stylePreset !== 'gmaps2005' && stylePreset !== 'basic' && (
+        <div
+          className="vga-grid-overlay"
+          style={{ backgroundSize: `${gridCellW}px ${gridCellH}px` }}
+          aria-hidden="true"
+        />
+      )}
+      {stylePreset === 'arcinfo' && !ansiMode && (
+        <div className="arcinfo-chrome" aria-hidden="true">
+          <span className="arc-tic tl">⊞</span>
+          <span className="arc-tic tr">⊞</span>
+          <span className="arc-tic bl">⊞</span>
+          <span className="arc-tic br">⊞</span>
+          <div className="arc-prompt">Arcplot: ARCS HYDRO ROADS BNDY_</div>
+        </div>
+      )}
       <div className="osm-attribution">
         © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>
       </div>

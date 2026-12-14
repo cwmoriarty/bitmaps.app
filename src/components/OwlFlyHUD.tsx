@@ -17,7 +17,10 @@ export function OwlFlyHUD({ mapRef, onExit }: OwlFlyHUDProps) {
   const [throttle, setThrottle] = useState(70);
   const [fuel, setFuel] = useState(100);
   const [missiles, setMissiles] = useState(4);
+  const [locked, setLocked] = useState(false);
+  const [firingCannon, setFiringCannon] = useState(false);
   const [bank, setBank] = useState(0);
+  const [pitchAngle, setPitchAngle] = useState(0);
   const [radarAngle, setRadarAngle] = useState(0);
   const [coords, setCoords] = useState({ lat: 40.7128, lng: -74.006 });
 
@@ -29,6 +32,7 @@ export function OwlFlyHUD({ mapRef, onExit }: OwlFlyHUDProps) {
     throttle: 70,
     fuel: 100,
     bank: 0,
+    pitchAngle: 0,
     afterburner: false,
   });
 
@@ -74,9 +78,18 @@ export function OwlFlyHUD({ mapRef, onExit }: OwlFlyHUDProps) {
         setMissiles((m) => (m > 0 ? m - 1 : 4));
         return;
       }
+      if (e.code === 'Enter') {
+        setLocked((l) => !l);
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setFiringCannon(true);
+      }
       keysRef.current.add(e.code);
     };
     const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setFiringCannon(false);
       keysRef.current.delete(e.code);
     };
     window.addEventListener('keydown', onKeyDown);
@@ -125,8 +138,15 @@ export function OwlFlyHUD({ mapRef, onExit }: OwlFlyHUDProps) {
         const targetSpd = s.throttle * (s.afterburner ? 6.2 : 4.0);
         s.speed += (targetSpd - s.speed) * Math.min(1, dt * 1.8);
 
-        if (noseUp) s.altitude = Math.min(14000, s.altitude + 950 * dt);
-        if (noseDown) s.altitude = Math.max(180, s.altitude - 950 * dt);
+        if (noseUp) {
+          s.pitchAngle = Math.min(20, s.pitchAngle + 38 * dt);
+          s.altitude = Math.min(14000, s.altitude + 950 * dt);
+        } else if (noseDown) {
+          s.pitchAngle = Math.max(-20, s.pitchAngle - 38 * dt);
+          s.altitude = Math.max(180, s.altitude - 950 * dt);
+        } else {
+          s.pitchAngle *= Math.pow(0.06, dt);
+        }
 
         if (s.afterburner) {
           s.fuel = Math.max(0, s.fuel - 1.2 * dt);
@@ -155,6 +175,7 @@ export function OwlFlyHUD({ mapRef, onExit }: OwlFlyHUDProps) {
           setThrottle(Math.round(s.throttle));
           setFuel(Math.round(s.fuel));
           setBank(Math.round(s.bank));
+          setPitchAngle(Math.round(s.pitchAngle));
           setRadarAngle((a) => (a + 18) % 360);
           setCoords({ lat: c.lat + dLat, lng: c.lng + dLng });
         }
@@ -168,11 +189,19 @@ export function OwlFlyHUD({ mapRef, onExit }: OwlFlyHUDProps) {
   }, [mapRef]);
 
   const stallWarn = speed < 110;
+  const horizonOffsetPx = pitchAngle * 3.0;
 
   return (
     <>
-      {/* OWL FLY II VGA Mode 13h Sky */}
-      <div className={`fs-sky-band ${nightMode ? 'owl-sky-night' : 'owl-sky-day'}`} aria-hidden="true" />
+      {/* OWL FLY II VGA Mode 13h Banded Sky (tilts with aircraft bank & pitch) */}
+      <div className="fs-sky-viewport" aria-hidden="true">
+        <div
+          className={`fs-sky-plane ${nightMode ? 'owl-sky-night' : 'owl-sky-day'}`}
+          style={{
+            transform: `translate(-50%, ${horizonOffsetPx}px) rotate(${-bank}deg)`,
+          }}
+        />
+      </div>
 
       {/* Center F-15 style HUD with Speed Tape, Altitude Tape, Aiming Ring & Horizon Bar */}
       <div className="owl-hud-overlay" aria-hidden="true">
@@ -197,8 +226,24 @@ export function OwlFlyHUD({ mapRef, onExit }: OwlFlyHUDProps) {
             {altitude}
           </text>
 
-          {/* Center Aiming Ring + Horizon-Leveled Gunsight Bar */}
-          <circle cx="160" cy="85" r="24" fill="none" stroke="#55ff55" strokeWidth="1.5" />
+          {/* Center Aiming Ring + Target Lock Box (Enter) + Cannon Tracers (Space) + Horizon Bar */}
+          <circle
+            cx="160"
+            cy="85"
+            r="24"
+            fill="none"
+            stroke={locked ? '#ffff55' : '#55ff55'}
+            strokeWidth="1.5"
+          />
+          {locked && (
+            <rect x="148" y="73" width="24" height="24" fill="none" stroke="#ff5555" strokeWidth="1.2" />
+          )}
+          {firingCannon && (
+            <>
+              <line x1="110" y1="165" x2="157" y2="87" stroke="#ffff55" strokeWidth="1.5" strokeDasharray="6 4" />
+              <line x1="210" y1="165" x2="163" y2="87" stroke="#ffff55" strokeWidth="1.5" strokeDasharray="6 4" />
+            </>
+          )}
           <g transform={`rotate(${-bank} 160 85)`}>
             <line x1="124" y1="85" x2="148" y2="85" stroke="#55ff55" strokeWidth="1.5" />
             <line x1="172" y1="85" x2="196" y2="85" stroke="#55ff55" strokeWidth="1.5" />
