@@ -334,7 +334,7 @@ export function App() {
                   ['tiger', 'TIGER'],
                   ['encarta98', 'ENCARTA 98'],
                   ['arcinfo', 'ARC/INFO'],
-                  ['flightsim', 'FS4 SIM'],
+                  ['flightsim', 'MS FLIGHT SIM'],
                 ] as const
               ).map(([preset, label]) => (
                 <button
