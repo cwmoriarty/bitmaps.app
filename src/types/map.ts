@@ -47,4 +47,6 @@ export interface RouteResult {
   destination: Place;
 }
 
-export type MapStylePreset = 'liberty' | 'bright' | 'positron' | 'pmtiles';
+export type MapStylePreset = 'tiger' | 'encarta98' | 'arcinfo' | 'pmtiles';
+export type DisplayMode = 'vga' | 'ega' | 'cga';
+export type ResolutionMode = 'scaled' | 'hd';

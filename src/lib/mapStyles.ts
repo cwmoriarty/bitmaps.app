@@ -1,13 +1,10 @@
 import maplibregl, { type StyleSpecification } from 'maplibre-gl';
 import { Protocol } from 'pmtiles';
-import type { MapStylePreset } from '../types/map';
+import type { DisplayMode, MapStylePreset, ResolutionMode } from '../types/map';
 import type { ColorScheme } from './theme';
 
-export const OPENFREEMAP_STYLES = {
-  liberty: 'https://tiles.openfreemap.org/styles/liberty',
-  bright: 'https://tiles.openfreemap.org/styles/bright',
-  positron: 'https://tiles.openfreemap.org/styles/positron',
-} as const;
+const OPENFREEMAP_VECTOR_URL = 'https://tiles.openfreemap.org/planet';
+const OPENFREEMAP_GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
 
 let protocolRegistered = false;
 
@@ -18,23 +15,177 @@ export function ensurePMTilesProtocol(): void {
   protocolRegistered = true;
 }
 
-/**
- * Builds a minimal vector style backed by a self-hosted PMTiles archive on Cloudflare R2.
- * Uses Protomaps / OpenMapTiles-compatible layer names where available.
- */
-export function buildPMTilesStyle(pmtilesUrl: string, scheme: ColorScheme): StyleSpecification {
+interface Palette {
+  bg: string;
+  water: string;
+  waterLine: string;
+  park: string;
+  boundary: string;
+  roadMinor: string;
+  roadMajor: string;
+  highway: string;
+  label: string;
+  labelHalo: string;
+}
+
+function getEmulatorPalette(
+  preset: MapStylePreset,
+  displayMode: DisplayMode,
+  scheme: ColorScheme
+): Palette {
+  // Strict 4-color IBM CGA Palette 1 (black, cyan, magenta, white)
+  if (displayMode === 'cga') {
+    return {
+      bg: '#000000',
+      water: '#000000',
+      waterLine: '#55ffff',
+      park: '#000000',
+      boundary: '#ff55ff',
+      roadMinor: '#55ffff',
+      roadMajor: '#ff55ff',
+      highway: '#ffffff',
+      label: '#ffffff',
+      labelHalo: '#000000',
+    };
+  }
+
+  // Classic 16-color IBM EGA palette
+  if (displayMode === 'ega') {
+    if (preset === 'encarta98') {
+      return {
+        bg: '#aaaaaa',
+        water: '#0000aa',
+        waterLine: '#55ffff',
+        park: '#00aa00',
+        boundary: '#aa0000',
+        roadMinor: '#555555',
+        roadMajor: '#aa5500',
+        highway: '#ffff55',
+        label: '#000000',
+        labelHalo: '#ffffff',
+      };
+    }
+    return {
+      bg: '#000000',
+      water: '#0000aa',
+      waterLine: '#55ffff',
+      park: '#00aa00',
+      boundary: '#ff55ff',
+      roadMinor: '#00aaaa',
+      roadMajor: '#55ff55',
+      highway: '#ffff55',
+      label: '#ffffff',
+      labelHalo: '#000000',
+    };
+  }
+
+  // VGA 256-color workstation palettes per emulator mode
   const isDark = scheme === 'dark';
-  const normalizedUrl = pmtilesUrl.startsWith('pmtiles://')
-    ? pmtilesUrl
-    : `pmtiles://${pmtilesUrl}`;
+
+  if (preset === 'encarta98') {
+    return isDark
+      ? {
+          bg: '#10221c',
+          water: '#0b2c3b',
+          waterLine: '#4da6b8',
+          park: '#17382b',
+          boundary: '#d4b46a',
+          roadMinor: '#3c5e52',
+          roadMajor: '#74c69d',
+          highway: '#e9c46a',
+          label: '#eef5ec',
+          labelHalo: '#0b1713',
+        }
+      : {
+          bg: '#e9e4cf',
+          water: '#7fb5c9',
+          waterLine: '#3d7c94',
+          park: '#b8d4b2',
+          boundary: '#8c5a3c',
+          roadMinor: '#b5aa92',
+          roadMajor: '#2d6a4f',
+          highway: '#b85028',
+          label: '#1c241f',
+          labelHalo: '#f5f2e6',
+        };
+  }
+
+  if (preset === 'arcinfo') {
+    return {
+      bg: '#05080b',
+      water: '#091d36',
+      waterLine: '#33d6ff',
+      park: '#0b291c',
+      boundary: '#ff4d94',
+      roadMinor: '#265c4b',
+      roadMajor: '#74c69d',
+      highway: '#ffd166',
+      label: '#e6fff2',
+      labelHalo: '#05080b',
+    };
+  }
+
+  // TIGER/Line 1990s US Census vector plot (default)
+  return isDark
+    ? {
+        bg: '#080e0b',
+        water: '#0d2129',
+        waterLine: '#4ea8b8',
+        park: '#0f2018',
+        boundary: '#d4a373',
+        roadMinor: '#2b4a3c',
+        roadMajor: '#74c69d',
+        highway: '#e8f5e9',
+        label: '#d8f3dc',
+        labelHalo: '#080e0b',
+      }
+    : {
+        bg: '#f4f2ea',
+        water: '#cfe3ea',
+        waterLine: '#3a7ca5',
+        park: '#dce8df',
+        boundary: '#9c4221',
+        roadMinor: '#9aa8a0',
+        roadMajor: '#2d6a4f',
+        highway: '#14281d',
+        label: '#121a15',
+        labelHalo: '#f4f2ea',
+      };
+}
+
+/**
+ * Builds a clean, low-density 90s GIS vector style with fewer vectors per screen
+ * (no dense POI/building/alley clutter) for TIGER, Encarta 98, ARC/INFO, or R2 PMTiles.
+ */
+export function resolveMapStyle(
+  preset: MapStylePreset,
+  displayMode: DisplayMode,
+  scheme: ColorScheme,
+  pmtilesUrl: string
+): StyleSpecification {
+  const p = getEmulatorPalette(preset, displayMode, scheme);
+  const usePMTiles = preset === 'pmtiles' && pmtilesUrl.trim().length > 0;
+
+  if (usePMTiles) {
+    ensurePMTilesProtocol();
+  }
+
+  const sourceUrl = usePMTiles
+    ? pmtilesUrl.trim().startsWith('pmtiles://')
+      ? pmtilesUrl.trim()
+      : `pmtiles://${pmtilesUrl.trim()}`
+    : OPENFREEMAP_VECTOR_URL;
+
+  const isTigerWireframe = preset === 'tiger' || displayMode === 'cga';
 
   return {
     version: 8,
-    name: isDark ? 'bitmaps R2 Dark' : 'bitmaps R2 Light',
+    name: `bitmaps-${preset}-${displayMode}`,
+    glyphs: OPENFREEMAP_GLYPHS,
     sources: {
-      protomaps: {
+      openmaptiles: {
         type: 'vector',
-        url: normalizedUrl,
+        url: sourceUrl,
         attribution: '© OpenStreetMap contributors',
       },
     },
@@ -42,65 +193,118 @@ export function buildPMTilesStyle(pmtilesUrl: string, scheme: ColorScheme): Styl
       {
         id: 'background',
         type: 'background',
-        paint: {
-          'background-color': isDark ? '#111614' : '#eef1ef',
-        },
+        paint: { 'background-color': p.bg },
       },
       {
-        id: 'water',
+        id: 'water-fill',
         type: 'fill',
-        source: 'protomaps',
+        source: 'openmaptiles',
         'source-layer': 'water',
         paint: {
-          'fill-color': isDark ? '#17292e' : '#b7d7e8',
+          'fill-color': p.water,
+          'fill-outline-color': p.waterLine,
         },
       },
       {
-        id: 'landuse',
-        type: 'fill',
-        source: 'protomaps',
-        'source-layer': 'landuse',
-        paint: {
-          'fill-color': isDark ? '#18241e' : '#d8e8dc',
-        },
-      },
-      {
-        id: 'buildings-3d',
-        type: 'fill-extrusion',
-        source: 'protomaps',
-        'source-layer': 'buildings',
-        minzoom: 14,
-        paint: {
-          'fill-extrusion-color': isDark ? '#25312c' : '#d5dbd7',
-          'fill-extrusion-height': ['coalesce', ['get', 'height'], 10],
-          'fill-extrusion-opacity': 0.85,
-        },
-      },
-      {
-        id: 'roads',
+        id: 'waterway-lines',
         type: 'line',
-        source: 'protomaps',
-        'source-layer': 'roads',
+        source: 'openmaptiles',
+        'source-layer': 'waterway',
+        minzoom: 9,
         paint: {
-          'line-color': isDark ? '#3a4a43' : '#ffffff',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.8, 15, 4],
+          'line-color': p.waterLine,
+          'line-width': 1,
+        },
+      },
+      {
+        id: 'parks-sparse',
+        type: 'fill',
+        source: 'openmaptiles',
+        'source-layer': 'park',
+        minzoom: 9,
+        paint: {
+          'fill-color': p.park,
+          'fill-opacity': isTigerWireframe ? 0.35 : 0.85,
+        },
+      },
+      {
+        id: 'boundaries',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'boundary',
+        filter: ['<=', ['get', 'admin_level'], 6],
+        paint: {
+          'line-color': p.boundary,
+          'line-width': 1.25,
+          'line-dasharray': [4, 3],
+        },
+      },
+      // Fewer vectors per screen: minor streets only appear at z13+
+      {
+        id: 'roads-minor',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        minzoom: 13,
+        filter: ['in', ['get', 'class'], ['literal', ['minor', 'tertiary']]],
+        paint: {
+          'line-color': p.roadMinor,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 13, 0.75, 16, 2],
+        },
+      },
+      {
+        id: 'roads-major',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        minzoom: 9,
+        filter: ['in', ['get', 'class'], ['literal', ['secondary', 'primary']]],
+        paint: {
+          'line-color': p.roadMajor,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1, 15, 3],
+        },
+      },
+      {
+        id: 'roads-highway',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        minzoom: 5,
+        filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk']]],
+        paint: {
+          'line-color': p.highway,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 14, 3.5],
+        },
+      },
+      // Sparse place labels only (cities, towns)
+      {
+        id: 'place-labels',
+        type: 'symbol',
+        source: 'openmaptiles',
+        'source-layer': 'place',
+        filter: ['in', ['get', 'class'], ['literal', ['city', 'town']]],
+        layout: {
+          'text-field': ['upcase', ['get', 'name']],
+          'text-font': ['Noto Sans Regular'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 4, 10, 12, 13],
+          'text-padding': 18,
+          'symbol-sort-key': ['coalesce', ['get', 'rank'], 10],
+        },
+        paint: {
+          'text-color': p.label,
+          'text-halo-color': p.labelHalo,
+          'text-halo-width': 1.5,
         },
       },
     ],
   };
 }
 
-export function resolveMapStyle(
-  preset: MapStylePreset,
-  scheme: ColorScheme,
-  pmtilesUrl: string
-): string | StyleSpecification {
-  if (preset === 'pmtiles' && pmtilesUrl.trim()) {
-    ensurePMTilesProtocol();
-    return buildPMTilesStyle(pmtilesUrl.trim(), scheme);
+export function getTargetPixelRatio(displayMode: DisplayMode, resolutionMode: ResolutionMode): number {
+  if (resolutionMode === 'hd') {
+    return typeof window !== 'undefined' ? window.devicePixelRatio || 2 : 2;
   }
-  if (preset === 'bright') return OPENFREEMAP_STYLES.bright;
-  if (preset === 'positron') return OPENFREEMAP_STYLES.positron;
-  // Default to Liberty for rich 3D buildings and POI detail
-  return OPENFREEMAP_STYLES.liberty;
+  if (displayMode === 'cga') return 0.45;
+  if (displayMode === 'ega') return 0.65;
+  return 0.85;
 }

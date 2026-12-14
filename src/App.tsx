@@ -21,10 +21,12 @@ import {
 } from './lib/firebase';
 import { useColorScheme } from './lib/theme';
 import type {
+  DisplayMode,
   LngLat,
   MapStylePreset,
   Place,
   RecentSearch,
+  ResolutionMode,
   RouteResult,
   SavedPlace,
   SavedPlaceTag,
@@ -56,7 +58,9 @@ export function App() {
   const { resolved: colorScheme, toggle: toggleColorScheme } = useColorScheme();
   const mapRef = useRef<MapLibreMap | null>(null);
 
-  const [stylePreset, setStylePreset] = useState<MapStylePreset>('liberty');
+  const [stylePreset, setStylePreset] = useState<MapStylePreset>('tiger');
+  const [displayMode, setDisplayMode] = useState<DisplayMode>('vga');
+  const [resolutionMode, setResolutionMode] = useState<ResolutionMode>('scaled');
   const [pmtilesUrl, setPmtilesUrl] = useState<string>(DEFAULT_PMTILES_URL);
   const [mapCenter, setMapCenter] = useState<LngLat>({ lng: -74.006, lat: 40.7128 });
 
@@ -272,9 +276,11 @@ export function App() {
   const activeManeuver = route?.maneuvers[activeStepIndex];
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-display={displayMode} data-resolution={resolutionMode}>
       <MapView
         stylePreset={stylePreset}
+        displayMode={displayMode}
+        resolutionMode={resolutionMode}
         colorScheme={colorScheme}
         pmtilesUrl={pmtilesUrl}
         selectedPlace={selectedPlace}
@@ -321,15 +327,51 @@ export function App() {
           />
 
           <div className="top-right-actions">
-            <button
-              type="button"
-              className="icon-btn floating"
-              onClick={toggleColorScheme}
-              aria-label={colorScheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              title={colorScheme === 'dark' ? 'Light theme' : 'Dark theme'}
-            >
-              {colorScheme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-            </button>
+            <div className="retro-strip" role="toolbar" aria-label="Emulator and display modes">
+              {(
+                [
+                  ['tiger', 'TIGER'],
+                  ['encarta98', 'ENCARTA 98'],
+                  ['arcinfo', 'ARC/INFO'],
+                ] as const
+              ).map(([preset, label]) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className={`retro-chip ${stylePreset === preset ? 'active' : ''}`}
+                  onClick={() => setStylePreset(preset)}
+                >
+                  {label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="retro-chip"
+                onClick={() =>
+                  setDisplayMode((m) => (m === 'vga' ? 'ega' : m === 'ega' ? 'cga' : 'vga'))
+                }
+                title="Cycle CGA / EGA / VGA display mode"
+              >
+                {displayMode.toUpperCase()}
+              </button>
+              <button
+                type="button"
+                className={`retro-chip ${resolutionMode === 'hd' ? 'active' : ''}`}
+                onClick={() => setResolutionMode((r) => (r === 'scaled' ? 'hd' : 'scaled'))}
+                title="Toggle Scaled vs HD Scaled resolution"
+              >
+                {resolutionMode === 'hd' ? 'HD' : 'SCALED'}
+              </button>
+              <button
+                type="button"
+                className="icon-btn floating"
+                onClick={toggleColorScheme}
+                aria-label={colorScheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                title={colorScheme === 'dark' ? 'Light theme' : 'Dark theme'}
+              >
+                {colorScheme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+              </button>
+            </div>
           </div>
         </header>
       )}
@@ -381,6 +423,8 @@ export function App() {
         savedPlaces={savedPlaces}
         recentSearches={recentSearches}
         stylePreset={stylePreset}
+        displayMode={displayMode}
+        resolutionMode={resolutionMode}
         pmtilesUrl={pmtilesUrl}
         colorScheme={colorScheme}
         onClose={() => setDrawerOpen(false)}
@@ -390,6 +434,8 @@ export function App() {
         onSelectPlace={(place) => setSelectedPlace(place)}
         onDeleteSavedPlace={handleDeleteSavedPlace}
         onChangeStylePreset={setStylePreset}
+        onChangeDisplayMode={setDisplayMode}
+        onChangeResolutionMode={setResolutionMode}
         onChangePmtilesUrl={setPmtilesUrl}
         onToggleColorScheme={toggleColorScheme}
       />

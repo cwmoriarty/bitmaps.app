@@ -1,12 +1,22 @@
 import { useEffect, useRef } from 'react';
 import maplibregl, { type Map as MapLibreMap, type Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { resolveMapStyle } from '../lib/mapStyles';
+import { getTargetPixelRatio, resolveMapStyle } from '../lib/mapStyles';
 import type { ColorScheme } from '../lib/theme';
-import type { LngLat, MapStylePreset, Place, RouteResult, SavedPlace } from '../types/map';
+import type {
+  DisplayMode,
+  LngLat,
+  MapStylePreset,
+  Place,
+  ResolutionMode,
+  RouteResult,
+  SavedPlace,
+} from '../types/map';
 
 interface MapViewProps {
   stylePreset: MapStylePreset;
+  displayMode: DisplayMode;
+  resolutionMode: ResolutionMode;
   colorScheme: ColorScheme;
   pmtilesUrl: string;
   selectedPlace: Place | null;
@@ -27,6 +37,8 @@ const ROUTE_LINE_LAYER_ID = 'bitmaps-route-line';
 
 export function MapView({
   stylePreset,
+  displayMode,
+  resolutionMode,
   colorScheme,
   pmtilesUrl,
   selectedPlace,
@@ -57,10 +69,11 @@ export function MapView({
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: resolveMapStyle(stylePreset, colorScheme, pmtilesUrl),
+      style: resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl),
       center: [-74.006, 40.7128],
       zoom: 12,
-      pitch: 30,
+      pitch: 0,
+      pixelRatio: getTargetPixelRatio(displayMode, resolutionMode),
       attributionControl: false,
     });
 
@@ -93,12 +106,19 @@ export function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Update map style when preset, scheme, or PMTiles URL changes
+  // Update map style when preset, displayMode, scheme, or PMTiles URL changes
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    map.setStyle(resolveMapStyle(stylePreset, colorScheme, pmtilesUrl));
-  }, [stylePreset, colorScheme, pmtilesUrl]);
+    map.setStyle(resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl));
+  }, [stylePreset, displayMode, colorScheme, pmtilesUrl]);
+
+  // Update pixel ratio when displayMode or resolutionMode changes (Scaled vs HD Scaled)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.setPixelRatio(getTargetPixelRatio(displayMode, resolutionMode));
+  }, [displayMode, resolutionMode]);
 
   // Render route polyline (and re-apply after style reloads)
   useEffect(() => {
@@ -254,17 +274,24 @@ export function MapView({
     }
   }, [userLocation, userHeading, isNavigating]);
 
-  const useDarkCanvasFilter = stylePreset !== 'pmtiles';
+  const presetLabel =
+    stylePreset === 'encarta98'
+      ? 'ENCARTA 98'
+      : stylePreset === 'arcinfo'
+        ? 'ARC/INFO'
+        : stylePreset === 'pmtiles'
+          ? 'R2 PMTILES'
+          : 'TIGER';
 
   return (
-    <div className={`map-container ${useDarkCanvasFilter ? 'map-canvas-dark-filter' : ''}`}>
+    <div className="map-container">
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
       <div className="vga-grid-overlay" aria-hidden="true" />
       <footer className="vga-statusbar">
         <div className="vga-status-group">
-          <span className="vga-status-cell">BITMAPS.APP // VGA-VEC</span>
+          <span className="vga-status-cell">BITMAPS.APP // {presetLabel}</span>
           <span className="vga-status-cell vga-status-hide-sm">
-            STYLE: {stylePreset.toUpperCase()}
+            {displayMode.toUpperCase()} · {resolutionMode === 'hd' ? 'HD SCALED' : 'SCALED'}
           </span>
         </div>
         <div className="vga-status-group">

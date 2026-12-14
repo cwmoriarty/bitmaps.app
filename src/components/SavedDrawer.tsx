@@ -15,7 +15,15 @@ import {
 import type { User } from 'firebase/auth';
 import { isFirebaseConfigured } from '../lib/firebase';
 import type { ColorScheme } from '../lib/theme';
-import type { MapStylePreset, Place, RecentSearch, SavedPlace, SavedPlaceTag } from '../types/map';
+import type {
+  DisplayMode,
+  MapStylePreset,
+  Place,
+  RecentSearch,
+  ResolutionMode,
+  SavedPlace,
+  SavedPlaceTag,
+} from '../types/map';
 
 interface SavedDrawerProps {
   open: boolean;
@@ -23,6 +31,8 @@ interface SavedDrawerProps {
   savedPlaces: SavedPlace[];
   recentSearches: RecentSearch[];
   stylePreset: MapStylePreset;
+  displayMode: DisplayMode;
+  resolutionMode: ResolutionMode;
   pmtilesUrl: string;
   colorScheme: ColorScheme;
   onClose: () => void;
@@ -32,6 +42,8 @@ interface SavedDrawerProps {
   onSelectPlace: (place: Place) => void;
   onDeleteSavedPlace: (id: string) => void;
   onChangeStylePreset: (preset: MapStylePreset) => void;
+  onChangeDisplayMode: (mode: DisplayMode) => void;
+  onChangeResolutionMode: (mode: ResolutionMode) => void;
   onChangePmtilesUrl: (url: string) => void;
   onToggleColorScheme: () => void;
 }
@@ -49,6 +61,8 @@ export function SavedDrawer({
   savedPlaces,
   recentSearches,
   stylePreset,
+  displayMode,
+  resolutionMode,
   pmtilesUrl,
   colorScheme,
   onClose,
@@ -58,6 +72,8 @@ export function SavedDrawer({
   onSelectPlace,
   onDeleteSavedPlace,
   onChangeStylePreset,
+  onChangeDisplayMode,
+  onChangeResolutionMode,
   onChangePmtilesUrl,
   onToggleColorScheme,
 }: SavedDrawerProps) {
@@ -116,18 +132,25 @@ export function SavedDrawer({
             )}
           </div>
 
-          {/* Map style & PMTiles */}
+          {/* Emulator Mode & Display Hardware */}
           <div>
-            <p className="section-label">Map Style & Tiles</p>
+            <p className="section-label">Cartography Emulator</p>
             <div className="pill-group">
-              {(['liberty', 'bright', 'positron', 'pmtiles'] as MapStylePreset[]).map((preset) => (
+              {(
+                [
+                  ['tiger', 'TIGER'],
+                  ['encarta98', 'ENCARTA 98'],
+                  ['arcinfo', 'ARC/INFO'],
+                  ['pmtiles', 'R2 PMTILES'],
+                ] as const
+              ).map(([preset, label]) => (
                 <button
                   key={preset}
                   type="button"
                   className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
                   onClick={() => onChangeStylePreset(preset)}
                 >
-                  {preset === 'pmtiles' ? 'R2 PMTiles' : preset[0].toUpperCase() + preset.slice(1)}
+                  {label}
                 </button>
               ))}
             </div>
@@ -147,6 +170,42 @@ export function SavedDrawer({
                 </div>
               </div>
             )}
+
+            <p className="section-label" style={{ marginTop: 12 }}>
+              Display Hardware (Font &amp; Colors)
+            </p>
+            <div className="mode-tabs">
+              {(['cga', 'ega', 'vga'] as DisplayMode[]).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={`mode-tab ${displayMode === mode ? 'active' : ''}`}
+                  onClick={() => onChangeDisplayMode(mode)}
+                >
+                  {mode.toUpperCase()}
+                </button>
+              ))}
+            </div>
+
+            <p className="section-label" style={{ marginTop: 12 }}>
+              Resolution Scaling
+            </p>
+            <div className="pill-group">
+              <button
+                type="button"
+                className={`mode-tab ${resolutionMode === 'scaled' ? 'active' : ''}`}
+                onClick={() => onChangeResolutionMode('scaled')}
+              >
+                SCALED
+              </button>
+              <button
+                type="button"
+                className={`mode-tab ${resolutionMode === 'hd' ? 'active' : ''}`}
+                onClick={() => onChangeResolutionMode('hd')}
+              >
+                HD SCALED
+              </button>
+            </div>
 
             <div style={{ marginTop: 10 }}>
               <button type="button" className="btn btn-sm" onClick={onToggleColorScheme}>
