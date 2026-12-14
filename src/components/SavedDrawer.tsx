@@ -146,6 +146,7 @@ export function SavedDrawer({
                   ['encarta98', 'ENCARTA 98'],
                   ['arcinfo', 'ARC/INFO'],
                   ['gmaps2005', 'GMAPS 05'],
+                  ['basic', 'BASIC PRINT'],
                   ['flightsim', 'MS FLIGHT SIM'],
                   ['battlehawks', 'BATTLEHAWKS 42'],
                   ['f15', 'F-15 SE III'],

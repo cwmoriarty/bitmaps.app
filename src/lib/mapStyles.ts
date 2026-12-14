@@ -215,6 +215,21 @@ function getEmulatorPalette(
     };
   }
 
+  if (preset === 'basic') {
+    return {
+      bg: '#ffffff',
+      water: '#444444',
+      waterLine: '#111111',
+      park: '#bbbbbb',
+      boundary: '#222222',
+      roadMinor: '#888888',
+      roadMajor: '#333333',
+      highway: '#000000',
+      label: '#000000',
+      labelHalo: '#ffffff',
+    };
+  }
+
   // TIGER/Line 1990s US Census vector plot (default)
   return isDark
     ? {

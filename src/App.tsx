@@ -61,6 +61,7 @@ const VALID_PRESETS: MapStylePreset[] = [
   'encarta98',
   'arcinfo',
   'gmaps2005',
+  'basic',
   'flightsim',
   'battlehawks',
   'f15',

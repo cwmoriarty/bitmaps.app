@@ -37,6 +37,8 @@ const ROUTE_CASING_LAYER_ID = 'bitmaps-route-casing';
 const ROUTE_LINE_LAYER_ID = 'bitmaps-route-line';
 
 const ANSI_CHARS = [' ', '·', '░', '▒', '▓', '█'];
+// Classic SYMAP / BASIC dot-matrix line-printer ramp (light paper -> heavy overstrike ink)
+const BASIC_ASCII_RAMP = [' ', '.', ':', '-', '=', '+', '*', '#', '@'];
 const ANSI_PALETTE: Array<[number, number, number, string]> = [
   [0, 0, 0, '#000000'],
   [170, 0, 0, '#aa0000'],
@@ -89,6 +91,7 @@ export function MapView({
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const ansiCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const basicCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const labelsCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const selectedMarkerRef = useRef<Marker | null>(null);
@@ -194,7 +197,7 @@ export function MapView({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
 
-      if (ansiMode || !map.isStyleLoaded() || !map.getSource('openmaptiles')) return;
+      if (ansiMode || stylePreset === 'basic' || !map.isStyleLoaded() || !map.getSource('openmaptiles')) return;
 
       const features = map.querySourceFeatures('openmaptiles', {
         sourceLayer: 'place',
@@ -355,6 +358,138 @@ export function MapView({
       window.removeEventListener('resize', schedule);
     };
   }, [ansiMode, stylePreset, displayMode]);
+
+  // Vintage BASIC / SYMAP dot-matrix line-printer mode (slow top-to-bottom printhead animation)
+  useEffect(() => {
+    const map = mapRef.current;
+    const outCanvas = basicCanvasRef.current;
+    if (!map || !outCanvas || stylePreset !== 'basic') return;
+
+    const sampleCanvas = document.createElement('canvas');
+    const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+    const outCtx = outCanvas.getContext('2d');
+    if (!sampleCtx || !outCtx) return;
+
+    let timerId = 0;
+    let lines: string[] = [];
+    let currentRow = 0;
+    let cellW = 8;
+    let cellH = 13;
+
+    const drawPaperBackground = (w: number, h: number) => {
+      outCtx.fillStyle = '#f3f1e7';
+      outCtx.fillRect(0, 0, w, h);
+
+      // Subtle continuous-form green-bar / dot-matrix horizontal guide lines
+      for (let y = 0; y < h; y += cellH * 3) {
+        outCtx.fillStyle = 'rgba(45, 106, 79, 0.06)';
+        outCtx.fillRect(0, y, w, cellH);
+        outCtx.strokeStyle = 'rgba(45, 106, 79, 0.14)';
+        outCtx.lineWidth = 1;
+        outCtx.beginPath();
+        outCtx.moveTo(0, y + 0.5);
+        outCtx.lineTo(w, y + 0.5);
+        outCtx.stroke();
+      }
+    };
+
+    const startPrintJob = () => {
+      window.clearInterval(timerId);
+      const src = map.getCanvas();
+      const w = outCanvas.clientWidth;
+      const h = outCanvas.clientHeight;
+      if (!w || !h || !src.width || !src.height) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      outCanvas.width = Math.round(w * dpr);
+      outCanvas.height = Math.round(h * dpr);
+      outCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      cellW = 8;
+      cellH = 13;
+      const cols = Math.max(30, Math.floor(w / cellW));
+      const rows = Math.max(16, Math.floor(h / cellH));
+
+      sampleCanvas.width = cols;
+      sampleCanvas.height = rows;
+      sampleCtx.drawImage(src, 0, 0, cols, rows);
+      const { data } = sampleCtx.getImageData(0, 0, cols, rows);
+
+      const grid: string[][] = [];
+      for (let y = 0; y < rows; y++) {
+        const rowChars: string[] = [];
+        for (let x = 0; x < cols; x++) {
+          const i = (y * cols + x) * 4;
+          const luma = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255;
+          // Invert luma so darker map features print heavier ASCII ink
+          const ink = 1 - luma;
+          const idx = Math.min(BASIC_ASCII_RAMP.length - 1, Math.floor(ink * BASIC_ASCII_RAMP.length));
+          rowChars.push(BASIC_ASCII_RAMP[idx]);
+        }
+        grid.push(rowChars);
+      }
+
+      // Stamp city/town names directly into the ASCII character buffer
+      if (map.isStyleLoaded() && map.getSource('openmaptiles')) {
+        const features = map.querySourceFeatures('openmaptiles', {
+          sourceLayer: 'place',
+          filter: ['in', ['get', 'class'], ['literal', ['city', 'town']]],
+        });
+        const seen = new Set<string>();
+        for (const f of features) {
+          const name = String(f.properties?.name || '').toUpperCase();
+          if (!name || seen.has(name) || f.geometry.type !== 'Point') continue;
+          seen.add(name);
+          const pt = map.project(f.geometry.coordinates as [number, number]);
+          const r = Math.floor(pt.y / cellH);
+          const cStart = Math.floor(pt.x / cellW - name.length / 2);
+          if (r >= 1 && r < rows - 1 && cStart >= 1 && cStart + name.length < cols - 1) {
+            for (let k = 0; k < name.length; k++) {
+              grid[r][cStart + k] = name[k];
+            }
+          }
+        }
+      }
+
+      lines = grid.map((r) => r.join(''));
+      currentRow = 0;
+      drawPaperBackground(w, h);
+
+      outCtx.font = `12px "IBM Plex Mono", "Courier New", monospace`;
+      outCtx.textBaseline = 'top';
+
+      // Slowly print 1 line every 70ms like a dot-matrix line printer
+      timerId = window.setInterval(() => {
+        if (currentRow >= lines.length) {
+          window.clearInterval(timerId);
+          return;
+        }
+        const y = currentRow * cellH;
+        // Clear previous printhead bar if any
+        if (currentRow > 0) {
+          outCtx.fillStyle = '#262b27';
+          outCtx.fillText(lines[currentRow - 1], 4, (currentRow - 1) * cellH);
+        }
+        // Print current line with crisp ribbon ink
+        outCtx.fillStyle = '#181c19';
+        outCtx.fillText(lines[currentRow], 4, y);
+        currentRow += 1;
+      }, 70);
+    };
+
+    const onIdle = () => startPrintJob();
+    map.on('idle', onIdle);
+    window.addEventListener('resize', onIdle);
+    if (map.loaded()) {
+      startPrintJob();
+    }
+
+    return () => {
+      window.clearInterval(timerId);
+      map.off('idle', onIdle);
+      window.removeEventListener('resize', onIdle);
+    };
+  }, [stylePreset]);
 
   // Render route polyline (and re-apply after style reloads)
   useEffect(() => {
@@ -517,6 +652,9 @@ export function MapView({
     <div className="map-container">
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
       <canvas ref={labelsCanvasRef} className="crisp-labels-overlay" aria-hidden="true" />
+      {stylePreset === 'basic' && (
+        <canvas ref={basicCanvasRef} className="basic-printer-overlay" aria-hidden="true" />
+      )}
       {ansiMode && <canvas ref={ansiCanvasRef} className="ansi-overlay" aria-hidden="true" />}
       <div
         className="vga-grid-overlay"
