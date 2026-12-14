@@ -2,6 +2,12 @@ import { useEffect, useRef } from 'react';
 import maplibregl, { type Map as MapLibreMap, type Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
+  hexToAbgr32,
+  measureBitmapTextCells,
+  normalizeAsciiUpper,
+  plotBitmapText,
+} from '../lib/bitmapFont';
+import {
   getEmulatorPalette,
   getLabelColors,
   getPixelGrid,
@@ -241,31 +247,52 @@ export function MapView({
     map.setPixelRatio(getTargetPixelRatio(displayMode, resolutionMode, stylePreset));
   }, [displayMode, resolutionMode, stylePreset]);
 
-  // Strict CGA (4-color, 4x5 tall CRT pixels) & EGA (16-color, 2x3 tall CRT pixels) Hardware Framebuffer Quantizer
-  const useHardwareQuantizer =
-    !ansiMode && stylePreset !== 'basic' && (displayMode === 'cga' || displayMode === 'ega');
+  // Unified SCALED Pixel Framebuffer:
+  // When grid > 1x1 (CGA 3x4, EGA 2x3, VGA 2x2), vectors, coordinate grid ticks, and post-scale 1-bit 5x7
+  // bitmap labels are all plotted into ONE shared Uint32Array(cols * rows) buffer so every pixel aligns 100%.
+  const grid = getPixelGrid(displayMode, resolutionMode, stylePreset);
+  const isScaledGrid = grid.x > 1 || grid.y > 1;
+  const useUnifiedFramebuffer =
+    !ansiMode && stylePreset !== 'basic' && (isScaledGrid || displayMode === 'cga' || displayMode === 'ega');
 
   useEffect(() => {
     const map = mapRef.current;
     const hwCanvas = hwCanvasRef.current;
-    if (!map || !hwCanvas || !useHardwareQuantizer) return;
+    if (!map || !hwCanvas || !useUnifiedFramebuffer) return;
 
     const ctx = hwCanvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
 
-    const lut = displayMode === 'cga' ? CGA_LUT : EGA_LUT;
+    const lut = displayMode === 'cga' ? CGA_LUT : displayMode === 'ega' ? EGA_LUT : null;
+    const { label: labelHex, halo: haloHex } = getLabelColors(stylePreset, displayMode, colorScheme);
+    const fgAbgr = hexToAbgr32(labelHex);
+    const haloAbgr = hexToAbgr32(haloHex);
+    const gridTickAbgr =
+      displayMode === 'cga'
+        ? hexToAbgr32('#55ffff')
+        : displayMode === 'ega'
+          ? hexToAbgr32('#00aaaa')
+          : hexToAbgr32(colorScheme === 'dark' ? '#1e382b' : '#c9d4ce');
+
     let rafPending = false;
 
-    const quantizeFrame = () => {
+    const renderUnifiedFrame = () => {
       rafPending = false;
       const src = map.getCanvas();
-      const w = hwCanvas.clientWidth;
-      const h = hwCanvas.clientHeight;
+      const host = containerRef.current;
+      const w = host?.clientWidth ?? hwCanvas.clientWidth;
+      const h = host?.clientHeight ?? hwCanvas.clientHeight;
       if (!w || !h || !src.width || !src.height) return;
 
-      const grid = getPixelGrid(displayMode, resolutionMode, stylePreset);
-      const cols = Math.max(32, Math.floor(w / grid.x));
-      const rows = Math.max(24, Math.floor(h / grid.y));
+      const curGrid = getPixelGrid(displayMode, resolutionMode, stylePreset);
+      const cols = Math.max(32, Math.floor(w / curGrid.x));
+      const rows = Math.max(24, Math.floor(h / curGrid.y));
+
+      // Lock canvas display size to exact integer multiple of curGrid so CSS upscaling never drifts
+      const exactW = cols * curGrid.x;
+      const exactH = rows * curGrid.y;
+      hwCanvas.style.width = `${exactW}px`;
+      hwCanvas.style.height = `${exactH}px`;
 
       if (hwCanvas.width !== cols || hwCanvas.height !== rows) {
         hwCanvas.width = cols;
@@ -278,10 +305,69 @@ export function MapView({
       const data = img.data;
       const u32 = new Uint32Array(data.buffer);
 
-      for (let i = 0, len = u32.length; i < len; i++) {
-        const off = i << 2;
-        const idx = ((data[off] >> 3) << 10) | ((data[off + 1] >> 3) << 5) | (data[off + 2] >> 3);
-        u32[i] = lut[idx];
+      // Step 1: Hardware palette quantization (CGA 4-color / EGA 16-color)
+      if (lut) {
+        for (let i = 0, len = u32.length; i < len; i++) {
+          const off = i << 2;
+          const idx = ((data[off] >> 3) << 10) | ((data[off + 1] >> 3) << 5) | (data[off + 2] >> 3);
+          u32[i] = lut[idx];
+        }
+      }
+
+      // Step 2: Plot subtle 16-cell coordinate grid intersection ticks directly on the same pixel grid
+      if (stylePreset !== 'gmaps2005') {
+        for (let gy = 16; gy < rows; gy += 16) {
+          const rowOff = gy * cols;
+          for (let gx = 16; gx < cols; gx += 16) {
+            u32[rowOff + gx] = gridTickAbgr;
+          }
+        }
+      }
+
+      // Step 3: Plot crisp 1-bit post-scale 5x7 bitmap place labels directly into the same pixel grid
+      if (map.isStyleLoaded() && map.getSource('openmaptiles')) {
+        const features = map.querySourceFeatures('openmaptiles', {
+          sourceLayer: 'place',
+          filter: ['in', ['get', 'class'], ['literal', ['city', 'town']]],
+        });
+
+        const seen = new Set<string>();
+        const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+
+        const sorted = features
+          .map((f) => ({
+            name: normalizeAsciiUpper(String(f.properties?.name || '')),
+            rank: Number(f.properties?.rank ?? 10),
+            coords:
+              f.geometry.type === 'Point' ? (f.geometry.coordinates as [number, number]) : null,
+          }))
+          .filter((item) => item.name && item.coords)
+          .sort((a, b) => a.rank - b.rank);
+
+        for (const item of sorted) {
+          if (seen.has(item.name) || !item.coords) continue;
+          seen.add(item.name);
+
+          const pt = map.project(item.coords);
+          const cx = Math.round(pt.x / curGrid.x);
+          const cy = Math.round(pt.y / curGrid.y);
+          const dim = measureBitmapTextCells(item.name);
+          const halfW = Math.ceil(dim.w / 2) + 3;
+          const halfH = Math.ceil(dim.h / 2) + 3;
+
+          if (cx - halfW < 4 || cx + halfW > cols - 4 || cy - halfH < 10 || cy + halfH > rows - 8) {
+            continue;
+          }
+
+          const box = { x1: cx - halfW, y1: cy - halfH, x2: cx + halfW, y2: cy + halfH };
+          const overlaps = placed.some(
+            (b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2)
+          );
+          if (overlaps) continue;
+          placed.push(box);
+
+          plotBitmapText(u32, cols, rows, item.name, cx, cy, fgAbgr, haloAbgr);
+        }
       }
 
       ctx.putImageData(img, 0, 0);
@@ -290,21 +376,23 @@ export function MapView({
     const schedule = () => {
       if (!rafPending) {
         rafPending = true;
-        requestAnimationFrame(quantizeFrame);
+        requestAnimationFrame(renderUnifiedFrame);
       }
     };
 
     schedule();
     map.on('render', schedule);
+    map.on('idle', schedule);
     window.addEventListener('resize', schedule);
 
     return () => {
       map.off('render', schedule);
+      map.off('idle', schedule);
       window.removeEventListener('resize', schedule);
     };
-  }, [useHardwareQuantizer, displayMode, resolutionMode, stylePreset]);
+  }, [useUnifiedFramebuffer, displayMode, resolutionMode, stylePreset, colorScheme]);
 
-  // Post-scale labels: 1-bit thresholded IBM PC BIOS bitmap glyphs (or mixed-case Arial/Georgia for 2005 GMaps / Encarta 98)
+  // HD-only labels: full-DPI 1-bit IBM PC BIOS bitmap glyphs (or mixed-case Arial/Georgia for 2005 GMaps / Encarta 98)
   useEffect(() => {
     const map = mapRef.current;
     const canvas = labelsCanvasRef.current;
@@ -422,7 +510,13 @@ export function MapView({
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, w, h);
 
-      if (ansiMode || stylePreset === 'basic' || !map.isStyleLoaded() || !map.getSource('openmaptiles')) {
+      if (
+        useUnifiedFramebuffer ||
+        ansiMode ||
+        stylePreset === 'basic' ||
+        !map.isStyleLoaded() ||
+        !map.getSource('openmaptiles')
+      ) {
         return;
       }
 
@@ -517,7 +611,7 @@ export function MapView({
       map.off('idle', schedule);
       window.removeEventListener('resize', schedule);
     };
-  }, [stylePreset, displayMode, resolutionMode, colorScheme, ansiMode]);
+  }, [useUnifiedFramebuffer, stylePreset, displayMode, resolutionMode, colorScheme, ansiMode]);
 
   // Live CP437 ANSI ART renderer using authentic IBM VGA 8x16 glyphs
   useEffect(() => {
@@ -907,22 +1001,23 @@ export function MapView({
     }
   }, [userLocation, userHeading, isNavigating, stylePreset, displayMode, colorScheme]);
 
-  const grid = getPixelGrid(displayMode, resolutionMode, stylePreset);
   const gridCellW = grid.x * 16;
   const gridCellH = grid.y * 16;
 
   return (
     <div className="map-container">
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
-      {useHardwareQuantizer && (
+      {useUnifiedFramebuffer && (
         <canvas ref={hwCanvasRef} className="hw-quantizer-overlay" aria-hidden="true" />
       )}
-      <canvas ref={labelsCanvasRef} className="crisp-labels-overlay" aria-hidden="true" />
+      {!useUnifiedFramebuffer && (
+        <canvas ref={labelsCanvasRef} className="crisp-labels-overlay" aria-hidden="true" />
+      )}
       {stylePreset === 'basic' && (
         <canvas ref={basicCanvasRef} className="basic-printer-overlay" aria-hidden="true" />
       )}
       {ansiMode && <canvas ref={ansiCanvasRef} className="ansi-overlay" aria-hidden="true" />}
-      {stylePreset !== 'gmaps2005' && stylePreset !== 'basic' && (
+      {!useUnifiedFramebuffer && stylePreset !== 'gmaps2005' && stylePreset !== 'basic' && (
         <div
           className="vga-grid-overlay"
           style={{ backgroundSize: `${gridCellW}px ${gridCellH}px` }}

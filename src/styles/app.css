@@ -196,16 +196,15 @@ body,
   height: 100%;
 }
 
-/* Hardware CGA/EGA LUT quantizer canvas (pixel-exact non-square CRT grid) */
+/* Hardware CGA/EGA/VGA unified SCALED pixel framebuffer */
 .hw-quantizer-overlay {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  top: 0;
+  left: 0;
   pointer-events: none;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
-  z-index: 4;
+  z-index: 5;
 }
 
 /* ARC/INFO Workstation ARCPLOT registration tics & command prompt */
@@ -840,20 +839,20 @@ body,
   gap: 4px;
 }
 
-/* Compact OSM attribution in bottom-right */
+/* Subtle unboxed OSM attribution in bottom-right (no bottom bar!) */
 .osm-attribution {
   position: fixed;
   right: 10px;
   bottom: 10px;
   z-index: 18;
-  background: var(--surface);
-  border-top: 2px solid var(--bevel-light);
-  border-left: 2px solid var(--bevel-light);
-  border-right: 2px solid var(--bevel-dark);
-  border-bottom: 2px solid var(--bevel-dark);
-  padding: 2px 6px;
-  font-size: 10px;
-  color: var(--text);
+  padding: 2px 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  text-shadow:
+    0 0 2px var(--libleft-fade-solid),
+    0 0 5px var(--libleft-fade-solid),
+    0 0 8px var(--libleft-fade-mid);
 }
 
 .osm-attribution a {
@@ -862,6 +861,7 @@ body,
 }
 
 .osm-attribution a:hover {
+  color: var(--accent);
   text-decoration: underline;
 }
 
@@ -877,6 +877,7 @@ body,
   gap: 6px;
   padding: 2px 4px;
   line-height: 1.2;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   color: var(--text);
   isolation: isolate;
 }

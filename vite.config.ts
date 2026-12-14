@@ -35,6 +35,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: null,
       includeAssets: ['favicon.svg', 'CNAME'],
       manifest: {
         name: 'bitmaps.app',

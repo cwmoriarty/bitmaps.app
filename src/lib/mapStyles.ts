@@ -680,9 +680,9 @@ export function resolveMapStyle(
 
 /**
  * Authentic 4:3 CRT non-square pixel step:
- * - CGA 320x200: 4x5 integer CSS pixels (1 : 1.25 tall CRT pixel stretch)
- * - EGA 640x350: 2x3 integer CSS pixels (1 : 1.5 tall CRT pixel stretch)
- * - VGA 640x480: 2x2 integer CSS pixels (1 : 1.0 square pixels)
+ * - CGA 320x200: 3x4 integer CSS pixels (tall CRT pixel stretch)
+ * - EGA 640x350: 2x3 integer CSS pixels (tall CRT pixel stretch)
+ * - VGA 640x480: 2x2 integer CSS pixels (square pixels)
  * - HD (or 2005 Google Maps in VGA): 1x1 native pixels
  */
 export function getPixelGrid(
@@ -692,7 +692,7 @@ export function getPixelGrid(
 ): { x: number; y: number } {
   if (resolutionMode === 'hd') return { x: 1, y: 1 };
   if (preset === 'gmaps2005' && displayMode === 'vga') return { x: 1, y: 1 };
-  if (displayMode === 'cga') return { x: 4, y: 5 };
+  if (displayMode === 'cga') return { x: 3, y: 4 };
   if (displayMode === 'ega') return { x: 2, y: 3 };
   return { x: 2, y: 2 };
 }
