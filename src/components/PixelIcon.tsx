@@ -4,6 +4,7 @@ interface PixelIconProps {
     | 'search'
     | 'close'
     | 'directions'
+    | 'gpsArrow'
     | 'pin'
     | 'bookmark'
     | 'home'
@@ -30,6 +31,7 @@ const PATHS: Record<PixelIconProps['name'], string> = {
   search: 'M5 2h5v2H5zM3 4h2v5H3zM10 4h2v5h-2zM5 9h5v2H5zM10 10h2v2h-2zM12 12h2v2h-2z',
   close: 'M3 3h2v2H3zM11 3h2v2h-2zM5 5h2v2H5zM9 5h2v2H9zM7 7h2v2H7zM5 9h2v2H5zM9 9h2v2H9zM3 11h2v2H3zM11 11h2v2h-2z',
   directions: 'M7 1h2v2H7zM5 3h6v2H5zM3 5h10v2H3zM5 7h2v5H5zM5 10h6v2H5zM9 8h2v2H9zM11 10h2v2h-2zM9 12h2v2H9z',
+  gpsArrow: 'M12 2h2v2h-2zM10 3h4v3h-4zM8 5h5v3H8zM5 7h7v3H5zM2 8h9v2H2zM7 10h4v3H7zM8 13h2v2H8z',
   pin: 'M6 1h4v2H6zM4 3h2v4H4zM10 3h2v4h-2zM7 4h2v2H7zM5 7h6v2H5zM6 9h4v2H6zM7 11h2v4H7z',
   bookmark: 'M3 1h10v14h-2v-2H9v-2H7v2H5v2H3zM5 3v8h6V3z',
   home: 'M7 2h2v2H7zM5 4h6v2H5zM3 6h10v2H3zM4 8h8v6H9v-4H7v4H4z',

@@ -360,51 +360,51 @@ export function FlightSimHUD({ mapRef, variant, onExit }: FlightSimHUDProps) {
       {/* Falcon 4.0 (1998) F-16C Block 50 HUD: boxed IAS/ALT caret scales, FPM, Mach & G-load */}
       {isFalcon4 && (
         <div className="f15-hud-overlay" aria-hidden="true">
-          <svg viewBox="0 0 300 185" width="300" height="185" shapeRendering="crispEdges">
+          <svg viewBox="0 0 340 190" width="340" height="190" shapeRendering="crispEdges">
             {/* Heading tape at bottom-center (F-16 style) */}
-            <line x1="95" y1="158" x2="205" y2="158" stroke="#55ff55" strokeWidth="1.5" />
-            <rect x="136" y="161" width="28" height="13" fill="none" stroke="#55ff55" strokeWidth="1" />
-            <text x="150" y="171" fill="#55ff55" fontSize="9" textAnchor="middle" fontFamily="monospace">
+            <line x1="115" y1="158" x2="225" y2="158" stroke="#55ff55" strokeWidth="1.5" />
+            <rect x="150" y="161" width="40" height="18" fill="none" stroke="#55ff55" strokeWidth="1" />
+            <text x="170" y="175" fill="#55ff55" fontSize="14" textAnchor="middle" fontFamily="inherit">
               {String(heading).padStart(3, '0')}
             </text>
 
             {/* Left boxed IAS scale */}
-            <line x1="48" y1="38" x2="48" y2="138" stroke="#55ff55" strokeWidth="1.5" />
-            <rect x="10" y="80" width="34" height="15" fill="#041208" stroke="#55ff55" strokeWidth="1.2" />
-            <text x="41" y="91" fill="#55ff55" fontSize="9" textAnchor="end" fontFamily="monospace">
+            <line x1="58" y1="38" x2="58" y2="138" stroke="#55ff55" strokeWidth="1.5" />
+            <rect x="6" y="78" width="48" height="19" fill="#041208" stroke="#55ff55" strokeWidth="1.2" />
+            <text x="50" y="92" fill="#55ff55" fontSize="14" textAnchor="end" fontFamily="inherit">
               {airspeed}
             </text>
 
             {/* Right boxed ALT scale */}
-            <line x1="252" y1="38" x2="252" y2="138" stroke="#55ff55" strokeWidth="1.5" />
-            <rect x="256" y="80" width="40" height="15" fill="#041208" stroke="#55ff55" strokeWidth="1.2" />
-            <text x="293" y="91" fill="#55ff55" fontSize="9" textAnchor="end" fontFamily="monospace">
+            <line x1="282" y1="38" x2="282" y2="138" stroke="#55ff55" strokeWidth="1.5" />
+            <rect x="286" y="78" width="50" height="19" fill="#041208" stroke="#55ff55" strokeWidth="1.2" />
+            <text x="332" y="92" fill="#55ff55" fontSize="14" textAnchor="end" fontFamily="inherit">
               {altitude}
             </text>
 
             {/* G-load & Mach readouts */}
-            <text x="16" y="30" fill="#55ff55" fontSize="9" fontFamily="monospace">
+            <text x="10" y="30" fill="#55ff55" fontSize="14" fontFamily="inherit">
               {gLoad.toFixed(1)}G
             </text>
-            <text x="16" y="154" fill="#55ff55" fontSize="9" fontFamily="monospace">
+            <text x="10" y="156" fill="#55ff55" fontSize="14" fontFamily="inherit">
               M {mach}
             </text>
 
             {/* Banking pitch ladder */}
-            <g transform={`translate(0 ${pitchAngle * 1.6}) rotate(${-bank} 150 88)`}>
-              <line x1="108" y1="58" x2="134" y2="58" stroke="#55ff55" strokeWidth="1.5" />
-              <line x1="166" y1="58" x2="192" y2="58" stroke="#55ff55" strokeWidth="1.5" />
-              <line x1="92" y1="88" x2="132" y2="88" stroke="#55ff55" strokeWidth="1.5" />
-              <line x1="168" y1="88" x2="208" y2="88" stroke="#55ff55" strokeWidth="1.5" />
-              <line x1="108" y1="118" x2="134" y2="118" stroke="#55ff55" strokeWidth="1.5" strokeDasharray="3 3" />
-              <line x1="166" y1="118" x2="192" y2="118" stroke="#55ff55" strokeWidth="1.5" strokeDasharray="3 3" />
+            <g transform={`translate(0 ${pitchAngle * 1.6}) rotate(${-bank} 170 88)`}>
+              <line x1="128" y1="58" x2="154" y2="58" stroke="#55ff55" strokeWidth="1.5" />
+              <line x1="186" y1="58" x2="212" y2="58" stroke="#55ff55" strokeWidth="1.5" />
+              <line x1="112" y1="88" x2="152" y2="88" stroke="#55ff55" strokeWidth="1.5" />
+              <line x1="188" y1="88" x2="228" y2="88" stroke="#55ff55" strokeWidth="1.5" />
+              <line x1="128" y1="118" x2="154" y2="118" stroke="#55ff55" strokeWidth="1.5" strokeDasharray="3 3" />
+              <line x1="186" y1="118" x2="212" y2="118" stroke="#55ff55" strokeWidth="1.5" strokeDasharray="3 3" />
             </g>
 
             {/* F-16 Flight Path Marker (circle with wings & tail) */}
-            <circle cx="150" cy="88" r="5" fill="none" stroke="#55ff55" strokeWidth="1.5" />
-            <line x1="137" y1="88" x2="145" y2="88" stroke="#55ff55" strokeWidth="1.5" />
-            <line x1="155" y1="88" x2="163" y2="88" stroke="#55ff55" strokeWidth="1.5" />
-            <line x1="150" y1="78" x2="150" y2="83" stroke="#55ff55" strokeWidth="1.5" />
+            <circle cx="170" cy="88" r="5" fill="none" stroke="#55ff55" strokeWidth="1.5" />
+            <line x1="157" y1="88" x2="165" y2="88" stroke="#55ff55" strokeWidth="1.5" />
+            <line x1="175" y1="88" x2="183" y2="88" stroke="#55ff55" strokeWidth="1.5" />
+            <line x1="170" y1="78" x2="170" y2="83" stroke="#55ff55" strokeWidth="1.5" />
           </svg>
         </div>
       )}
@@ -528,7 +528,7 @@ export function FlightSimHUD({ mapRef, variant, onExit }: FlightSimHUDProps) {
                   <div className="fs-gauge-label" style={{ color: '#cc8800' }}>
                     DED // CNI
                   </div>
-                  <div className="fs-gauge-val" style={{ color: '#ffaa00', fontSize: 12 }}>
+                  <div className="fs-gauge-val" style={{ color: '#ffaa00' }}>
                     UHF 305.00 · STPT 1
                   </div>
                 </div>
@@ -559,7 +559,7 @@ export function FlightSimHUD({ mapRef, variant, onExit }: FlightSimHUDProps) {
 
           <div className="fs-gauge vga-status-hide-sm">
             <div className="fs-gauge-label">POS</div>
-            <div className="fs-gauge-val" style={{ fontSize: 11 }}>
+            <div className="fs-gauge-val">
               {coords.lat.toFixed(3)}, {coords.lng.toFixed(3)}
             </div>
           </div>

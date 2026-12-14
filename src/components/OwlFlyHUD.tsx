@@ -207,22 +207,22 @@ export function OwlFlyHUD({ mapRef, onExit }: OwlFlyHUDProps) {
       <div className="owl-hud-overlay" aria-hidden="true">
         <svg viewBox="0 0 320 170" width="320" height="170" shapeRendering="crispEdges">
           {/* Top Heading Tape */}
-          <line x1="90" y1="14" x2="230" y2="14" stroke="#55ff55" strokeWidth="1.5" />
-          <text x="160" y="10" fill="#55ff55" fontSize="9" textAnchor="middle" fontFamily="monospace">
+          <line x1="90" y1="18" x2="230" y2="18" stroke="#55ff55" strokeWidth="1.5" />
+          <text x="160" y="14" fill="#55ff55" fontSize="14" textAnchor="middle" fontFamily="inherit">
             HDG {String(heading).padStart(3, '0')}
           </text>
 
           {/* Left Speed Tape + Red Stall Line */}
-          <line x1="46" y1="30" x2="46" y2="140" stroke="#55ff55" strokeWidth="1.5" />
-          <line x1="36" y1="126" x2="46" y2="126" stroke="#ff5555" strokeWidth="2" />
-          <text x="42" y="85" fill={stallWarn ? '#ff5555' : '#55ff55'} fontSize="10" textAnchor="end" fontFamily="monospace">
+          <line x1="50" y1="30" x2="50" y2="140" stroke="#55ff55" strokeWidth="1.5" />
+          <line x1="40" y1="126" x2="50" y2="126" stroke="#ff5555" strokeWidth="2" />
+          <text x="45" y="88" fill={stallWarn ? '#ff5555' : '#55ff55'} fontSize="14" textAnchor="end" fontFamily="inherit">
             {speed}
           </text>
 
           {/* Right Altitude Tape + Red Terrain Line */}
-          <line x1="274" y1="30" x2="274" y2="140" stroke="#55ff55" strokeWidth="1.5" />
-          <line x1="274" y1="132" x2="284" y2="132" stroke="#ff5555" strokeWidth="2" />
-          <text x="278" y="85" fill="#55ff55" fontSize="10" textAnchor="start" fontFamily="monospace">
+          <line x1="270" y1="30" x2="270" y2="140" stroke="#55ff55" strokeWidth="1.5" />
+          <line x1="270" y1="132" x2="280" y2="132" stroke="#ff5555" strokeWidth="2" />
+          <text x="275" y="88" fill="#55ff55" fontSize="14" textAnchor="start" fontFamily="inherit">
             {altitude}
           </text>
 
@@ -321,7 +321,7 @@ export function OwlFlyHUD({ mapRef, onExit }: OwlFlyHUDProps) {
             {/* Right MFD: Map / Sensor toggle */}
             <div className="fs-gauge vga-status-hide-sm" style={{ minWidth: 140 }}>
               <div className="fs-gauge-label">MFD: {rightMfd} (M)</div>
-              <div className="fs-gauge-val" style={{ fontSize: 11 }}>
+              <div className="fs-gauge-val">
                 {rightMfd === 'MAP'
                   ? `${coords.lat.toFixed(3)}, ${coords.lng.toFixed(3)}`
                   : 'VIPERS 13 · BANDITS 13'}

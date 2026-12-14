@@ -134,6 +134,8 @@ export function App() {
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [userLocation, setUserLocation] = useState<LngLat | null>(null);
   const [userHeading, setUserHeading] = useState<number | null>(null);
+  const [locatingGps, setLocatingGps] = useState(false);
+  const [gpsError, setGpsError] = useState<string | null>(null);
 
   // Firebase Auth subscription
   useEffect(() => {
@@ -309,6 +311,40 @@ export function App() {
     [origin, userLocation, requestCurrentLocation]
   );
 
+  const handleLocateAndRecenter = useCallback(() => {
+    if (!navigator.geolocation) {
+      setGpsError('Geolocation is not supported by this browser.');
+      window.setTimeout(() => setGpsError(null), 4000);
+      return;
+    }
+
+    setLocatingGps(true);
+    setGpsError(null);
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords: LngLat = { lng: pos.coords.longitude, lat: pos.coords.latitude };
+        setUserLocation(coords);
+        setLocatingGps(false);
+        const map = mapRef.current;
+        if (map) {
+          map.flyTo({
+            center: [coords.lng, coords.lat],
+            zoom: Math.max(map.getZoom(), 14),
+            duration: 650,
+            essential: true,
+          });
+        }
+      },
+      () => {
+        setLocatingGps(false);
+        setGpsError('Unable to get GPS position. Check browser location permissions.');
+        window.setTimeout(() => setGpsError(null), 4000);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  }, []);
+
   const handleUseCurrentLocationAsOrigin = useCallback(async () => {
     const gps = await requestCurrentLocation();
     if (gps) {
@@ -376,8 +412,11 @@ export function App() {
         <header className="top-controls">
           <SearchBar
             bias={mapCenter}
+            locatingGps={locatingGps}
+            gpsError={gpsError}
             onSelectPlace={handleSelectPlace}
             onOpenDrawer={() => setDrawerOpen(true)}
+            onLocateGps={handleLocateAndRecenter}
             onOpenDirections={() => handleOpenDirectionsTo()}
           />
         </header>

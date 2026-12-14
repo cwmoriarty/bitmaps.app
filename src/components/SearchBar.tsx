@@ -5,15 +5,21 @@ import { PixelIcon } from './PixelIcon';
 
 interface SearchBarProps {
   bias?: LngLat;
+  locatingGps?: boolean;
+  gpsError?: string | null;
   onSelectPlace: (place: Place, query: string) => void;
   onOpenDrawer: () => void;
+  onLocateGps: () => void;
   onOpenDirections: () => void;
 }
 
 export function SearchBar({
   bias,
+  locatingGps = false,
+  gpsError = null,
   onSelectPlace,
   onOpenDrawer,
+  onLocateGps,
   onOpenDirections,
 }: SearchBarProps) {
   const [query, setQuery] = useState('');
@@ -106,6 +112,16 @@ export function SearchBar({
 
         <button
           type="button"
+          className={`icon-btn ${locatingGps ? 'active' : ''}`}
+          onClick={onLocateGps}
+          aria-label="Center map on current GPS location"
+          title="GPS location & recenter map"
+        >
+          <PixelIcon name="gpsArrow" size={16} />
+        </button>
+
+        <button
+          type="button"
           className="icon-btn"
           onClick={onOpenDirections}
           aria-label="Directions"
@@ -114,6 +130,12 @@ export function SearchBar({
           <PixelIcon name="directions" size={16} />
         </button>
       </div>
+
+      {gpsError && (
+        <div className="search-results">
+          <div className="search-result-item error-text">{gpsError}</div>
+        </div>
+      )}
 
       {open && (loading || error || results.length > 0) && (
         <div className="search-results" role="listbox">

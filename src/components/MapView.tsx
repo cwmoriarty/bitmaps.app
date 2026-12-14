@@ -195,13 +195,6 @@ export function MapView({
     });
 
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
-    map.addControl(
-      new maplibregl.GeolocateControl({
-        positionOptions: { enableHighAccuracy: true },
-        trackUserLocation: true,
-      }),
-      'bottom-right'
-    );
 
     map.on('click', (e) => {
       onMapClickRef.current({ lng: e.lngLat.lng, lat: e.lngLat.lat });
@@ -285,12 +278,15 @@ export function MapView({
       if (!w || !h || !src.width || !src.height) return;
 
       const curGrid = getPixelGrid(displayMode, resolutionMode, stylePreset);
-      const cols = Math.max(32, Math.floor(w / curGrid.x));
-      const rows = Math.max(24, Math.floor(h / curGrid.y));
+      // Base 2x2 pixel framebuffer so 5x7 bitmap labels are always 14px tall (7 * 2px),
+      // while CGA vectors snap to 2x2 superblocks (= 4x4 CSS pixels) on the exact same 2px lattice.
+      const baseStep = 2;
+      const vecBlock = Math.max(1, Math.round(curGrid.x / baseStep));
+      const cols = Math.max(32, Math.floor(w / baseStep));
+      const rows = Math.max(24, Math.floor(h / baseStep));
 
-      // Lock canvas display size to exact integer multiple of curGrid so CSS upscaling never drifts
-      const exactW = cols * curGrid.x;
-      const exactH = rows * curGrid.y;
+      const exactW = cols * baseStep;
+      const exactH = rows * baseStep;
       hwCanvas.style.width = `${exactW}px`;
       hwCanvas.style.height = `${exactH}px`;
 
@@ -300,7 +296,14 @@ export function MapView({
       }
 
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(src, 0, 0, cols, rows);
+      if (vecBlock > 1) {
+        const vCols = Math.max(16, Math.floor(cols / vecBlock));
+        const vRows = Math.max(12, Math.floor(rows / vecBlock));
+        ctx.drawImage(src, 0, 0, vCols, vRows);
+        ctx.drawImage(hwCanvas, 0, 0, vCols, vRows, 0, 0, vCols * vecBlock, vRows * vecBlock);
+      } else {
+        ctx.drawImage(src, 0, 0, cols, rows);
+      }
       const img = ctx.getImageData(0, 0, cols, rows);
       const data = img.data;
       const u32 = new Uint32Array(data.buffer);
@@ -314,17 +317,22 @@ export function MapView({
         }
       }
 
-      // Step 2: Plot subtle 16-cell coordinate grid intersection ticks directly on the same pixel grid
+      // Step 2: Plot subtle 32-cell (64px) coordinate grid intersection ticks on the same 2px lattice
       if (stylePreset !== 'gmaps2005') {
-        for (let gy = 16; gy < rows; gy += 16) {
+        for (let gy = 32; gy < rows; gy += 32) {
           const rowOff = gy * cols;
-          for (let gx = 16; gx < cols; gx += 16) {
+          for (let gx = 32; gx < cols; gx += 32) {
             u32[rowOff + gx] = gridTickAbgr;
+            if (vecBlock > 1 && gx + 1 < cols && gy + 1 < rows) {
+              u32[rowOff + gx + 1] = gridTickAbgr;
+              u32[rowOff + cols + gx] = gridTickAbgr;
+              u32[rowOff + cols + gx + 1] = gridTickAbgr;
+            }
           }
         }
       }
 
-      // Step 3: Plot crisp 1-bit post-scale 5x7 bitmap place labels directly into the same pixel grid
+      // Step 3: Plot crisp 1-bit post-scale 5x7 (= 14px) bitmap place labels into the same 2px lattice
       if (map.isStyleLoaded() && map.getSource('openmaptiles')) {
         const features = map.querySourceFeatures('openmaptiles', {
           sourceLayer: 'place',
@@ -349,8 +357,9 @@ export function MapView({
           seen.add(item.name);
 
           const pt = map.project(item.coords);
-          const cx = Math.round(pt.x / curGrid.x);
-          const cy = Math.round(pt.y / curGrid.y);
+          // Snap label center to vecBlock so CGA labels align cleanly with 4x4 vector blocks too
+          const cx = Math.round(pt.x / (baseStep * vecBlock)) * vecBlock;
+          const cy = Math.round(pt.y / (baseStep * vecBlock)) * vecBlock;
           const dim = measureBitmapTextCells(item.name);
           const halfW = Math.ceil(dim.w / 2) + 3;
           const halfH = Math.ceil(dim.h / 2) + 3;
@@ -414,14 +423,14 @@ export function MapView({
 
     const fontSpec =
       displayMode === 'cga'
-        ? '16px "IBM CGA 8x8", monospace'
+        ? '14px "IBM CGA 8x8", monospace'
         : displayMode === 'ega'
           ? '14px "IBM EGA 8x14", monospace'
           : stylePreset === 'gmaps2005'
-            ? '700 12px Arial, Helvetica, sans-serif'
+            ? '700 14px Arial, Helvetica, sans-serif'
             : stylePreset === 'encarta98'
-              ? '700 13px Georgia, "Times New Roman", serif'
-              : '16px "IBM VGA 8x16", monospace';
+              ? '700 14px Georgia, "Times New Roman", serif'
+              : '14px "IBM VGA 8x16", monospace';
 
     // Offscreen 1-bit glyph stamp cache so BIOS bitmap labels have ZERO grayscale anti-aliasing
     const stampCache = new Map<string, HTMLCanvasElement>();
@@ -805,7 +814,7 @@ export function MapView({
       lines = grid.map((r) => r.join(''));
       currentRow = 0;
 
-      outCtx.font = `13px "Courier New", Courier, monospace`;
+      outCtx.font = `14px "Courier New", Courier, monospace`;
       outCtx.textBaseline = 'top';
 
       timerId = window.setInterval(() => {
@@ -815,7 +824,7 @@ export function MapView({
         }
         // Redraw clean paper strip on current row (prevents double-overdraw & clears previous printhead bar)
         drawRowPaper(currentRow);
-        outCtx.font = `13px "Courier New", Courier, monospace`;
+        outCtx.font = `14px "Courier New", Courier, monospace`;
         outCtx.fillStyle = '#1f2421';
         outCtx.fillText(lines[currentRow], sheetX + marginSprocket, currentRow * cellH + 1);
 
