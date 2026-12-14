@@ -1,0 +1,398 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Map as MapLibreMap } from 'maplibre-gl';
+import type { User } from 'firebase/auth';
+import { Moon, Square, Sun } from 'lucide-react';
+import { MapView } from './components/MapView';
+import { NavigationPanel } from './components/NavigationPanel';
+import { PlaceSheet } from './components/PlaceSheet';
+import { SavedDrawer } from './components/SavedDrawer';
+import { SearchBar } from './components/SearchBar';
+import { fetchRoute, formatDistance, haversineMeters, reverseGeocode } from './lib/api';
+import {
+  deleteSavedPlaceFromFirestore,
+  recordRecentSearch,
+  savePlaceToFirestore,
+  signInAsGuest,
+  signInWithGoogle,
+  signOutUser,
+  subscribeAuth,
+  subscribeRecentSearches,
+  subscribeSavedPlaces,
+} from './lib/firebase';
+import { useColorScheme } from './lib/theme';
+import type {
+  LngLat,
+  MapStylePreset,
+  Place,
+  RecentSearch,
+  RouteResult,
+  SavedPlace,
+  SavedPlaceTag,
+  TravelMode,
+} from './types/map';
+
+const LOCAL_SAVED_KEY = 'bitmaps-saved-places';
+const LOCAL_RECENT_KEY = 'bitmaps-recent-searches';
+const DEFAULT_PMTILES_URL = (import.meta.env.VITE_PMTILES_URL as string | undefined) || '';
+
+function loadLocal<T>(key: string): T[] {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocal<T>(key: string, items: T[]): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(items));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function App() {
+  const { resolved: colorScheme, toggle: toggleColorScheme } = useColorScheme();
+  const mapRef = useRef<MapLibreMap | null>(null);
+
+  const [stylePreset, setStylePreset] = useState<MapStylePreset>('liberty');
+  const [pmtilesUrl, setPmtilesUrl] = useState<string>(DEFAULT_PMTILES_URL);
+  const [mapCenter, setMapCenter] = useState<LngLat>({ lng: -74.006, lat: 40.7128 });
+
+  const [user, setUser] = useState<User | null>(null);
+  const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>(() => loadLocal<SavedPlace>(LOCAL_SAVED_KEY));
+  const [recentSearches, setRecentSearches] = useState<RecentSearch[]>(() =>
+    loadLocal<RecentSearch>(LOCAL_RECENT_KEY)
+  );
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
+
+  // Navigation & routing state
+  const [directionsOpen, setDirectionsOpen] = useState(false);
+  const [origin, setOrigin] = useState<Place | null>(null);
+  const [destination, setDestination] = useState<Place | null>(null);
+  const [travelMode, setTravelMode] = useState<TravelMode>('driving');
+  const [route, setRoute] = useState<RouteResult | null>(null);
+  const [routeLoading, setRouteLoading] = useState(false);
+  const [routeError, setRouteError] = useState<string | null>(null);
+
+  const [isNavigating, setIsNavigating] = useState(false);
+  const [activeStepIndex, setActiveStepIndex] = useState(0);
+  const [userLocation, setUserLocation] = useState<LngLat | null>(null);
+  const [userHeading, setUserHeading] = useState<number | null>(null);
+
+  // Firebase Auth subscription
+  useEffect(() => {
+    return subscribeAuth(setUser);
+  }, []);
+
+  // Firestore sync when signed in; fallback to localStorage when signed out
+  useEffect(() => {
+    if (!user) {
+      setSavedPlaces(loadLocal<SavedPlace>(LOCAL_SAVED_KEY));
+      setRecentSearches(loadLocal<RecentSearch>(LOCAL_RECENT_KEY));
+      return;
+    }
+
+    const unsubSaved = subscribeSavedPlaces(user.uid, setSavedPlaces);
+    const unsubRecent = subscribeRecentSearches(user.uid, setRecentSearches);
+    return () => {
+      unsubSaved();
+      unsubRecent();
+    };
+  }, [user]);
+
+  const requestCurrentLocation = useCallback((): Promise<LngLat | null> => {
+    return new Promise((resolve) => {
+      if (!navigator.geolocation) {
+        resolve(null);
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const coords = { lng: pos.coords.longitude, lat: pos.coords.latitude };
+          setUserLocation(coords);
+          resolve(coords);
+        },
+        () => resolve(null),
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    });
+  }, []);
+
+  // Fetch route whenever origin, destination, and travelMode are ready
+  useEffect(() => {
+    if (!directionsOpen || !origin || !destination) {
+      setRoute(null);
+      setRouteError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setRouteLoading(true);
+    setRouteError(null);
+
+    fetchRoute(origin, destination, travelMode, controller.signal)
+      .then((result) => {
+        setRoute(result);
+        setActiveStepIndex(0);
+      })
+      .catch((err) => {
+        if ((err as Error).name !== 'AbortError') {
+          setRouteError((err as Error).message || 'Could not calculate route.');
+          setRoute(null);
+        }
+      })
+      .finally(() => setRouteLoading(false));
+
+    return () => controller.abort();
+  }, [directionsOpen, origin, destination, travelMode]);
+
+  // Active Navigation Mode: watchPosition + maneuver advancement
+  useEffect(() => {
+    if (!isNavigating || !route || !navigator.geolocation) return;
+
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const coords: LngLat = { lng: pos.coords.longitude, lat: pos.coords.latitude };
+        setUserLocation(coords);
+        if (typeof pos.coords.heading === 'number' && !Number.isNaN(pos.coords.heading)) {
+          setUserHeading(pos.coords.heading);
+        }
+
+        // Advance to next maneuver when within 35 meters of the current step's location
+        setActiveStepIndex((current) => {
+          const nextIdx = Math.min(current + 1, route.maneuvers.length - 1);
+          const nextStep = route.maneuvers[nextIdx];
+          if (nextStep && haversineMeters(coords, nextStep.location) < 35) {
+            return nextIdx;
+          }
+          return current;
+        });
+      },
+      () => {
+        setRouteError('GPS signal unavailable.');
+      },
+      { enableHighAccuracy: true, maximumAge: 1000 }
+    );
+
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [isNavigating, route]);
+
+  const handleSelectPlace = useCallback(
+    async (place: Place, searchQuery?: string) => {
+      setSelectedPlace(place);
+      setDirectionsOpen(false);
+      setIsNavigating(false);
+
+      if (searchQuery) {
+        if (user) {
+          recordRecentSearch(user.uid, searchQuery, place).catch(() => {});
+        } else {
+          const next: RecentSearch[] = [
+            { id: place.id, query: searchQuery, place, searchedAt: Date.now() },
+            ...recentSearches.filter((r) => r.id !== place.id),
+          ].slice(0, 20);
+          setRecentSearches(next);
+          saveLocal(LOCAL_RECENT_KEY, next);
+        }
+      }
+    },
+    [user, recentSearches]
+  );
+
+  const handleMapClick = useCallback(async (coords: LngLat) => {
+    const place = await reverseGeocode(coords);
+    setSelectedPlace(place);
+  }, []);
+
+  const handleSavePlace = useCallback(
+    async (place: Place, tag: SavedPlaceTag) => {
+      if (user) {
+        await savePlaceToFirestore(user.uid, place, tag);
+      } else {
+        const id = tag === 'home' || tag === 'work' ? tag : place.id;
+        const record: SavedPlace = { ...place, id, tag, createdAt: Date.now() };
+        const next = [record, ...savedPlaces.filter((p) => p.id !== id)];
+        setSavedPlaces(next);
+        saveLocal(LOCAL_SAVED_KEY, next);
+      }
+    },
+    [user, savedPlaces]
+  );
+
+  const handleDeleteSavedPlace = useCallback(
+    async (id: string) => {
+      if (user) {
+        await deleteSavedPlaceFromFirestore(user.uid, id);
+      } else {
+        const next = savedPlaces.filter((p) => p.id !== id);
+        setSavedPlaces(next);
+        saveLocal(LOCAL_SAVED_KEY, next);
+      }
+    },
+    [user, savedPlaces]
+  );
+
+  const handleOpenDirectionsTo = useCallback(
+    async (dest?: Place) => {
+      setDirectionsOpen(true);
+      setSelectedPlace(null);
+      if (dest) setDestination(dest);
+
+      if (!origin) {
+        const gps = userLocation ?? (await requestCurrentLocation());
+        if (gps) {
+          setOrigin({
+            id: 'current-location',
+            name: 'Current Location',
+            subtitle: `${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)}`,
+            coords: gps,
+          });
+        }
+      }
+    },
+    [origin, userLocation, requestCurrentLocation]
+  );
+
+  const handleUseCurrentLocationAsOrigin = useCallback(async () => {
+    const gps = await requestCurrentLocation();
+    if (gps) {
+      setOrigin({
+        id: 'current-location',
+        name: 'Current Location',
+        subtitle: `${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)}`,
+        coords: gps,
+      });
+    }
+  }, [requestCurrentLocation]);
+
+  const activeManeuver = route?.maneuvers[activeStepIndex];
+
+  return (
+    <div className="app-shell">
+      <MapView
+        stylePreset={stylePreset}
+        colorScheme={colorScheme}
+        pmtilesUrl={pmtilesUrl}
+        selectedPlace={selectedPlace}
+        savedPlaces={savedPlaces}
+        route={route}
+        userLocation={userLocation}
+        userHeading={userHeading}
+        isNavigating={isNavigating}
+        onMapClick={handleMapClick}
+        onMapCenterChange={setMapCenter}
+        onSelectSavedPlace={(place) => setSelectedPlace(place)}
+        mapRefOut={mapRef}
+      />
+
+      {/* Active Navigation HUD */}
+      {isNavigating && activeManeuver ? (
+        <div className="nav-hud" role="status" aria-live="polite">
+          <div>
+            <div className="nav-hud-title">{activeManeuver.instruction}</div>
+            <div className="nav-hud-sub">
+              In {formatDistance(activeManeuver.distance)}
+              {route && activeStepIndex + 1 < route.maneuvers.length
+                ? ` · Next: ${route.maneuvers[activeStepIndex + 1].instruction}`
+                : ''}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setIsNavigating(false)}
+            style={{ background: 'rgba(0,0,0,0.2)', color: 'inherit', border: 'none' }}
+          >
+            <Square size={13} />
+            End
+          </button>
+        </div>
+      ) : (
+        <header className="top-controls">
+          <SearchBar
+            bias={mapCenter}
+            onSelectPlace={handleSelectPlace}
+            onOpenDrawer={() => setDrawerOpen(true)}
+            onOpenDirections={() => handleOpenDirectionsTo()}
+          />
+
+          <div className="top-right-actions">
+            <button
+              type="button"
+              className="icon-btn floating"
+              onClick={toggleColorScheme}
+              aria-label={colorScheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={colorScheme === 'dark' ? 'Light theme' : 'Dark theme'}
+            >
+              {colorScheme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+          </div>
+        </header>
+      )}
+
+      {/* Place info sheet */}
+      {selectedPlace && !directionsOpen && (
+        <PlaceSheet
+          place={selectedPlace}
+          isSaved={savedPlaces.some((p) => p.id === selectedPlace.id)}
+          onClose={() => setSelectedPlace(null)}
+          onDirections={(place) => handleOpenDirectionsTo(place)}
+          onSave={handleSavePlace}
+        />
+      )}
+
+      {/* Turn-by-turn route planner */}
+      {directionsOpen && (
+        <NavigationPanel
+          origin={origin}
+          destination={destination}
+          mode={travelMode}
+          route={route}
+          loading={routeLoading}
+          error={routeError}
+          isNavigating={isNavigating}
+          activeStepIndex={activeStepIndex}
+          bias={mapCenter}
+          onChangeOrigin={setOrigin}
+          onChangeDestination={setDestination}
+          onUseCurrentLocationAsOrigin={handleUseCurrentLocationAsOrigin}
+          onSwap={() => {
+            setOrigin(destination);
+            setDestination(origin);
+          }}
+          onChangeMode={setTravelMode}
+          onToggleNavigation={() => setIsNavigating((v) => !v)}
+          onClose={() => {
+            setIsNavigating(false);
+            setDirectionsOpen(false);
+            setRoute(null);
+          }}
+        />
+      )}
+
+      {/* Saved places & settings drawer */}
+      <SavedDrawer
+        open={drawerOpen}
+        user={user}
+        savedPlaces={savedPlaces}
+        recentSearches={recentSearches}
+        stylePreset={stylePreset}
+        pmtilesUrl={pmtilesUrl}
+        colorScheme={colorScheme}
+        onClose={() => setDrawerOpen(false)}
+        onSignInGoogle={() => signInWithGoogle().catch(() => {})}
+        onSignInGuest={() => signInAsGuest().catch(() => {})}
+        onSignOut={() => signOutUser().catch(() => {})}
+        onSelectPlace={(place) => setSelectedPlace(place)}
+        onDeleteSavedPlace={handleDeleteSavedPlace}
+        onChangeStylePreset={setStylePreset}
+        onChangePmtilesUrl={setPmtilesUrl}
+        onToggleColorScheme={toggleColorScheme}
+      />
+    </div>
+  );
+}

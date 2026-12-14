@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "bitmaps-api-proxy",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-02-14",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "vars": {
+    "ALLOWED_ORIGINS": "https://bitmaps.app,http://localhost:5173",
+    "PHOTON_BASE_URL": "https://photon.komoot.io",
+    "OSRM_BASE_URL": "https://router.project-osrm.org",
+    "RATE_LIMIT_PER_MINUTE": "90"
+  }
+  // Optional: uncomment after creating an R2 bucket (`wrangler r2 bucket create bitmaps-tiles`)
+  // "r2_buckets": [
+  //   {
+  //     "binding": "TILES_BUCKET",
+  //     "bucket_name": "bitmaps-tiles"
+  //   }
+  // ]
+}

@@ -1,0 +1,8 @@
+node_modules
+dist
+.env
+.env.local
+.wrangler
+workers/api-proxy/node_modules
+workers/api-proxy/.wrangler
+.DS_Store

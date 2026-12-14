@@ -1,0 +1,231 @@
+import {
+  Bookmark,
+  Briefcase,
+  Clock,
+  Home,
+  LogIn,
+  LogOut,
+  MapPin,
+  Moon,
+  Sun,
+  Trash2,
+  User as UserIcon,
+  X,
+} from 'lucide-react';
+import type { User } from 'firebase/auth';
+import { isFirebaseConfigured } from '../lib/firebase';
+import type { ColorScheme } from '../lib/theme';
+import type { MapStylePreset, Place, RecentSearch, SavedPlace, SavedPlaceTag } from '../types/map';
+
+interface SavedDrawerProps {
+  open: boolean;
+  user: User | null;
+  savedPlaces: SavedPlace[];
+  recentSearches: RecentSearch[];
+  stylePreset: MapStylePreset;
+  pmtilesUrl: string;
+  colorScheme: ColorScheme;
+  onClose: () => void;
+  onSignInGoogle: () => void;
+  onSignInGuest: () => void;
+  onSignOut: () => void;
+  onSelectPlace: (place: Place) => void;
+  onDeleteSavedPlace: (id: string) => void;
+  onChangeStylePreset: (preset: MapStylePreset) => void;
+  onChangePmtilesUrl: (url: string) => void;
+  onToggleColorScheme: () => void;
+}
+
+function tagIcon(tag: SavedPlaceTag) {
+  if (tag === 'home') return <Home size={15} style={{ color: 'var(--accent)' }} />;
+  if (tag === 'work') return <Briefcase size={15} style={{ color: 'var(--accent)' }} />;
+  if (tag === 'pin') return <MapPin size={15} style={{ color: 'var(--accent)' }} />;
+  return <Bookmark size={15} style={{ color: 'var(--accent)' }} />;
+}
+
+export function SavedDrawer({
+  open,
+  user,
+  savedPlaces,
+  recentSearches,
+  stylePreset,
+  pmtilesUrl,
+  colorScheme,
+  onClose,
+  onSignInGoogle,
+  onSignInGuest,
+  onSignOut,
+  onSelectPlace,
+  onDeleteSavedPlace,
+  onChangeStylePreset,
+  onChangePmtilesUrl,
+  onToggleColorScheme,
+}: SavedDrawerProps) {
+  if (!open) return null;
+
+  return (
+    <>
+      <div className="drawer-backdrop" onClick={onClose} aria-hidden="true" />
+      <aside className="drawer" aria-label="Saved places and settings">
+        <div className="drawer-header">
+          <div className="brand-mark">
+            <img src="/favicon.svg" alt="" width={24} height={24} />
+            <span>bitmaps.app</span>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close drawer">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="drawer-body">
+          {/* Account */}
+          <div>
+            <p className="section-label">Account & Sync</p>
+            {!isFirebaseConfigured ? (
+              <div className="muted-text">
+                Firebase env keys not set. Saved places stay in local storage.
+              </div>
+            ) : user ? (
+              <div className="list-card">
+                <div className="list-row">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    <UserIcon size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                    <div style={{ minWidth: 0 }}>
+                      <div className="result-title" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {user.isAnonymous ? 'Guest session' : user.displayName || user.email || 'Signed in'}
+                      </div>
+                      <div className="result-sub">Synced to Firestore</div>
+                    </div>
+                  </div>
+                  <button type="button" className="btn btn-sm" onClick={onSignOut}>
+                    <LogOut size={14} />
+                    Sign out
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="action-row">
+                <button type="button" className="btn btn-primary btn-sm" onClick={onSignInGoogle}>
+                  <LogIn size={14} />
+                  Google Sign-In
+                </button>
+                <button type="button" className="btn btn-sm" onClick={onSignInGuest}>
+                  Guest mode
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Map style & PMTiles */}
+          <div>
+            <p className="section-label">Map Style & Tiles</p>
+            <div className="pill-group">
+              {(['liberty', 'bright', 'positron', 'pmtiles'] as MapStylePreset[]).map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
+                  onClick={() => onChangeStylePreset(preset)}
+                >
+                  {preset === 'pmtiles' ? 'R2 PMTiles' : preset[0].toUpperCase() + preset.slice(1)}
+                </button>
+              ))}
+            </div>
+
+            {stylePreset === 'pmtiles' && (
+              <div style={{ marginTop: 8 }}>
+                <input
+                  className="text-input"
+                  type="url"
+                  value={pmtilesUrl}
+                  onChange={(e) => onChangePmtilesUrl(e.target.value)}
+                  placeholder="https://tiles.bitmaps.app/planet.pmtiles"
+                  aria-label="PMTiles URL"
+                />
+                <div className="muted-text" style={{ marginTop: 4 }}>
+                  Cloudflare R2 PMTiles archive URL.
+                </div>
+              </div>
+            )}
+
+            <div style={{ marginTop: 10 }}>
+              <button type="button" className="btn btn-sm" onClick={onToggleColorScheme}>
+                {colorScheme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+                {colorScheme === 'dark' ? 'Switch to Light' : 'Switch to Dark'}
+              </button>
+            </div>
+          </div>
+
+          {/* Saved places */}
+          <div>
+            <p className="section-label">Saved Places ({savedPlaces.length})</p>
+            {savedPlaces.length === 0 ? (
+              <div className="muted-text">No saved places yet. Tap any place on the map to save it.</div>
+            ) : (
+              <div className="list-card">
+                {savedPlaces.map((place) => (
+                  <div key={place.id} className="list-row">
+                    <button
+                      type="button"
+                      className="list-row-btn"
+                      onClick={() => {
+                        onSelectPlace(place);
+                        onClose();
+                      }}
+                    >
+                      {tagIcon(place.tag)}
+                      <div style={{ minWidth: 0 }}>
+                        <div className="result-title">{place.name}</div>
+                        <div className="result-sub">{place.subtitle}</div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => onDeleteSavedPlace(place.id)}
+                      aria-label={`Remove ${place.name}`}
+                      style={{ width: 30, height: 30 }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Recent searches */}
+          <div>
+            <p className="section-label">Recent Searches</p>
+            {recentSearches.length === 0 ? (
+              <div className="muted-text">Your recent searches will appear here.</div>
+            ) : (
+              <div className="list-card">
+                {recentSearches.map((item) => (
+                  <div key={item.id} className="list-row">
+                    <button
+                      type="button"
+                      className="list-row-btn"
+                      onClick={() => {
+                        if (item.place) {
+                          onSelectPlace(item.place);
+                          onClose();
+                        }
+                      }}
+                    >
+                      <Clock size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                      <div style={{ minWidth: 0 }}>
+                        <div className="result-title">{item.place?.name || item.query}</div>
+                        {item.place && <div className="result-sub">{item.place.subtitle}</div>}
+                      </div>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </aside>
+    </>
+  );
+}

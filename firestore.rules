@@ -1,0 +1,154 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: users/{userId}/savedPlaces/{placeId}
+// Document ID: sanitized place ID or tag ('home', 'work')
+// Fields:
+//   - id: string (required, 1..128 chars, must equal placeId, immutable on update)
+//   - name: string (required, 1..200 chars)
+//   - subtitle: string (required, 0..400 chars)
+//   - coords: map (required, keys: ['lng', 'lat'])
+//       - lng: number (required, -180..180)
+//       - lat: number (required, -90..90)
+//   - tag: string (required, one of ['home', 'work', 'favorite', 'pin'])
+//   - createdAt: number (required, > 0, epoch ms)
+//   - category: string (optional, 0..100 chars)
+//
+// Collection: users/{userId}/recentSearches/{searchId}
+// Document ID: sanitized search/place ID
+// Fields:
+//   - id: string (required, 1..128 chars, must equal searchId, immutable on update)
+//   - query: string (required, 1..200 chars)
+//   - searchedAt: number (required, > 0, epoch ms)
+//   - place: map (optional, Place object with keys ['id', 'name', 'subtitle', 'coords', 'category'])
+//       - id: string (required, 1..256 chars)
+//       - name: string (required, 1..200 chars)
+//       - subtitle: string (required, 0..400 chars)
+//       - coords: map (required, keys: ['lng', 'lat'], lng -180..180, lat -90..90)
+//       - category: string (optional, 0..100 chars)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated (Google Sign-In or Anonymous Auth)
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the path scoped by userId
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate that the document contains all required fields
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only allowed fields
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Validate a string's type and length bounds
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Validate an optional string field on a map
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    // Validate immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate geographic coordinates map { lng, lat }
+    function isValidCoords(coords) {
+      return coords is map &&
+             coords.keys().hasOnly(['lng', 'lat']) &&
+             coords.keys().hasAll(['lng', 'lat']) &&
+             coords.lng is number && coords.lng >= -180 && coords.lng <= 180 &&
+             coords.lat is number && coords.lat >= -90 && coords.lat <= 90;
+    }
+
+    // Validate embedded Place object (used optionally in recentSearches)
+    function isValidPlaceMap(place) {
+      return place is map &&
+             hasOnlyAllowedFields(place, ['id', 'name', 'subtitle', 'coords', 'category']) &&
+             hasRequiredFields(place, ['id', 'name', 'subtitle', 'coords']) &&
+             isValidString(place.id, 1, 256) &&
+             isValidString(place.name, 1, 200) &&
+             isValidString(place.subtitle, 0, 400) &&
+             isValidCoords(place.coords) &&
+             isValidOptionalString(place, 'category', 0, 100);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidSavedPlace(data, placeId) {
+      return hasOnlyAllowedFields(data, ['id', 'name', 'subtitle', 'coords', 'tag', 'createdAt', 'category']) &&
+             hasRequiredFields(data, ['id', 'name', 'subtitle', 'coords', 'tag', 'createdAt']) &&
+             isValidString(data.id, 1, 128) &&
+             data.id == placeId &&
+             isValidString(data.name, 1, 200) &&
+             isValidString(data.subtitle, 0, 400) &&
+             isValidCoords(data.coords) &&
+             data.tag in ['home', 'work', 'favorite', 'pin'] &&
+             data.createdAt is number && data.createdAt > 0 &&
+             isValidOptionalString(data, 'category', 0, 100);
+    }
+
+    function isValidRecentSearch(data, searchId) {
+      return hasOnlyAllowedFields(data, ['id', 'query', 'searchedAt', 'place']) &&
+             hasRequiredFields(data, ['id', 'query', 'searchedAt']) &&
+             isValidString(data.id, 1, 128) &&
+             data.id == searchId &&
+             isValidString(data.query, 1, 200) &&
+             data.searchedAt is number && data.searchedAt > 0 &&
+             (!('place' in data) || isValidPlaceMap(data.place));
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{userId}/savedPlaces/{placeId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidSavedPlace(request.resource.data, placeId);
+      allow update: if isOwner(userId) &&
+                       isValidSavedPlace(request.resource.data, placeId) &&
+                       areImmutableFieldsUnchanged(['id']);
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/recentSearches/{searchId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidRecentSearch(request.resource.data, searchId);
+      allow update: if isOwner(userId) &&
+                       isValidRecentSearch(request.resource.data, searchId) &&
+                       areImmutableFieldsUnchanged(['id']);
+      allow delete: if isOwner(userId);
+    }
+
+    // Default deny all other reads and writes
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
