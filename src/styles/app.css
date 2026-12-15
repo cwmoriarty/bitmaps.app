@@ -82,6 +82,231 @@ body,
   font-family: 'IBM VGA 8x16', ui-monospace, monospace;
 }
 
+/* ==========================================================================
+   Per-Emulator Overall UI Chrome Themes (active in VGA display mode)
+   ========================================================================== */
+
+/* 1. TIGER (1990 US Census Bureau LandView DOS/Win3.0 GIS) */
+.app-shell[data-display='vga'][data-mode='tiger'] {
+  --accent: light-dark(#9e2a2b, #e05a5b);
+  --accent-hover: light-dark(#7d2021, #f07172);
+  --accent-tint: light-dark(#efe3df, #261415);
+  --on-accent: light-dark(#ffffff, #0c0606);
+  --surface: light-dark(#eae4d3, #0c130f);
+  --surface-solid: light-dark(#ded7c3, #080d0a);
+  --surface-muted: light-dark(#fbf9f2, #050806);
+  --bevel-light: light-dark(#ffffff, #30473a);
+  --bevel-dark: light-dark(#3b352c, #000000);
+  --bevel-mid: light-dark(#8c8373, #1e2e25);
+}
+
+/* 2. ENCARTA 98 (1997 Microsoft Encarta 98 Virtual Globe Multimedia CD-ROM) */
+.app-shell[data-display='vga'][data-mode='encarta98'] {
+  font-family: Georgia, 'Times New Roman', serif;
+  --accent: #b8892e;
+  --accent-hover: #cfa042;
+  --accent-tint: #253330;
+  --on-accent: #111618;
+  --surface: #1b2428;
+  --surface-solid: #141b1e;
+  --surface-muted: #0f1518;
+  --bevel-light: #6e5b33;
+  --bevel-dark: #070a0c;
+  --bevel-mid: #38464c;
+  --border: #6e5b33;
+  --text: #f2ede0;
+  --text-muted: #b8b2a2;
+  --shadow: 3px 3px 0 #070a0c;
+}
+
+.app-shell[data-display='vga'][data-mode='encarta98'] .btn,
+.app-shell[data-display='vga'][data-mode='encarta98'] .mode-tab,
+.app-shell[data-display='vga'][data-mode='encarta98'] .panel-title,
+.app-shell[data-display='vga'][data-mode='encarta98'] .brand-mark,
+.app-shell[data-display='vga'][data-mode='encarta98'] .section-label {
+  text-transform: none;
+  letter-spacing: 0.01em;
+}
+
+/* 3. ARC/INFO (1991 ESRI ARC/INFO Workstation UNIX X11 / Tektronix 4105 Wireframe Terminal) */
+.app-shell[data-display='vga'][data-mode='arcinfo'] {
+  --accent: #ff00ff;
+  --accent-hover: #ffff00;
+  --accent-tint: #002424;
+  --on-accent: #000000;
+  --surface: #000000;
+  --surface-solid: #000000;
+  --surface-muted: #000000;
+  --bevel-light: #00ffff;
+  --bevel-dark: #00ffff;
+  --bevel-mid: #008888;
+  --border: #00ffff;
+  --text: #00ff00;
+  --text-muted: #00cccc;
+  --shadow: none;
+}
+
+.app-shell[data-display='vga'][data-mode='arcinfo'] .search-bar,
+.app-shell[data-display='vga'][data-mode='arcinfo'] .search-results,
+.app-shell[data-display='vga'][data-mode='arcinfo'] .floating-panel,
+.app-shell[data-display='vga'][data-mode='arcinfo'] .drawer,
+.app-shell[data-display='vga'][data-mode='arcinfo'] .icon-btn,
+.app-shell[data-display='vga'][data-mode='arcinfo'] .btn,
+.app-shell[data-display='vga'][data-mode='arcinfo'] .mode-tab,
+.app-shell[data-display='vga'][data-mode='arcinfo'] .search-input,
+.app-shell[data-display='vga'][data-mode='arcinfo'] .text-input,
+.app-shell[data-display='vga'][data-mode='arcinfo'] .route-input-row,
+.app-shell[data-display='vga'][data-mode='arcinfo'] .list-card,
+.app-shell[data-display='vga'][data-mode='arcinfo'] .maplibregl-ctrl-group {
+  border: 1px solid #00ffff !important;
+  box-shadow: none !important;
+}
+
+.app-shell[data-display='vga'][data-mode='arcinfo'] .panel-header,
+.app-shell[data-display='vga'][data-mode='arcinfo'] .drawer-header {
+  background: #000000;
+  color: #ffff00;
+  border-bottom: 1px solid #ff00ff;
+}
+
+/* 4. GMAPS 05 (February 2005 Google Maps Web Beta) */
+.app-shell[data-display='vga'][data-mode='gmaps2005'] {
+  font-family: Arial, Helvetica, sans-serif;
+  --accent: #3366cc;
+  --accent-hover: #254e9e;
+  --accent-tint: #e5ecf9;
+  --on-accent: #ffffff;
+  --surface: #ffffff;
+  --surface-solid: #ffffff;
+  --surface-muted: #ffffff;
+  --bevel-light: #999999;
+  --bevel-dark: #999999;
+  --bevel-mid: #dcdcdc;
+  --border: #999999;
+  --text: #222222;
+  --text-muted: #666666;
+  --shadow: 0 2px 5px rgba(0, 0, 0, 0.22);
+}
+
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .search-bar,
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .search-results,
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .floating-panel,
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .drawer,
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .icon-btn,
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .btn,
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .mode-tab,
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .search-input,
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .text-input,
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .route-input-row,
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .list-card,
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .maplibregl-ctrl-group {
+  border: 1px solid #999999 !important;
+}
+
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .panel-header,
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .drawer-header {
+  background: #e5ecf9;
+  color: #1a3d80;
+  border-bottom: 1px solid #7aa1e6;
+}
+
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .btn,
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .mode-tab,
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .panel-title,
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .brand-mark,
+.app-shell[data-display='vga'][data-mode='gmaps2005'] .section-label {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* 5. BASIC PRINT (1970s/80s Green-Bar Tractor-Feed Paper UI) */
+.app-shell[data-display='vga'][data-mode='basic'] {
+  font-family: 'Courier New', Courier, monospace;
+  --accent: #2d6a4f;
+  --accent-hover: #1e4a36;
+  --accent-tint: #dcebd5;
+  --on-accent: #ffffff;
+  --surface: #f4f2e8;
+  --surface-solid: #e4eedf;
+  --surface-muted: #ffffff;
+  --bevel-light: #2d6a4f;
+  --bevel-dark: #2d6a4f;
+  --bevel-mid: #95b8a4;
+  --border: #2d6a4f;
+  --text: #1b1f1d;
+  --text-muted: #4a5750;
+  --shadow: none;
+}
+
+.app-shell[data-display='vga'][data-mode='basic'] .search-bar,
+.app-shell[data-display='vga'][data-mode='basic'] .search-results,
+.app-shell[data-display='vga'][data-mode='basic'] .floating-panel,
+.app-shell[data-display='vga'][data-mode='basic'] .drawer,
+.app-shell[data-display='vga'][data-mode='basic'] .icon-btn,
+.app-shell[data-display='vga'][data-mode='basic'] .btn,
+.app-shell[data-display='vga'][data-mode='basic'] .mode-tab,
+.app-shell[data-display='vga'][data-mode='basic'] .search-input,
+.app-shell[data-display='vga'][data-mode='basic'] .text-input,
+.app-shell[data-display='vga'][data-mode='basic'] .route-input-row,
+.app-shell[data-display='vga'][data-mode='basic'] .list-card,
+.app-shell[data-display='vga'][data-mode='basic'] .maplibregl-ctrl-group {
+  border: 1px dashed #2d6a4f !important;
+  box-shadow: none !important;
+}
+
+.app-shell[data-display='vga'][data-mode='basic'] .panel-header,
+.app-shell[data-display='vga'][data-mode='basic'] .drawer-header {
+  background: #dcebd5;
+  color: #14261a;
+  border-bottom: 1px dashed #2d6a4f;
+}
+
+/* 6. Flight Simulator Avionics UI Themes */
+.app-shell[data-display='vga'][data-mode='flightsim'] {
+  --accent: #0044aa;
+  --accent-hover: #005ce6;
+  --accent-tint: #d0d8e8;
+  --on-accent: #ffffff;
+  --surface: #b8b8b8;
+  --surface-solid: #9e9e9e;
+  --surface-muted: #ffffff;
+  --bevel-light: #e8e8e8;
+  --bevel-dark: #404040;
+  --text: #000000;
+  --text-muted: #333333;
+}
+
+.app-shell[data-display='vga'][data-mode='battlehawks'] {
+  --accent: #8f7a3e;
+  --accent-hover: #a8904c;
+  --accent-tint: #363b28;
+  --on-accent: #12140c;
+  --surface: #262a1d;
+  --surface-solid: #1e2217;
+  --surface-muted: #14170f;
+  --bevel-light: #575e43;
+  --bevel-dark: #0a0c07;
+  --text: #ffffcc;
+  --text-muted: #b8b28a;
+}
+
+.app-shell[data-display='vga'][data-mode='f15'],
+.app-shell[data-display='vga'][data-mode='falcon4'],
+.app-shell[data-display='vga'][data-mode='owlfly2'] {
+  --accent: #00aa00;
+  --accent-hover: #55ff55;
+  --accent-tint: #0a2410;
+  --on-accent: #000000;
+  --surface: #07100a;
+  --surface-solid: #040a06;
+  --surface-muted: #020603;
+  --bevel-light: #00aa00;
+  --bevel-dark: #004400;
+  --bevel-mid: #006600;
+  --text: #55ff55;
+  --text-muted: #33bb33;
+}
+
 .app-shell[data-display='ega'] {
   font-family: 'IBM EGA 8x14', ui-monospace, monospace;
   font-size: var(--ui-font-size);

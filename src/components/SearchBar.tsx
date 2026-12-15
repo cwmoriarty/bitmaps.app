@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { searchPlaces } from '../lib/api';
-import type { LngLat, Place } from '../types/map';
+import type { LngLat, MapStylePreset, Place } from '../types/map';
 import { PixelIcon } from './PixelIcon';
 
 interface SearchBarProps {
   bias?: LngLat;
+  stylePreset?: MapStylePreset;
   locatingGps?: boolean;
   gpsError?: string | null;
   onSelectPlace: (place: Place, query: string) => void;
@@ -13,8 +14,17 @@ interface SearchBarProps {
   onOpenDirections: () => void;
 }
 
+const MODE_PLACEHOLDERS: Partial<Record<MapStylePreset, string>> = {
+  tiger: 'TIGER/90: Search street, place, station...',
+  encarta98: 'Encarta 98: Find place in World Atlas...',
+  arcinfo: 'Arcplot: LOCATE <place or station>',
+  gmaps2005: 'Search Google Maps (e.g. Boston, MA)',
+  basic: '10 INPUT "PLACE OR STATION"; Q$',
+};
+
 export function SearchBar({
   bias,
+  stylePreset = 'tiger',
   locatingGps = false,
   gpsError = null,
   onSelectPlace,
@@ -91,7 +101,7 @@ export function SearchBar({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onFocus={() => results.length > 0 && setOpen(true)}
-          placeholder="Search places or addresses"
+          placeholder={MODE_PLACEHOLDERS[stylePreset] ?? 'Search places or addresses'}
           aria-label="Search places"
         />
 

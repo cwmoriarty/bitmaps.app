@@ -129,6 +129,130 @@ function parseHexRgb(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
+type LabelKind = 'primary' | 'neighborhood' | 'transit' | 'poi';
+
+interface ProgressiveLabelItem {
+  name: string;
+  kind: LabelKind;
+  priority: number;
+  coords: [number, number];
+}
+
+function collectProgressiveMapLabels(
+  map: MapLibreMap,
+  isMixedCase: boolean
+): ProgressiveLabelItem[] {
+  if (!map.isStyleLoaded() || !map.getSource('openmaptiles')) return [];
+
+  const zoom = map.getZoom();
+  const items: ProgressiveLabelItem[] = [];
+  const format = (raw: string) => (isMixedCase ? raw.trim() : normalizeAsciiUpper(raw.trim()));
+
+  // 1. Places: cities/towns -> villages/suburbs -> neighborhoods/quarters as zoom increases
+  const placeFeatures = map.querySourceFeatures('openmaptiles', { sourceLayer: 'place' });
+  for (const f of placeFeatures) {
+    if (f.geometry.type !== 'Point') continue;
+    const rawName = String(f.properties?.name_en || f.properties?.name || '');
+    if (!rawName) continue;
+    const cls = String(f.properties?.class || '');
+    const rank = Number(f.properties?.rank ?? 10);
+
+    if ((cls === 'country' || cls === 'state') && zoom < 7.5) {
+      items.push({
+        name: format(rawName),
+        kind: 'primary',
+        priority: rank,
+        coords: f.geometry.coordinates as [number, number],
+      });
+    } else if (cls === 'city' || cls === 'town') {
+      items.push({
+        name: format(rawName),
+        kind: 'primary',
+        priority: 10 + rank,
+        coords: f.geometry.coordinates as [number, number],
+      });
+    } else if ((cls === 'village' || cls === 'borough') && zoom >= 10) {
+      items.push({
+        name: format(rawName),
+        kind: 'primary',
+        priority: 30 + rank,
+        coords: f.geometry.coordinates as [number, number],
+      });
+    } else if ((cls === 'suburb' || cls === 'island') && zoom >= 11.2) {
+      items.push({
+        name: format(rawName),
+        kind: 'neighborhood',
+        priority: 45 + rank,
+        coords: f.geometry.coordinates as [number, number],
+      });
+    } else if (
+      (cls === 'neighbourhood' ||
+        cls === 'quarter' ||
+        cls === 'hamlet' ||
+        cls === 'isolated_dwelling') &&
+      zoom >= 12.2
+    ) {
+      items.push({
+        name: format(rawName),
+        kind: 'neighborhood',
+        priority: 60 + rank,
+        coords: f.geometry.coordinates as [number, number],
+      });
+    }
+  }
+
+  // 2. Airports at z >= 10.5
+  if (zoom >= 10.5) {
+    const airports = map.querySourceFeatures('openmaptiles', { sourceLayer: 'aerodrome_label' });
+    for (const f of airports) {
+      if (f.geometry.type !== 'Point') continue;
+      const iata = String(f.properties?.iata || '').trim();
+      const rawName = String(f.properties?.name_en || f.properties?.name || '').trim();
+      if (!iata && !rawName) continue;
+      const label = iata ? `[A] ${format(rawName || iata)}` : `[A] ${format(rawName)}`;
+      items.push({
+        name: label,
+        kind: 'transit',
+        priority: 38,
+        coords: f.geometry.coordinates as [number, number],
+      });
+    }
+  }
+
+  // 3. Train/Subway stops (z >= 11.8) and progressive Locations/POIs (z >= 13+)
+  if (zoom >= 11.8) {
+    const pois = map.querySourceFeatures('openmaptiles', { sourceLayer: 'poi' });
+    const maxPoiRank = zoom >= 15.3 ? 28 : zoom >= 14.2 ? 15 : zoom >= 13.0 ? 7 : 0;
+
+    for (const f of pois) {
+      if (f.geometry.type !== 'Point') continue;
+      const rawName = String(f.properties?.name_en || f.properties?.name || '').trim();
+      if (!rawName) continue;
+      const cls = String(f.properties?.class || '');
+      const rank = Number(f.properties?.rank ?? 20);
+
+      if (cls === 'rail' || (zoom >= 14.2 && (cls === 'ferry_terminal' || (cls === 'bus' && rank <= 8)))) {
+        items.push({
+          name: `[T] ${format(rawName)}`,
+          kind: 'transit',
+          priority: 50 + Math.min(rank, 15),
+          coords: f.geometry.coordinates as [number, number],
+        });
+      } else if (maxPoiRank > 0 && rank <= maxPoiRank) {
+        items.push({
+          name: format(rawName),
+          kind: 'poi',
+          priority: 80 + rank,
+          coords: f.geometry.coordinates as [number, number],
+        });
+      }
+    }
+  }
+
+  items.sort((a, b) => a.priority - b.priority);
+  return items;
+}
+
 function createCrosshairElement(fg: string, bg: string, size = 19, interactive = false): HTMLElement {
   const el = document.createElement(interactive ? 'button' : 'div');
   if (interactive) (el as HTMLButtonElement).type = 'button';
@@ -257,8 +381,15 @@ export function MapView({
     if (!ctx) return;
 
     const lut = displayMode === 'cga' ? CGA_LUT : displayMode === 'ega' ? EGA_LUT : null;
-    const { label: labelHex, halo: haloHex } = getLabelColors(stylePreset, displayMode, colorScheme);
-    const fgAbgr = hexToAbgr32(labelHex);
+    const {
+      label: labelHex,
+      subLabel: subLabelHex,
+      transit: transitHex,
+      halo: haloHex,
+    } = getLabelColors(stylePreset, displayMode, colorScheme);
+    const fgPrimaryAbgr = hexToAbgr32(labelHex);
+    const fgSubAbgr = hexToAbgr32(subLabelHex);
+    const fgTransitAbgr = hexToAbgr32(transitHex);
     const haloAbgr = hexToAbgr32(haloHex);
     const gridTickAbgr =
       displayMode === 'cga'
@@ -332,37 +463,22 @@ export function MapView({
         }
       }
 
-      // Step 3: Plot crisp 1-bit post-scale 5x7 (= 14px) bitmap place labels into the same 2px lattice
-      if (map.isStyleLoaded() && map.getSource('openmaptiles')) {
-        const features = map.querySourceFeatures('openmaptiles', {
-          sourceLayer: 'place',
-          filter: ['in', ['get', 'class'], ['literal', ['city', 'town']]],
-        });
-
+      // Step 3: Plot crisp 1-bit post-scale 5x7 (= 14px) progressive labels (cities, neighborhoods, train stops, POIs)
+      const sorted = collectProgressiveMapLabels(map, false);
+      if (sorted.length > 0) {
         const seen = new Set<string>();
         const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
 
-        const sorted = features
-          .map((f) => ({
-            name: normalizeAsciiUpper(String(f.properties?.name || '')),
-            rank: Number(f.properties?.rank ?? 10),
-            coords:
-              f.geometry.type === 'Point' ? (f.geometry.coordinates as [number, number]) : null,
-          }))
-          .filter((item) => item.name && item.coords)
-          .sort((a, b) => a.rank - b.rank);
-
         for (const item of sorted) {
-          if (seen.has(item.name) || !item.coords) continue;
+          if (seen.has(item.name)) continue;
           seen.add(item.name);
 
           const pt = map.project(item.coords);
-          // Snap label center to vecBlock so CGA labels align cleanly with 4x4 vector blocks too
           const cx = Math.round(pt.x / (baseStep * vecBlock)) * vecBlock;
           const cy = Math.round(pt.y / (baseStep * vecBlock)) * vecBlock;
           const dim = measureBitmapTextCells(item.name);
-          const halfW = Math.ceil(dim.w / 2) + 3;
-          const halfH = Math.ceil(dim.h / 2) + 3;
+          const halfW = Math.ceil(dim.w / 2) + 2;
+          const halfH = Math.ceil(dim.h / 2) + 2;
 
           if (cx - halfW < 4 || cx + halfW > cols - 4 || cy - halfH < 10 || cy + halfH > rows - 8) {
             continue;
@@ -375,7 +491,14 @@ export function MapView({
           if (overlaps) continue;
           placed.push(box);
 
-          plotBitmapText(u32, cols, rows, item.name, cx, cy, fgAbgr, haloAbgr);
+          const colorAbgr =
+            item.kind === 'transit'
+              ? fgTransitAbgr
+              : item.kind === 'neighborhood' || item.kind === 'poi'
+                ? fgSubAbgr
+                : fgPrimaryAbgr;
+
+          plotBitmapText(u32, cols, rows, item.name, cx, cy, colorAbgr, haloAbgr);
         }
       }
 
@@ -410,12 +533,12 @@ export function MapView({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const { label: labelColor, halo: haloColor } = getLabelColors(
-      stylePreset,
-      displayMode,
-      colorScheme
-    );
-    const [lr, lg, lb] = parseHexRgb(labelColor);
+    const {
+      label: labelColor,
+      subLabel: subLabelColor,
+      transit: transitColor,
+      halo: haloColor,
+    } = getLabelColors(stylePreset, displayMode, colorScheme);
     const [hr, hg, hb] = parseHexRgb(haloColor);
 
     const isModernMixedCase =
@@ -437,10 +560,12 @@ export function MapView({
     const scratch = document.createElement('canvas');
     const scratchCtx = scratch.getContext('2d', { willReadFrequently: true });
 
-    const get1BitStamp = (text: string): HTMLCanvasElement | null => {
-      const cached = stampCache.get(text);
+    const get1BitStamp = (text: string, fgHex: string): HTMLCanvasElement | null => {
+      const cacheKey = `${fgHex}:${text}`;
+      const cached = stampCache.get(cacheKey);
       if (cached) return cached;
       if (!scratchCtx) return null;
+      const [lr, lg, lb] = parseHexRgb(fgHex);
 
       scratchCtx.font = fontSpec;
       const m = scratchCtx.measureText(text);
@@ -497,7 +622,7 @@ export function MapView({
       }
 
       octx.putImageData(outImg, 0, 0);
-      stampCache.set(text, out);
+      stampCache.set(cacheKey, out);
       return out;
     };
 
@@ -529,46 +654,29 @@ export function MapView({
         return;
       }
 
-      const features = map.querySourceFeatures('openmaptiles', {
-        sourceLayer: 'place',
-        filter: ['in', ['get', 'class'], ['literal', ['city', 'town']]],
-      });
-
+      const sorted = collectProgressiveMapLabels(map, isModernMixedCase);
       const seen = new Set<string>();
       const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
-      const grid = getPixelGrid(displayMode, resolutionMode, stylePreset);
+      const curGrid = getPixelGrid(displayMode, resolutionMode, stylePreset);
 
       ctx.font = fontSpec;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      const sorted = features
-        .map((f) => {
-          const rawName = String(f.properties?.name || '');
-          return {
-            name: isModernMixedCase ? rawName : rawName.toUpperCase(),
-            rank: Number(f.properties?.rank ?? 10),
-            coords:
-              f.geometry.type === 'Point' ? (f.geometry.coordinates as [number, number]) : null,
-          };
-        })
-        .filter((item) => item.name && item.coords)
-        .sort((a, b) => a.rank - b.rank);
-
       for (const item of sorted) {
-        if (seen.has(item.name) || !item.coords) continue;
+        if (seen.has(item.name)) continue;
         seen.add(item.name);
 
         const pt = map.project(item.coords);
         if (pt.x < 40 || pt.x > w - 40 || pt.y < 50 || pt.y > h - 40) continue;
 
         const metrics = ctx.measureText(item.name);
-        const padX = 12;
+        const padX = 10;
         const box = {
           x1: pt.x - metrics.width / 2 - padX,
-          y1: pt.y - 12,
+          y1: pt.y - 11,
           x2: pt.x + metrics.width / 2 + padX,
-          y2: pt.y + 12,
+          y2: pt.y + 11,
         };
 
         const overlaps = placed.some(
@@ -577,18 +685,24 @@ export function MapView({
         if (overlaps) continue;
         placed.push(box);
 
-        const snapX = Math.round(pt.x / grid.x) * grid.x;
-        const snapY = Math.round(pt.y / grid.y) * grid.y;
+        const snapX = Math.round(pt.x / curGrid.x) * curGrid.x;
+        const snapY = Math.round(pt.y / curGrid.y) * curGrid.y;
+        const fgHex =
+          item.kind === 'transit'
+            ? transitColor
+            : item.kind === 'neighborhood' || item.kind === 'poi'
+              ? subLabelColor
+              : labelColor;
 
         if (isModernMixedCase) {
           ctx.lineWidth = 3;
           ctx.lineJoin = 'round';
           ctx.strokeStyle = haloColor;
           ctx.strokeText(item.name, snapX, snapY);
-          ctx.fillStyle = labelColor;
+          ctx.fillStyle = fgHex;
           ctx.fillText(item.name, snapX, snapY);
         } else {
-          const stamp = get1BitStamp(item.name);
+          const stamp = get1BitStamp(item.name, fgHex);
           if (stamp) {
             ctx.drawImage(
               stamp,
@@ -787,26 +901,27 @@ export function MapView({
         grid.push(rowChars);
       }
 
-      // Stamp uppercase place labels with a cleared 1-character blank margin (Harvard SYMAP style)
-      if (map.isStyleLoaded() && map.getSource('openmaptiles')) {
-        const features = map.querySourceFeatures('openmaptiles', {
-          sourceLayer: 'place',
-          filter: ['in', ['get', 'class'], ['literal', ['city', 'town']]],
-        });
-        const seen = new Set<string>();
-        for (const f of features) {
-          const name = String(f.properties?.name || '').toUpperCase();
-          if (!name || seen.has(name) || f.geometry.type !== 'Point') continue;
-          seen.add(name);
-          const pt = map.project(f.geometry.coordinates as [number, number]);
-          const r = Math.floor(pt.y / cellH);
-          const relX = ((pt.x / w) * cols) | 0;
-          const padded = ` ${name} `;
-          const cStart = Math.floor(relX - padded.length / 2);
-          if (r >= 1 && r < rows - 1 && cStart >= 0 && cStart + padded.length < cols) {
-            for (let k = 0; k < padded.length; k++) {
-              grid[r][cStart + k] = padded[k];
-            }
+      // Stamp progressive uppercase labels (cities, neighborhoods, train stops, POIs) with a 1-char blank margin
+      const basicItems = collectProgressiveMapLabels(map, false);
+      const seen = new Set<string>();
+      const occupiedRows = new Map<number, Array<[number, number]>>();
+
+      for (const item of basicItems) {
+        if (seen.has(item.name)) continue;
+        seen.add(item.name);
+        const pt = map.project(item.coords);
+        const r = Math.floor(pt.y / cellH);
+        const relX = Math.round(((pt.x - sheetX - marginSprocket) / (cols * cellW)) * cols);
+        const padded = ` ${item.name} `;
+        const cStart = Math.floor(relX - padded.length / 2);
+        const cEnd = cStart + padded.length;
+        if (r >= 1 && r < rows - 1 && cStart >= 0 && cEnd < cols) {
+          const rowSpans = occupiedRows.get(r) ?? [];
+          if (rowSpans.some(([s, e]) => !(cEnd < s || cStart > e))) continue;
+          rowSpans.push([cStart, cEnd]);
+          occupiedRows.set(r, rowSpans);
+          for (let k = 0; k < padded.length; k++) {
+            grid[r][cStart + k] = padded[k];
           }
         }
       }

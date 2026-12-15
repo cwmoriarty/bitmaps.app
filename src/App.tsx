@@ -367,7 +367,12 @@ export function App() {
     stylePreset === 'owlfly2';
 
   return (
-    <div className="app-shell" data-display={displayMode} data-resolution={resolutionMode}>
+    <div
+      className="app-shell"
+      data-mode={stylePreset}
+      data-display={displayMode}
+      data-resolution={resolutionMode}
+    >
       <MapView
         stylePreset={stylePreset}
         displayMode={displayMode}
@@ -412,6 +417,7 @@ export function App() {
         <header className="top-controls">
           <SearchBar
             bias={mapCenter}
+            stylePreset={stylePreset}
             locatingGps={locatingGps}
             gpsError={gpsError}
             onSelectPlace={handleSelectPlace}

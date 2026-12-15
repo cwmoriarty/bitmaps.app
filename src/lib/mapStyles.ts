@@ -22,6 +22,7 @@ export interface Palette {
   park: string;
   boundary: string;
   rail: string;
+  transit: string;
   roadMinor: string;
   roadMinorCasing?: string;
   roadMajor: string;
@@ -29,6 +30,7 @@ export interface Palette {
   highway: string;
   highwayCasing?: string;
   label: string;
+  subLabel: string;
   labelHalo: string;
   routeLine: string;
   routeCasing: string;
@@ -48,10 +50,12 @@ export function getEmulatorPalette(
       park: '#000000',
       boundary: '#ff55ff',
       rail: '#ffffff',
+      transit: '#55ffff',
       roadMinor: '#55ffff',
       roadMajor: '#ff55ff',
       highway: '#ffffff',
       label: '#ffffff',
+      subLabel: '#55ffff',
       labelHalo: '#000000',
       routeLine: '#ffffff',
       routeCasing: '#ff55ff',
@@ -68,10 +72,12 @@ export function getEmulatorPalette(
         park: '#00aa00',
         boundary: '#aa0000',
         rail: '#555555',
+        transit: '#0000aa',
         roadMinor: '#ffffff',
         roadMajor: '#aa5500',
         highway: '#ffff55',
         label: '#000000',
+        subLabel: '#0000aa',
         labelHalo: '#ffffff',
         routeLine: '#ff55ff',
         routeCasing: '#000000',
@@ -84,10 +90,12 @@ export function getEmulatorPalette(
       park: '#00aa00',
       boundary: '#ff55ff',
       rail: '#aaaaaa',
+      transit: '#55ffff',
       roadMinor: '#00aaaa',
       roadMajor: '#55ff55',
       highway: '#ffff55',
       label: '#ffffff',
+      subLabel: '#55ff55',
       labelHalo: '#000000',
       routeLine: '#ffff55',
       routeCasing: '#aa0000',
@@ -106,12 +114,14 @@ export function getEmulatorPalette(
           waterLine: '#4da6b8',
           park: '#1e4030',
           boundary: '#d4b46a',
-          rail: '#6c7a72',
+          rail: '#8f9e95',
+          transit: '#e0b458',
           roadMinor: '#3c5e52',
           roadMajor: '#74c69d',
           highway: '#e07a3c',
           highwayCasing: '#5c280c',
           label: '#f2f0e4',
+          subLabel: '#c9d9ce',
           labelHalo: '#0b1713',
           routeLine: '#74c69d',
           routeCasing: '#0b1713',
@@ -122,12 +132,14 @@ export function getEmulatorPalette(
           waterLine: '#387591',
           park: '#bdd6b3',
           boundary: '#9e543b',
-          rail: '#7a7062',
+          rail: '#665c4e',
+          transit: '#1f5c7a',
           roadMinor: '#c2b69d',
           roadMajor: '#d17b3b',
           highway: '#c93b2b',
           highwayCasing: '#ffffff',
           label: '#1c1813',
+          subLabel: '#4a3d2e',
           labelHalo: '#f7f3e6',
           routeLine: '#2d6a4f',
           routeCasing: '#ffffff',
@@ -143,10 +155,12 @@ export function getEmulatorPalette(
       park: '#00ff00', // Pen 3: Green landuse arcs
       boundary: '#ff00ff', // Pen 6: Magenta admin arcs
       rail: '#ffffff', // Pen 1: White rail arcs
+      transit: '#00ffff',
       roadMinor: '#00aa00',
       roadMajor: '#ff0000', // Pen 2: Red primary arcs
       highway: '#ffff00', // Pen 7: Yellow highway arcs
       label: '#ffffff',
+      subLabel: '#00ff00',
       labelHalo: '#000000',
       routeLine: '#00ffff',
       routeCasing: '#0000ff',
@@ -161,7 +175,8 @@ export function getEmulatorPalette(
       waterLine: '#7a9ab8',
       park: '#b6d99f',
       boundary: '#9c9c9c',
-      rail: '#aaaaaa',
+      rail: '#8f8f8f',
+      transit: '#1f5bbf',
       roadMinor: '#ffffff',
       roadMinorCasing: '#b0aba0',
       roadMajor: '#f8d568',
@@ -169,6 +184,7 @@ export function getEmulatorPalette(
       highway: '#f59f3d',
       highwayCasing: '#b36214',
       label: '#222222',
+      subLabel: '#555555',
       labelHalo: '#ffffff',
       routeLine: '#3366cc',
       routeCasing: '#1a3d80',
@@ -178,16 +194,18 @@ export function getEmulatorPalette(
   // Harvard SYMAP / BASIC Dot-Matrix Line Printer source luminance bands
   if (preset === 'basic') {
     return {
-      bg: '#d6d6d6', // Light gray land -> '.' / ':' SYMAP fill
-      water: '#404040', // Dark gray water -> '=' / '#' dense overstrike
+      bg: '#d6d6d6',
+      water: '#404040',
       waterLine: '#141414',
-      park: '#8c8c8c', // Mid gray park -> '+' fill
+      park: '#8c8c8c',
       boundary: '#1c1c1c',
       rail: '#2b2b2b',
-      roadMinor: '#ffffff', // Crisp white street channels cutting through character fields
+      transit: '#000000',
+      roadMinor: '#ffffff',
       roadMajor: '#101010',
       highway: '#000000',
       label: '#000000',
+      subLabel: '#222222',
       labelHalo: '#ffffff',
       routeLine: '#000000',
       routeCasing: '#ffffff',
@@ -202,10 +220,12 @@ export function getEmulatorPalette(
       park: '#288540',
       boundary: '#ffff55',
       rail: '#444444',
+      transit: '#ffff55',
       roadMinor: '#555555',
       roadMajor: '#888888',
       highway: '#d8d8d8',
       label: '#ffffff',
+      subLabel: '#d8d8d8',
       labelHalo: '#000000',
       routeLine: '#ffff55',
       routeCasing: '#000000',
@@ -220,10 +240,12 @@ export function getEmulatorPalette(
       park: '#1f5229',
       boundary: '#aa0000',
       rail: '#4a4331',
+      transit: '#e0c068',
       roadMinor: '#5a523c',
       roadMajor: '#8f8465',
       highway: '#e0c068',
       label: '#ffffaa',
+      subLabel: '#d4c48a',
       labelHalo: '#000000',
       routeLine: '#ffff55',
       routeCasing: '#000000',
@@ -238,10 +260,12 @@ export function getEmulatorPalette(
       park: '#7d8a4b',
       boundary: '#ff5555',
       rail: '#524328',
+      transit: '#55ff55',
       roadMinor: '#7a633c',
       roadMajor: '#4a3d28',
       highway: '#e6d29e',
       label: '#55ff55',
+      subLabel: '#aaffaa',
       labelHalo: '#000000',
       routeLine: '#55ff55',
       routeCasing: '#000000',
@@ -256,10 +280,12 @@ export function getEmulatorPalette(
       park: '#364a2e',
       boundary: '#ff4444',
       rail: '#2e332a',
+      transit: '#ffaa00',
       roadMinor: '#3c4237',
       roadMajor: '#696e5f',
       highway: '#c9c29b',
       label: '#66ff66',
+      subLabel: '#a8e6a8',
       labelHalo: '#000000',
       routeLine: '#66ff66',
       routeCasing: '#000000',
@@ -274,17 +300,19 @@ export function getEmulatorPalette(
       park: '#1e522b',
       boundary: '#ff3333',
       rail: '#333333',
+      transit: '#55ffff',
       roadMinor: '#444444',
       roadMajor: '#777777',
       highway: '#ffff55',
       label: '#55ff55',
+      subLabel: '#aaffaa',
       labelHalo: '#000000',
       routeLine: '#55ff55',
       routeCasing: '#000000',
     };
   }
 
-  // 1990 US Census TIGER/Line (LandView CFCC pen convention: red A1 interstates, black/gray A2-A4 streets, blue H hydrography, ticked B railroads)
+  // 1990 US Census TIGER/Line (LandView CFCC pen convention)
   return isDark
     ? {
         bg: '#060a08',
@@ -293,10 +321,12 @@ export function getEmulatorPalette(
         park: '#0c1c14',
         boundary: '#e09f3e',
         rail: '#9fb0a7',
+        transit: '#55ffff',
         roadMinor: '#2f4f40',
         roadMajor: '#74c69d',
         highway: '#ff5555',
         label: '#e6f5ec',
+        subLabel: '#95d5b2',
         labelHalo: '#060a08',
         routeLine: '#74c69d',
         routeCasing: '#060a08',
@@ -308,10 +338,12 @@ export function getEmulatorPalette(
         park: '#e2ece4',
         boundary: '#7f5539',
         rail: '#333333',
+        transit: '#1d65a6',
         roadMinor: '#8c9690',
         roadMajor: '#222a25',
         highway: '#c92a2a',
         label: '#111613',
+        subLabel: '#2d5a42',
         labelHalo: '#f5f3eb',
         routeLine: '#2d6a4f',
         routeCasing: '#ffffff',
@@ -322,9 +354,9 @@ export function getLabelColors(
   preset: MapStylePreset,
   displayMode: DisplayMode,
   scheme: ColorScheme
-): { label: string; halo: string } {
+): { label: string; subLabel: string; transit: string; halo: string } {
   const p = getEmulatorPalette(preset, displayMode, scheme);
-  return { label: p.label, halo: p.labelHalo };
+  return { label: p.label, subLabel: p.subLabel, transit: p.transit, halo: p.labelHalo };
 }
 
 // Historical Meigs Field (KCGX, demolished 2003) Runway 36/18 GeoJSON for MSFS 4.0 mode
@@ -479,22 +511,20 @@ export function resolveMapStyle(
     },
   });
 
-  // Railroads (signature feature of 1990 Census TIGER & Encarta 98)
-  if (isTiger || preset === 'encarta98' || preset === 'arcinfo') {
-    layers.push({
-      id: 'railroads',
-      type: 'line',
-      source: 'openmaptiles',
-      'source-layer': 'transportation',
-      minzoom: 10,
-      filter: ['==', ['get', 'class'], 'rail'],
-      paint: {
-        'line-color': p.rail,
-        'line-width': 1,
-        'line-dasharray': [3, 2],
-      },
-    });
-  }
+  // Rail & Subway/Light-Rail lines across cartography modes as you zoom in
+  layers.push({
+    id: 'railroads',
+    type: 'line',
+    source: 'openmaptiles',
+    'source-layer': 'transportation',
+    minzoom: 10,
+    filter: ['in', ['get', 'class'], ['literal', ['rail', 'transit']]],
+    paint: {
+      'line-color': p.rail,
+      'line-width': 1,
+      'line-dasharray': [3, 2],
+    },
+  });
 
   // Optional 2005 Google Maps / Encarta 98 road casings
   if (p.roadMinorCasing && !isHardwareIndexed) {
@@ -653,6 +683,47 @@ export function resolveMapStyle(
       },
     });
   }
+
+  // Train, Subway, & Light-Rail station node markers + anchor layers so MapLibre decodes place/poi/aerodrome_label
+  layers.push(
+    {
+      id: 'transit-stops',
+      type: 'circle',
+      source: 'openmaptiles',
+      'source-layer': 'poi',
+      minzoom: 12,
+      filter: ['==', ['get', 'class'], 'rail'],
+      paint: {
+        'circle-radius': isHardwareIndexed ? 2.5 : 3.5,
+        'circle-color': p.transit,
+        'circle-stroke-color': p.labelHalo,
+        'circle-stroke-width': 1,
+      },
+    },
+    {
+      id: 'decode-places-anchor',
+      type: 'circle',
+      source: 'openmaptiles',
+      'source-layer': 'place',
+      paint: { 'circle-radius': 0, 'circle-opacity': 0 },
+    },
+    {
+      id: 'decode-pois-anchor',
+      type: 'circle',
+      source: 'openmaptiles',
+      'source-layer': 'poi',
+      minzoom: 12.5,
+      paint: { 'circle-radius': 0, 'circle-opacity': 0 },
+    },
+    {
+      id: 'decode-airports-anchor',
+      type: 'circle',
+      source: 'openmaptiles',
+      'source-layer': 'aerodrome_label',
+      minzoom: 10,
+      paint: { 'circle-radius': 0, 'circle-opacity': 0 },
+    }
+  );
 
   return {
     version: 8,

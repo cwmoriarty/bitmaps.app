@@ -44,6 +44,20 @@ function tagIcon(tag: SavedPlaceTag) {
   return <PixelIcon name="bookmark" size={16} color="var(--accent)" />;
 }
 
+const SUITE_TITLES: Record<MapStylePreset, string> = {
+  tiger: 'BITMAPS // TIGER 90',
+  encarta98: 'ENCARTA 98 ATLAS',
+  arcinfo: 'ARC/INFO X11',
+  gmaps2005: 'Google Maps 2005',
+  basic: 'BASIC // LPT1:',
+  flightsim: 'MS FLIGHT SIM 4.0',
+  battlehawks: 'BATTLEHAWKS 1942',
+  f15: 'F-15 SE III',
+  falcon4: 'FALCON 4.0',
+  owlfly2: 'OWL FLY II',
+  pmtiles: 'BITMAPS // PMTILES',
+};
+
 export function SavedDrawer({
   open,
   user,
@@ -76,8 +90,8 @@ export function SavedDrawer({
       <aside className="drawer" aria-label="Saved places and settings">
         <div className="drawer-header">
           <div className="brand-mark">
-            <img src="/favicon.svg" alt="" width={24} height={24} />
-            <span>bitmaps.app</span>
+            <img src="/favicon.svg" alt="" width={20} height={20} />
+            <span>{SUITE_TITLES[stylePreset]}</span>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close drawer">
             <PixelIcon name="close" size={16} />
