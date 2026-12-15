@@ -13,7 +13,7 @@ import {
   type SavedPlace,
   type SavedPlaceTag,
 } from '../types/map';
-import { Google2005Logo } from './GoogleMaps2005Controls';
+import { WebMaps2005Logo } from './WebMaps2005Controls';
 import { PixelIcon } from './PixelIcon';
 
 interface SavedDrawerProps {
@@ -29,7 +29,7 @@ interface SavedDrawerProps {
   pmtilesUrl: string;
   colorScheme: ColorScheme;
   onClose: () => void;
-  onSignInGoogle: () => void;
+  onSignIn: () => void;
   onSignInGuest: () => void;
   onSignOut: () => void;
   onSelectPlace: (place: Place) => void;
@@ -54,7 +54,7 @@ const SUITE_TITLES: Record<MapStylePreset, string> = {
   tiger: 'BITMAPS // TIGER 90',
   encarta98: 'ENCARTA 98 ATLAS',
   arcinfo: 'ARC/INFO X11',
-  gmaps2005: 'Google Maps 2005',
+  webmaps2005: 'WEB MAPS 2005',
   basic: 'BASIC // LPT1:',
   flightsim: 'MS FLIGHT SIM 4.0',
   battlehawks: 'BATTLEHAWKS 1942',
@@ -77,7 +77,7 @@ export function SavedDrawer({
   pmtilesUrl,
   colorScheme,
   onClose,
-  onSignInGoogle,
+  onSignIn,
   onSignInGuest,
   onSignOut,
   onSelectPlace,
@@ -92,8 +92,8 @@ export function SavedDrawer({
 }: SavedDrawerProps) {
   if (!open) return null;
 
-  const isGMaps2005 =
-    stylePreset === 'gmaps2005' && (displayMode === 'vga' || displayMode === 'svga');
+  const isWebMaps2005 =
+    stylePreset === 'webmaps2005' && (displayMode === 'vga' || displayMode === 'svga');
   const isBasic = stylePreset === 'basic' && (displayMode === 'vga' || displayMode === 'svga');
 
   return (
@@ -102,8 +102,8 @@ export function SavedDrawer({
       <aside className="drawer" aria-label="Saved places and settings">
         <div className="drawer-header">
           <div className="brand-mark">
-            {isGMaps2005 ? (
-              <Google2005Logo />
+            {isWebMaps2005 ? (
+              <WebMaps2005Logo />
             ) : (
               <>
                 <PixelIcon name="logo" size={16} />
@@ -144,9 +144,9 @@ export function SavedDrawer({
               </div>
             ) : (
               <div className="action-row">
-                <button type="button" className="btn btn-primary btn-sm" onClick={onSignInGoogle}>
+                <button type="button" className="btn btn-primary btn-sm" onClick={onSignIn}>
                   <PixelIcon name="login" size={16} />
-                  Google Sign-In
+                  Account Sign-In
                 </button>
                 <button type="button" className="btn btn-sm" onClick={onSignInGuest}>
                   Guest mode
@@ -164,7 +164,7 @@ export function SavedDrawer({
                   ['tiger', 'TIGER'],
                   ['encarta98', 'ENCARTA 98'],
                   ['arcinfo', 'ARC/INFO'],
-                  ['gmaps2005', 'GMAPS 05'],
+                  ['webmaps2005', 'WEB MAPS 05'],
                   ['basic', 'BASIC PRINT'],
                   ['flightsim', 'MS FLIGHT SIM'],
                   ['battlehawks', 'BATTLEHAWKS 42'],

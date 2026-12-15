@@ -62,7 +62,7 @@ npm run deploy
 
 ## 3. Firebase & GitHub Actions Secrets
 
-1. Create a Firebase project and enable **Authentication** (Google and Anonymous providers) and **Cloud Firestore**.
+1. Create a Firebase project and enable **Authentication** (OAuth and Anonymous providers) and **Cloud Firestore**.
 2. Add `bitmaps.app` to **Authentication → Settings → Authorized domains**.
 3. Deploy the Firestore security rules:
    ```bash

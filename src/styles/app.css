@@ -115,7 +115,7 @@ body,
   --ui-line-height: 20px;
 }
 
-/* VGA (256-color DOS / Win 3.1) always uses IBM BIOS bitmap font even in Encarta 98 / GMaps 05; SVGA unlocks TrueColor + Arial/Georgia */
+/* VGA (256-color DOS / Win 3.1) always uses IBM BIOS bitmap font even in Encarta 98 / Web Maps 05; SVGA unlocks TrueColor + Arial/Georgia */
 .app-shell[data-display='vga']:is([data-resolution='800x600'], [data-resolution='1024x768']):not([data-mode='basic']) {
   font-family: 'IBM VGA 8x16', ui-monospace, monospace;
   --ui-font-size: 16px;
@@ -127,7 +127,7 @@ body,
 .app-shell[data-display='cga'] *,
 .app-shell[data-display='ega'] *,
 .app-shell[data-display='vga'] *,
-.app-shell[data-display='svga']:not([data-mode='gmaps2005']):not([data-mode='encarta98']) * {
+.app-shell[data-display='svga']:not([data-mode='webmaps2005']):not([data-mode='encarta98']) * {
   font-weight: 400 !important;
   letter-spacing: 0px !important;
 }
@@ -225,8 +225,8 @@ body,
   border-bottom: var(--px) solid #ff00ff;
 }
 
-/* 4. GMAPS 05 (February 2005 Google Maps Web Beta) */
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] {
+/* 4. WEB MAPS 05 (2005 Slippy Web Maps Beta) */
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] {
   font-family: Arial, Helvetica, sans-serif;
   --accent: #3366cc;
   --accent-hover: #254e9e;
@@ -244,63 +244,63 @@ body,
   --shadow: 0 2px 5px rgba(0, 0, 0, 0.22);
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .search-bar,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .search-results,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .floating-panel,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .drawer,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .icon-btn,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .btn,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .mode-tab,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .search-input,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .text-input,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .route-input-row,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .list-card,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .maplibregl-ctrl-group {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .search-bar,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .search-results,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .floating-panel,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .drawer,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .icon-btn,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .btn,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .mode-tab,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .search-input,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .text-input,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .route-input-row,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .list-card,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .maplibregl-ctrl-group {
   border: 1px solid #999999 !important;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .panel-header,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .drawer-header {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .panel-header,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .drawer-header {
   background: #e5ecf9;
   color: #1a3d80;
   border-bottom: 1px solid #7aa1e6;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .btn,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .mode-tab,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .panel-title,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .brand-mark,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .section-label {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .btn,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .mode-tab,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .panel-title,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .brand-mark,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .section-label {
   text-transform: none;
   letter-spacing: 0;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .section-label {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .section-label {
   background: #e5ecf9;
   color: #000000;
   border-top: 1px solid #3366cc;
   padding: 3px 6px;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .mode-tab {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .mode-tab {
   background: #f4f4f4;
   color: #0000cc;
   text-decoration: underline;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .mode-tab.active {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .mode-tab.active {
   background: #e5ecf9;
   color: #000000;
   border-color: #3366cc !important;
   text-decoration: none;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .maplibregl-ctrl-bottom-right {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .maplibregl-ctrl-bottom-right {
   display: none !important;
 }
 
-/* 2005 Google Maps Search Header, Wordmark, Pan Cross & Zoom Ladder */
-.gm05-logo {
+/* 2005 Web Maps Search Header, Wordmark, Pan Cross & Zoom Ladder */
+.wm05-logo {
   display: inline-flex;
   align-items: baseline;
   gap: 3px;
@@ -308,20 +308,20 @@ body,
   font-weight: 700;
 }
 
-.gm05-sub {
+.wm05-sub {
   color: #666666;
   font-family: Arial, Helvetica, sans-serif;
   font-weight: 400;
 }
 
-.gm05-beta {
+.wm05-beta {
   color: #cc6600;
   font-family: Arial, Helvetica, sans-serif;
   font-weight: 700;
   margin-left: 2px;
 }
 
-.gm05-search-card {
+.wm05-search-card {
   background: #ffffff;
   border: 1px solid #7f9db9;
   border-top: 2px solid #3366cc;
@@ -332,7 +332,7 @@ body,
   gap: 6px;
 }
 
-.gm05-header-row {
+.wm05-header-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -340,14 +340,14 @@ body,
   gap: 6px;
 }
 
-.gm05-links {
+.wm05-links {
   display: flex;
   align-items: center;
   gap: 5px;
   color: #666666;
 }
 
-.gm05-link {
+.wm05-link {
   border: none;
   background: transparent;
   padding: 0;
@@ -358,16 +358,16 @@ body,
   cursor: pointer;
 }
 
-.gm05-link:hover {
+.wm05-link:hover {
   color: #cc0000;
 }
 
-.gm05-form-row {
+.wm05-form-row {
   display: flex;
   gap: 6px;
 }
 
-.gm05-input {
+.wm05-input {
   flex: 1;
   min-width: 0;
   height: 28px;
@@ -380,7 +380,7 @@ body,
   outline: none;
 }
 
-.gm05-submit {
+.wm05-submit {
   height: 28px;
   padding: 0 10px;
   background: #efefef;
@@ -396,11 +396,11 @@ body,
   white-space: nowrap;
 }
 
-.gm05-submit:active {
+.wm05-submit:active {
   background: #dcdcdc;
 }
 
-.gm05-nav-widget {
+.wm05-nav-widget {
   pointer-events: auto;
   align-self: flex-start;
   margin-top: 4px;
@@ -411,14 +411,14 @@ body,
   gap: 6px;
 }
 
-.gm05-pan-pad {
+.wm05-pan-pad {
   display: grid;
   grid-template-columns: repeat(3, 20px);
   grid-template-rows: repeat(3, 20px);
   gap: 1px;
 }
 
-.gm05-pan-btn {
+.wm05-pan-btn {
   width: 20px;
   height: 20px;
   padding: 0;
@@ -434,24 +434,24 @@ body,
   cursor: pointer;
 }
 
-.gm05-pan-btn:hover {
+.wm05-pan-btn:hover {
   background: #e5ecf9;
 }
 
-.gm05-pan-btn.up { grid-column: 2; grid-row: 1; }
-.gm05-pan-btn.left { grid-column: 1; grid-row: 2; }
-.gm05-pan-btn.center { grid-column: 2; grid-row: 2; }
-.gm05-pan-btn.right { grid-column: 3; grid-row: 2; }
-.gm05-pan-btn.down { grid-column: 2; grid-row: 3; }
+.wm05-pan-btn.up { grid-column: 2; grid-row: 1; }
+.wm05-pan-btn.left { grid-column: 1; grid-row: 2; }
+.wm05-pan-btn.center { grid-column: 2; grid-row: 2; }
+.wm05-pan-btn.right { grid-column: 3; grid-row: 2; }
+.wm05-pan-btn.down { grid-column: 2; grid-row: 3; }
 
-.gm05-zoom-ladder {
+.wm05-zoom-ladder {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
 }
 
-.gm05-zoom-step {
+.wm05-zoom-step {
   width: 20px;
   height: 20px;
   padding: 0;
@@ -466,7 +466,7 @@ body,
   cursor: pointer;
 }
 
-.gm05-rungs {
+.wm05-rungs {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -477,7 +477,7 @@ body,
   gap: 3px;
 }
 
-.gm05-rung {
+.wm05-rung {
   width: 10px;
   height: 4px;
   padding: 0;
@@ -486,7 +486,7 @@ body,
   cursor: pointer;
 }
 
-.gm05-rung.active {
+.wm05-rung.active {
   width: 16px;
   height: 6px;
   background: #3366cc;
@@ -896,14 +896,14 @@ body,
   fill: #ff5555;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .compass-rose-btn {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .compass-rose-btn {
   background: #ffffff;
   color: #222222;
   border: var(--px) solid #777777;
   box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.2);
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .compass-rose-btn.is-angled {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .compass-rose-btn.is-angled {
   border-color: #3366cc;
   background: #e5ecf9;
 }

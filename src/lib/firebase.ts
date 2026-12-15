@@ -54,7 +54,7 @@ export function subscribeAuth(callback: (user: User | null) => void): () => void
   return onAuthStateChanged(auth, callback);
 }
 
-export async function signInWithGoogle(): Promise<User | null> {
+export async function signInWithAccount(): Promise<User | null> {
   if (!auth) return null;
   const provider = new GoogleAuthProvider();
   const result = await signInWithPopup(auth, provider);

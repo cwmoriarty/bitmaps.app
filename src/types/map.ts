@@ -51,7 +51,7 @@ export type MapStylePreset =
   | 'tiger'
   | 'encarta98'
   | 'arcinfo'
-  | 'gmaps2005'
+  | 'webmaps2005'
   | 'basic'
   | 'flightsim'
   | 'battlehawks'

@@ -3,7 +3,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { User } from 'firebase/auth';
 import { CompassRose } from './components/CompassRose';
 import { FlightSimHUD } from './components/FlightSimHUD';
-import { GoogleMaps2005NavWidget } from './components/GoogleMaps2005Controls';
+import { WebMaps2005NavWidget } from './components/WebMaps2005Controls';
 import { MapView } from './components/MapView';
 import { OwlFlyHUD } from './components/OwlFlyHUD';
 import { NavigationPanel } from './components/NavigationPanel';
@@ -17,7 +17,7 @@ import {
   recordRecentSearch,
   savePlaceToFirestore,
   signInAsGuest,
-  signInWithGoogle,
+  signInWithAccount,
   signOutUser,
   subscribeAuth,
   subscribeRecentSearches,
@@ -66,7 +66,7 @@ const VALID_PRESETS: MapStylePreset[] = [
   'tiger',
   'encarta98',
   'arcinfo',
-  'gmaps2005',
+  'webmaps2005',
   'basic',
   'flightsim',
   'battlehawks',
@@ -98,7 +98,8 @@ function formatPlaceUrlLabel(place: Place | null): string | null {
 
 function readInitialUrlParams() {
   const params = new URLSearchParams(window.location.search);
-  const modeParam = params.get('mode') as MapStylePreset | null;
+  const rawModeParam = params.get('mode');
+  const modeParam = (rawModeParam === 'gmaps2005' ? 'webmaps2005' : rawModeParam) as MapStylePreset | null;
   const displayParam = params.get('display') as DisplayMode | null;
   const resParam = params.get('res') as ResolutionMode | null;
   const ansiParam = params.get('ansi');
@@ -680,12 +681,12 @@ export function App() {
               }}
             />
           )}
-          {/* Classic 2005 Google Maps Top-Left Pan Pad & Zoom Ladder */}
-          {stylePreset === 'gmaps2005' &&
+          {/* Classic 2005 Web Maps Top-Left Pan Pad & Zoom Ladder */}
+          {stylePreset === 'webmaps2005' &&
             (displayMode === 'vga' || displayMode === 'svga') &&
             !directionsOpen &&
             !selectedPlace && (
-              <GoogleMaps2005NavWidget
+              <WebMaps2005NavWidget
                 mapRef={mapRef}
                 onLocateGps={handleLocateAndRecenter}
                 onUserInteract={markInteracted}
@@ -699,7 +700,7 @@ export function App() {
         <CompassRose
           mapRef={mapRef}
           showZoomButtons={
-            !(stylePreset === 'gmaps2005' && (displayMode === 'vga' || displayMode === 'svga'))
+            !(stylePreset === 'webmaps2005' && (displayMode === 'vga' || displayMode === 'svga'))
           }
           onUserInteract={markInteracted}
         />
@@ -744,7 +745,7 @@ export function App() {
         pmtilesUrl={pmtilesUrl}
         colorScheme={colorScheme}
         onClose={() => setDrawerOpen(false)}
-        onSignInGoogle={() => signInWithGoogle().catch(() => {})}
+        onSignIn={() => signInWithAccount().catch(() => {})}
         onSignInGuest={() => signInAsGuest().catch(() => {})}
         onSignOut={() => signOutUser().catch(() => {})}
         onSelectPlace={(place) => {

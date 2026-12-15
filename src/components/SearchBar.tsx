@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { searchPlaces } from '../lib/api';
 import type { DisplayMode, LngLat, MapStylePreset, Place } from '../types/map';
-import { Google2005Logo } from './GoogleMaps2005Controls';
+import { WebMaps2005Logo } from './WebMaps2005Controls';
 import { PixelIcon } from './PixelIcon';
 
 interface SearchBarProps {
@@ -40,7 +40,7 @@ const MODE_PLACEHOLDERS: Partial<Record<MapStylePreset, string>> = {
   tiger: 'TIGER/90: Search street, place, station...',
   encarta98: 'Encarta 98: Find place in World Atlas...',
   arcinfo: 'Arcplot: LOCATE <place or station>',
-  gmaps2005: 'Search Google Maps (e.g. Boston, MA)',
+  webmaps2005: 'Search Web Maps (e.g. Boston, MA)',
   basic: '10 INPUT "PLACE OR STATION"; Q$',
 };
 
@@ -162,32 +162,32 @@ export function SearchBar({
     }
   };
 
-  const isGMaps2005 =
-    stylePreset === 'gmaps2005' && (displayMode === 'vga' || displayMode === 'svga');
+  const isWebMaps2005 =
+    stylePreset === 'webmaps2005' && (displayMode === 'vga' || displayMode === 'svga');
 
   return (
     <div className="search-wrap" ref={wrapRef}>
-      {isGMaps2005 ? (
-        <div className="gm05-search-card">
-          <div className="gm05-header-row">
-            <Google2005Logo />
-            <div className="gm05-links">
-              <button type="button" className="gm05-link" onClick={onOpenDrawer}>
+      {isWebMaps2005 ? (
+        <div className="wm05-search-card">
+          <div className="wm05-header-row">
+            <WebMaps2005Logo />
+            <div className="wm05-links">
+              <button type="button" className="wm05-link" onClick={onOpenDrawer}>
                 Modes &amp; Saved
               </button>
               <span>·</span>
-              <button type="button" className="gm05-link" onClick={onOpenDirections}>
+              <button type="button" className="wm05-link" onClick={onOpenDirections}>
                 Get Directions
               </button>
               <span>·</span>
-              <button type="button" className="gm05-link" onClick={onLocateGps}>
+              <button type="button" className="wm05-link" onClick={onLocateGps}>
                 {locatingGps ? 'Locating...' : 'My Location'}
               </button>
             </div>
           </div>
-          <div className="gm05-form-row">
+          <div className="wm05-form-row">
             <input
-              className="gm05-input"
+              className="wm05-input"
               type="search"
               value={query}
               onChange={(e) => {
@@ -207,11 +207,11 @@ export function SearchBar({
                 if (results.length > 0) setOpen(true);
               }}
               placeholder="e.g. Hoboken, NJ or 40.7440, -74.0324"
-              aria-label="Search Google Maps"
+              aria-label="Search Web Maps"
             />
             <button
               type="button"
-              className="gm05-submit"
+              className="wm05-submit"
               onClick={() => {
                 onUserInteract?.();
                 handleSubmitQuery();

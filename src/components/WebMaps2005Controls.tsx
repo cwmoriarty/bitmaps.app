@@ -2,24 +2,19 @@ import { useEffect, useState } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { PixelIcon } from './PixelIcon';
 
-export function Google2005Logo() {
+export function WebMaps2005Logo() {
   return (
-    <span className="gm05-logo" aria-label="Google Maps 2005">
-      <span className="gm05-word">
-        <span style={{ color: '#1851ce' }}>G</span>
-        <span style={{ color: '#c61800' }}>o</span>
-        <span style={{ color: '#efba00' }}>o</span>
-        <span style={{ color: '#1851ce' }}>g</span>
-        <span style={{ color: '#219a31' }}>l</span>
-        <span style={{ color: '#c61800' }}>e</span>
+    <span className="wm05-logo" aria-label="Bitmaps 2005">
+      <span className="wm05-word" style={{ color: '#2d6a4f' }}>
+        Bitmaps
       </span>{' '}
-      <span className="gm05-sub">maps</span>
-      <span className="gm05-beta">beta</span>
+      <span className="wm05-sub">2005</span>
+      <span className="wm05-beta">beta</span>
     </span>
   );
 }
 
-interface GoogleMaps2005NavWidgetProps {
+interface WebMaps2005NavWidgetProps {
   mapRef: React.MutableRefObject<MapLibreMap | null>;
   onLocateGps: () => void;
   onUserInteract?: () => void;
@@ -45,11 +40,11 @@ function PanArrowSvg({ dir }: { dir: 'up' | 'down' | 'left' | 'right' | 'center'
   );
 }
 
-export function GoogleMaps2005NavWidget({
+export function WebMaps2005NavWidget({
   mapRef,
   onLocateGps,
   onUserInteract,
-}: GoogleMaps2005NavWidgetProps) {
+}: WebMaps2005NavWidgetProps) {
   const [zoom, setZoom] = useState(12);
 
   useEffect(() => {
@@ -84,11 +79,11 @@ export function GoogleMaps2005NavWidget({
   });
 
   return (
-    <div className="gm05-nav-widget" aria-label="2005 Google Maps pan and zoom controls">
-      <div className="gm05-pan-pad">
+    <div className="wm05-nav-widget" aria-label="2005 Web Maps pan and zoom controls">
+      <div className="wm05-pan-pad">
         <button
           type="button"
-          className="gm05-pan-btn up"
+          className="wm05-pan-btn up"
           onClick={() => pan(0, -140)}
           title="Pan north"
           aria-label="Pan north"
@@ -97,7 +92,7 @@ export function GoogleMaps2005NavWidget({
         </button>
         <button
           type="button"
-          className="gm05-pan-btn left"
+          className="wm05-pan-btn left"
           onClick={() => pan(-140, 0)}
           title="Pan west"
           aria-label="Pan west"
@@ -106,7 +101,7 @@ export function GoogleMaps2005NavWidget({
         </button>
         <button
           type="button"
-          className="gm05-pan-btn center"
+          className="wm05-pan-btn center"
           onClick={() => {
             onUserInteract?.();
             onLocateGps();
@@ -118,7 +113,7 @@ export function GoogleMaps2005NavWidget({
         </button>
         <button
           type="button"
-          className="gm05-pan-btn right"
+          className="wm05-pan-btn right"
           onClick={() => pan(140, 0)}
           title="Pan east"
           aria-label="Pan east"
@@ -127,7 +122,7 @@ export function GoogleMaps2005NavWidget({
         </button>
         <button
           type="button"
-          className="gm05-pan-btn down"
+          className="wm05-pan-btn down"
           onClick={() => pan(0, 140)}
           title="Pan south"
           aria-label="Pan south"
@@ -136,22 +131,22 @@ export function GoogleMaps2005NavWidget({
         </button>
       </div>
 
-      <div className="gm05-zoom-ladder">
+      <div className="wm05-zoom-ladder">
         <button
           type="button"
-          className="gm05-zoom-step"
+          className="wm05-zoom-step"
           onClick={() => setMapZoom(zoom + 1)}
           title="Zoom in"
           aria-label="Zoom in"
         >
           <PixelIcon name="plus" size={16} />
         </button>
-        <div className="gm05-rungs">
+        <div className="wm05-rungs">
           {LADDER_LEVELS.map((lvl, idx) => (
             <button
               key={lvl}
               type="button"
-              className={`gm05-rung ${idx === activeIdx ? 'active' : ''}`}
+              className={`wm05-rung ${idx === activeIdx ? 'active' : ''}`}
               onClick={() => setMapZoom(lvl)}
               title={`Zoom level ${Math.round(lvl)}`}
               aria-label={`Zoom level ${Math.round(lvl)}`}
@@ -160,7 +155,7 @@ export function GoogleMaps2005NavWidget({
         </div>
         <button
           type="button"
-          className="gm05-zoom-step"
+          className="wm05-zoom-step"
           onClick={() => setMapZoom(zoom - 1)}
           title="Zoom out"
           aria-label="Zoom out"

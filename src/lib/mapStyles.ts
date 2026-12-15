@@ -85,7 +85,7 @@ export function getEmulatorPalette(
 
   // Strict 16-color IBM EGA TTL palette
   if (displayMode === 'ega') {
-    if (preset === 'encarta98' || preset === 'gmaps2005') {
+    if (preset === 'encarta98' || preset === 'webmaps2005') {
       return {
         bg: '#aaaaaa',
         water: '#0000aa',
@@ -188,8 +188,8 @@ export function getEmulatorPalette(
     };
   }
 
-  // Google Maps Launch Beta (Feb 2005) — cased roads on warm off-white land
-  if (preset === 'gmaps2005') {
+  // 2005 Web Maps Beta — cased roads on warm off-white land
+  if (preset === 'webmaps2005') {
     return {
       bg: '#f2efe9',
       water: '#99b3cc',
@@ -567,7 +567,7 @@ export function resolveMapStyle(
     },
   });
 
-  // Optional 2005 Google Maps / Encarta 98 road casings (exact 1-block border on each side)
+  // Optional 2005 Web Maps / Encarta 98 road casings (exact 1-block border on each side)
   if (p.roadMinorCasing && !isHardwareIndexed) {
     layers.push({
       id: 'roads-minor-casing',
@@ -585,7 +585,7 @@ export function resolveMapStyle(
   }
 
   // Local streets: scale minzoom with CRT resolution lodBias so 320x200 stays sparse and 1024x768 resolves fine detail
-  const baseMinorMinzoom = isTiger ? 11 : preset === 'gmaps2005' ? 12 : 13;
+  const baseMinorMinzoom = isTiger ? 11 : preset === 'webmaps2005' ? 12 : 13;
   layers.push({
     id: 'roads-minor',
     type: 'line',
@@ -598,7 +598,7 @@ export function resolveMapStyle(
       'line-color': p.roadMinor,
       'line-width': isHardwareIndexed
         ? pxW(1.08)
-        : ['interpolate', ['linear'], ['zoom'], 11, pxW(1.08), 16, pxW(preset === 'gmaps2005' ? 2.1 : 1.18)],
+        : ['interpolate', ['linear'], ['zoom'], 11, pxW(1.08), 16, pxW(preset === 'webmaps2005' ? 2.1 : 1.18)],
     },
   });
 
@@ -630,7 +630,7 @@ export function resolveMapStyle(
       'line-color': p.roadMajor,
       'line-width': isHardwareIndexed
         ? pxW(1.08)
-        : ['interpolate', ['linear'], ['zoom'], 9, pxW(1.08), 15, pxW(preset === 'gmaps2005' ? 2.2 : 1.65)],
+        : ['interpolate', ['linear'], ['zoom'], 9, pxW(1.08), 15, pxW(preset === 'webmaps2005' ? 2.2 : 1.65)],
     },
   });
 
@@ -662,7 +662,7 @@ export function resolveMapStyle(
       'line-color': p.highway,
       'line-width': isHardwareIndexed
         ? pxW(2.05)
-        : ['interpolate', ['linear'], ['zoom'], 5, pxW(1.15), 12, pxW(2.05), 15, pxW(preset === 'gmaps2005' ? 3.1 : 2.15)],
+        : ['interpolate', ['linear'], ['zoom'], 5, pxW(1.15), 12, pxW(2.05), 15, pxW(preset === 'webmaps2005' ? 3.1 : 2.15)],
     },
   });
 

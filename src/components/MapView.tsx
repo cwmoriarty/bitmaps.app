@@ -1121,7 +1121,7 @@ export function MapView({
         }
       }
 
-      if (stylePreset !== 'gmaps2005') {
+      if (stylePreset !== 'webmaps2005') {
         const tickX = isHiDpi ? Math.round(64 * targetRatio) : Math.max(8, Math.round(64 / curGrid.x));
         const tickY = isHiDpi ? Math.round(64 * targetRatio) : Math.max(8, Math.round(64 / curGrid.y));
         for (let gy = tickY; gy < rows; gy += tickY) {
@@ -1170,7 +1170,7 @@ export function MapView({
         band += 1;
         if (band < totalBands) {
           // Draw crisp 1-row CRT raster plot cursor line along active scan edge
-          if (y1 < rows && stylePreset !== 'gmaps2005') {
+          if (y1 < rows && stylePreset !== 'webmaps2005') {
             const beamImg = ctx.createImageData(cols, 1);
             new Uint32Array(beamImg.data.buffer).fill(scanBeamAbgr);
             ctx.putImageData(beamImg, 0, y1);
@@ -1249,7 +1249,7 @@ export function MapView({
     };
   }, [useUnifiedFramebuffer, displayMode, resolutionMode, stylePreset, colorScheme, isFlightSimPreset]);
 
-  // HD-only labels: full-DPI 1-bit IBM PC BIOS bitmap glyphs (or mixed-case Arial/Georgia for 2005 GMaps / Encarta 98)
+  // HD-only labels: full-DPI 1-bit IBM PC BIOS bitmap glyphs (or mixed-case Arial/Georgia for 2005 Web Maps / Encarta 98)
   useEffect(() => {
     const map = mapRef.current;
     const canvas = labelsCanvasRef.current;
@@ -1267,7 +1267,7 @@ export function MapView({
     const [hr, hg, hb] = parseHexRgb(haloColor);
 
     const isModernMixedCase =
-      displayMode === 'svga' && (stylePreset === 'gmaps2005' || stylePreset === 'encarta98');
+      displayMode === 'svga' && (stylePreset === 'webmaps2005' || stylePreset === 'encarta98');
 
     // Exact 1:1 native ROM bitmap sizes (16px for 8x16/9x16 fonts, 14px for EGA 8x14) — zero fractional scaling
     const fontSpec =
@@ -1275,7 +1275,7 @@ export function MapView({
         ? '16px "IBM QBasic 9x16", monospace'
         : displayMode === 'ega'
           ? '14px "IBM EGA 8x14", monospace'
-          : displayMode === 'svga' && stylePreset === 'gmaps2005'
+          : displayMode === 'svga' && stylePreset === 'webmaps2005'
             ? '700 16px Arial, Helvetica, sans-serif'
             : displayMode === 'svga' && stylePreset === 'encarta98'
               ? '700 16px Georgia, "Times New Roman", serif'
