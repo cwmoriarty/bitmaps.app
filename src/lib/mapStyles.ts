@@ -706,22 +706,8 @@ export function resolveMapStyle(
     });
   }
 
-  // Train, Subway, & Light-Rail station node markers + anchor layers so MapLibre decodes place/poi/aerodrome_label
+  // Anchor layers so MapLibre decodes place/poi/aerodrome_label for 1-bit post-scale labels & major stations
   layers.push(
-    {
-      id: 'transit-stops',
-      type: 'circle',
-      source: 'openmaptiles',
-      'source-layer': 'poi',
-      minzoom: 12,
-      filter: ['==', ['get', 'class'], 'rail'],
-      paint: {
-        'circle-radius': pxW(2.2),
-        'circle-color': p.transit,
-        'circle-stroke-color': p.labelHalo,
-        'circle-stroke-width': pxW(1.0),
-      },
-    },
     {
       id: 'decode-places-anchor',
       type: 'circle',
@@ -734,7 +720,7 @@ export function resolveMapStyle(
       type: 'circle',
       source: 'openmaptiles',
       'source-layer': 'poi',
-      minzoom: 12.5,
+      minzoom: 11,
       paint: { 'circle-radius': 0, 'circle-opacity': 0 },
     },
     {

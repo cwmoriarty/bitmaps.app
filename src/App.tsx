@@ -39,6 +39,7 @@ import type {
 
 const LOCAL_SAVED_KEY = 'bitmaps-saved-places';
 const LOCAL_RECENT_KEY = 'bitmaps-recent-searches';
+const LOCAL_TRAINS_KEY = 'bitmaps-show-train-stations';
 const DEFAULT_PMTILES_URL = (import.meta.env.VITE_PMTILES_URL as string | undefined) || '';
 
 function loadLocal<T>(key: string): T[] {
@@ -98,6 +99,7 @@ function readInitialUrlParams() {
   const displayParam = params.get('display') as DisplayMode | null;
   const resParam = params.get('res') as ResolutionMode | null;
   const ansiParam = params.get('ansi');
+  const trainsParam = params.get('trains');
   const rawLat = Number.parseFloat(params.get('lat') ?? '');
   const rawLon = Number.parseFloat(params.get('lon') ?? params.get('lng') ?? '');
   const rawZoom = Number.parseFloat(params.get('z') ?? params.get('zoom') ?? '');
@@ -129,6 +131,20 @@ function readInitialUrlParams() {
     };
   }
 
+  let showTrains = true;
+  if (trainsParam === '0' || trainsParam === 'false') {
+    showTrains = false;
+  } else if (trainsParam === '1' || trainsParam === 'true') {
+    showTrains = true;
+  } else {
+    try {
+      const stored = localStorage.getItem(LOCAL_TRAINS_KEY);
+      if (stored === '0') showTrains = false;
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   return {
     preset: modeParam && VALID_PRESETS.includes(modeParam) ? modeParam : ('tiger' as MapStylePreset),
     display:
@@ -137,6 +153,7 @@ function readInitialUrlParams() {
         : ('vga' as DisplayMode),
     res: resParam === 'hd' || resParam === 'scaled' ? resParam : ('scaled' as ResolutionMode),
     ansi: ansiParam === '1' || ansiParam === 'true',
+    showTrains,
     center,
     zoom,
     hasCoords,
@@ -154,6 +171,7 @@ export function App() {
   const [displayMode, setDisplayMode] = useState<DisplayMode>(initialUrl.display);
   const [resolutionMode, setResolutionMode] = useState<ResolutionMode>(initialUrl.res);
   const [ansiMode, setAnsiMode] = useState<boolean>(initialUrl.ansi);
+  const [showTrainStations, setShowTrainStations] = useState<boolean>(initialUrl.showTrains);
   const [pmtilesUrl, setPmtilesUrl] = useState<string>(DEFAULT_PMTILES_URL);
   const [mapCenter, setMapCenter] = useState<LngLat>(initialUrl.center);
   const [mapZoom, setMapZoom] = useState<number>(initialUrl.zoom);
@@ -218,6 +236,8 @@ export function App() {
     params.set('res', resolutionMode);
     if (ansiMode) params.set('ansi', '1');
     else params.delete('ansi');
+    if (!showTrainStations) params.set('trains', '0');
+    else params.delete('trains');
 
     if (activeTargetLabel) {
       params.set('q', activeTargetLabel);
@@ -231,7 +251,16 @@ export function App() {
 
     const nextUrl = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
     window.history.replaceState(null, '', nextUrl);
-  }, [stylePreset, displayMode, resolutionMode, ansiMode, activeTargetLabel, mapCenter, mapZoom]);
+  }, [
+    stylePreset,
+    displayMode,
+    resolutionMode,
+    ansiMode,
+    showTrainStations,
+    activeTargetLabel,
+    mapCenter,
+    mapZoom,
+  ]);
 
   // Firebase Auth subscription
   useEffect(() => {
@@ -483,6 +512,7 @@ export function App() {
         displayMode={displayMode}
         resolutionMode={resolutionMode}
         ansiMode={ansiMode}
+        showTrainStations={showTrainStations}
         colorScheme={colorScheme}
         pmtilesUrl={pmtilesUrl}
         initialCenter={initialUrl.center}
@@ -661,6 +691,7 @@ export function App() {
         displayMode={displayMode}
         resolutionMode={resolutionMode}
         ansiMode={ansiMode}
+        showTrainStations={showTrainStations}
         pmtilesUrl={pmtilesUrl}
         colorScheme={colorScheme}
         onClose={() => setDrawerOpen(false)}
@@ -677,6 +708,17 @@ export function App() {
         onChangeDisplayMode={setDisplayMode}
         onChangeResolutionMode={setResolutionMode}
         onToggleAnsiMode={() => setAnsiMode((a) => !a)}
+        onToggleTrainStations={() =>
+          setShowTrainStations((prev) => {
+            const next = !prev;
+            try {
+              localStorage.setItem(LOCAL_TRAINS_KEY, next ? '1' : '0');
+            } catch {
+              // Ignore storage errors
+            }
+            return next;
+          })
+        }
         onChangePmtilesUrl={setPmtilesUrl}
         onToggleColorScheme={toggleColorScheme}
       />

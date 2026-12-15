@@ -28,6 +28,7 @@ interface MapViewProps {
   displayMode: DisplayMode;
   resolutionMode: ResolutionMode;
   ansiMode: boolean;
+  showTrainStations: boolean;
   colorScheme: ColorScheme;
   pmtilesUrl: string;
   initialCenter?: LngLat;
@@ -131,7 +132,7 @@ function parseHexRgb(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-type LabelKind = 'primary' | 'neighborhood' | 'transit' | 'poi';
+type LabelKind = 'primary' | 'neighborhood' | 'station' | 'airport' | 'poi';
 
 interface ProgressiveLabelItem {
   name: string;
@@ -140,9 +141,48 @@ interface ProgressiveLabelItem {
   coords: [number, number];
 }
 
+const TRANSIT_POI_CLASSES = new Set([
+  'railway',
+  'rail',
+  'bus',
+  'ferry_terminal',
+  'entrance',
+  'aerialway',
+]);
+
+const MAJOR_STATION_NAME_RE =
+  /\b(station|terminal|central|union|penn|amtrak|junction|international|gare|hauptbahnhof|bahnhof|stazione|estaci[oó]n|centraal)\b/i;
+
+function isMajorTrainStation(
+  props: Record<string, unknown> | undefined,
+  rawName: string
+): boolean {
+  if (!props) return false;
+  const cls = String(props.class || '');
+  if (cls !== 'railway' && cls !== 'rail') return false;
+
+  const subclass = String(props.subclass || '');
+  // Strictly mainline/commuter rail stations — exclude subway, tram_stop, light_rail, halt, entrance
+  if (subclass && subclass !== 'station') return false;
+
+  const rank = Number(props.rank ?? 20);
+  if (rank > 14) return false;
+
+  let langCount = 0;
+  for (const key of Object.keys(props)) {
+    if (key.startsWith('name:')) langCount++;
+  }
+
+  // Major rail hubs carry broad Wikidata translations (11+ languages) or explicit station/terminal naming
+  if (langCount >= 11) return true;
+  if (rank <= 8 && MAJOR_STATION_NAME_RE.test(rawName)) return true;
+  return false;
+}
+
 function collectProgressiveMapLabels(
   map: MapLibreMap,
-  isMixedCase: boolean
+  isMixedCase: boolean,
+  showTrainStations: boolean
 ): ProgressiveLabelItem[] {
   if (!map.isStyleLoaded() || !map.getSource('openmaptiles')) return [];
 
@@ -214,15 +254,15 @@ function collectProgressiveMapLabels(
       const label = iata ? `[A] ${format(rawName || iata)}` : `[A] ${format(rawName)}`;
       items.push({
         name: label,
-        kind: 'transit',
+        kind: 'airport',
         priority: 38,
         coords: f.geometry.coordinates as [number, number],
       });
     }
   }
 
-  // 3. Train/Subway stops (z >= 11.8) and progressive Locations/POIs (z >= 13+)
-  if (zoom >= 11.8) {
+  // 3. Major Train Stations (z >= 11.3, when enabled) and progressive non-transit Locations/POIs (z >= 13+)
+  if (zoom >= 11.3) {
     const pois = map.querySourceFeatures('openmaptiles', { sourceLayer: 'poi' });
     const maxPoiRank = zoom >= 15.3 ? 28 : zoom >= 14.2 ? 15 : zoom >= 13.0 ? 7 : 0;
 
@@ -233,13 +273,20 @@ function collectProgressiveMapLabels(
       const cls = String(f.properties?.class || '');
       const rank = Number(f.properties?.rank ?? 20);
 
-      if (cls === 'rail' || (zoom >= 14.2 && (cls === 'ferry_terminal' || (cls === 'bus' && rank <= 8)))) {
-        items.push({
-          name: `[T] ${format(rawName)}`,
-          kind: 'transit',
-          priority: 50 + Math.min(rank, 15),
-          coords: f.geometry.coordinates as [number, number],
-        });
+      if (TRANSIT_POI_CLASSES.has(cls)) {
+        // Never allow minor subway/bus/light-rail stops to leak into general POIs
+        if (showTrainStations && isMajorTrainStation(f.properties as Record<string, unknown>, rawName)) {
+          let langCount = 0;
+          for (const key of Object.keys(f.properties ?? {})) {
+            if (key.startsWith('name:')) langCount++;
+          }
+          items.push({
+            name: `[T] ${format(rawName)}`,
+            kind: 'station',
+            priority: 46 + Math.max(0, 12 - Math.min(12, Math.floor(langCount / 3))) + Math.min(rank, 10),
+            coords: f.geometry.coordinates as [number, number],
+          });
+        }
       } else if (maxPoiRank > 0 && rank <= maxPoiRank) {
         items.push({
           name: format(rawName),
@@ -317,6 +364,7 @@ export function MapView({
   displayMode,
   resolutionMode,
   ansiMode,
+  showTrainStations,
   colorScheme,
   pmtilesUrl,
   initialCenter = { lng: -74.006, lat: 40.7128 },
@@ -670,9 +718,10 @@ export function MapView({
         return;
       }
 
-      const sorted = collectProgressiveMapLabels(map, isModernMixedCase);
+      const sorted = collectProgressiveMapLabels(map, isModernMixedCase, showTrainStations);
       const seen = new Set<string>();
       const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+      const placedStations: Array<{ x: number; y: number }> = [];
       const curGrid = getPixelGrid(displayMode, resolutionMode, stylePreset);
 
       ctx.font = fontSpec;
@@ -681,30 +730,62 @@ export function MapView({
 
       for (const item of sorted) {
         if (seen.has(item.name)) continue;
-        seen.add(item.name);
 
         const pt = map.project(item.coords);
         if (pt.x < 40 || pt.x > w - 40 || pt.y < 50 || pt.y > h - 40) continue;
 
+        // Deduplicate dual OSM nodes for the same major terminal complex (e.g. "NY Penn Station" & "Pennsylvania Station")
+        if (item.kind === 'station') {
+          const nearSameHub = placedStations.some(
+            (s) => (s.x - pt.x) ** 2 + (s.y - pt.y) ** 2 < 72 * 72
+          );
+          if (nearSameHub) continue;
+        }
+
+        const snapX = Math.round(pt.x / curGrid.x) * curGrid.x;
+        const snapY = Math.round(pt.y / curGrid.y) * curGrid.y;
+        const labelY = item.kind === 'station' ? snapY - 12 : snapY;
+
         const metrics = ctx.measureText(item.name);
         const padX = 10;
         const box = {
-          x1: pt.x - metrics.width / 2 - padX,
-          y1: pt.y - 11,
-          x2: pt.x + metrics.width / 2 + padX,
-          y2: pt.y + 11,
+          x1: snapX - metrics.width / 2 - padX,
+          y1: labelY - 11,
+          x2: snapX + metrics.width / 2 + padX,
+          y2: labelY + 11,
         };
 
         const overlaps = placed.some(
           (b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2)
         );
         if (overlaps) continue;
-        placed.push(box);
 
-        const snapX = Math.round(pt.x / curGrid.x) * curGrid.x;
-        const snapY = Math.round(pt.y / curGrid.y) * curGrid.y;
+        seen.add(item.name);
+        placed.push(box);
+        if (item.kind === 'station') {
+          placedStations.push({ x: pt.x, y: pt.y });
+          // Crisp 1-bit pixel-vector station node square aligned to the grid
+          const dotStep = Math.max(1, curGrid.x);
+          const outer = dotStep * 3;
+          const inner = dotStep * 2;
+          ctx.fillStyle = haloColor;
+          ctx.fillRect(
+            Math.round(snapX - outer),
+            Math.round(snapY - outer),
+            outer * 2,
+            outer * 2
+          );
+          ctx.fillStyle = transitColor;
+          ctx.fillRect(
+            Math.round(snapX - inner),
+            Math.round(snapY - inner),
+            inner * 2,
+            inner * 2
+          );
+        }
+
         const fgHex =
-          item.kind === 'transit'
+          item.kind === 'station' || item.kind === 'airport'
             ? transitColor
             : item.kind === 'neighborhood' || item.kind === 'poi'
               ? subLabelColor
@@ -715,7 +796,7 @@ export function MapView({
           ctx.drawImage(
             stamp,
             Math.round(snapX - stamp.width / 2),
-            Math.round(snapY - stamp.height / 2)
+            Math.round(labelY - stamp.height / 2)
           );
         }
       }
@@ -741,7 +822,15 @@ export function MapView({
       map.off('idle', schedule);
       window.removeEventListener('resize', schedule);
     };
-  }, [useUnifiedFramebuffer, stylePreset, displayMode, resolutionMode, colorScheme, ansiMode]);
+  }, [
+    useUnifiedFramebuffer,
+    stylePreset,
+    displayMode,
+    resolutionMode,
+    colorScheme,
+    ansiMode,
+    showTrainStations,
+  ]);
 
   // Live CP437 ANSI ART renderer using authentic IBM VGA 8x16 glyphs
   useEffect(() => {
@@ -908,8 +997,8 @@ export function MapView({
         grid.push(rowChars);
       }
 
-      // Stamp progressive uppercase labels (cities, neighborhoods, train stops, POIs) with a 1-char blank margin
-      const basicItems = collectProgressiveMapLabels(map, false);
+      // Stamp progressive uppercase labels (cities, neighborhoods, major train stations, POIs) with a 1-char blank margin
+      const basicItems = collectProgressiveMapLabels(map, false, showTrainStations);
       const seen = new Set<string>();
       const occupiedRows = new Map<number, Array<[number, number]>>();
 
@@ -978,7 +1067,7 @@ export function MapView({
       map.off('idle', onIdle);
       window.removeEventListener('resize', onIdle);
     };
-  }, [stylePreset]);
+  }, [stylePreset, showTrainStations]);
 
   // Render route polyline using palette-accurate colors & square/miter vector joins
   useEffect(() => {

@@ -22,6 +22,7 @@ interface SavedDrawerProps {
   displayMode: DisplayMode;
   resolutionMode: ResolutionMode;
   ansiMode: boolean;
+  showTrainStations: boolean;
   pmtilesUrl: string;
   colorScheme: ColorScheme;
   onClose: () => void;
@@ -34,6 +35,7 @@ interface SavedDrawerProps {
   onChangeDisplayMode: (mode: DisplayMode) => void;
   onChangeResolutionMode: (mode: ResolutionMode) => void;
   onToggleAnsiMode: () => void;
+  onToggleTrainStations: () => void;
   onChangePmtilesUrl: (url: string) => void;
   onToggleColorScheme: () => void;
 }
@@ -68,6 +70,7 @@ export function SavedDrawer({
   displayMode,
   resolutionMode,
   ansiMode,
+  showTrainStations,
   pmtilesUrl,
   colorScheme,
   onClose,
@@ -80,6 +83,7 @@ export function SavedDrawer({
   onChangeDisplayMode,
   onChangeResolutionMode,
   onToggleAnsiMode,
+  onToggleTrainStations,
   onChangePmtilesUrl,
   onToggleColorScheme,
 }: SavedDrawerProps) {
@@ -229,7 +233,18 @@ export function SavedDrawer({
               </button>
             </div>
 
-            <div style={{ marginTop: 10, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <p className="section-label" style={{ marginTop: 12 }}>
+              Map Overlays &amp; Render
+            </p>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${showTrainStations ? 'btn-primary' : ''}`}
+                onClick={onToggleTrainStations}
+                title="Show or hide major intercity and commuter rail stations"
+              >
+                MAJOR STATIONS: {showTrainStations ? 'ON' : 'OFF'}
+              </button>
               <button
                 type="button"
                 className={`btn btn-sm ${ansiMode ? 'btn-primary' : ''}`}
