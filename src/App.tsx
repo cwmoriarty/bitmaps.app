@@ -136,6 +136,11 @@ export function App() {
   const [userHeading, setUserHeading] = useState<number | null>(null);
   const [locatingGps, setLocatingGps] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
+  const [hasInteracted, setHasInteracted] = useState(false);
+
+  const markInteracted = useCallback(() => {
+    setHasInteracted(true);
+  }, []);
 
   // Firebase Auth subscription
   useEffect(() => {
@@ -388,7 +393,11 @@ export function App() {
         isNavigating={isNavigating}
         onMapClick={handleMapClick}
         onMapCenterChange={setMapCenter}
-        onSelectSavedPlace={(place) => setSelectedPlace(place)}
+        onUserInteract={markInteracted}
+        onSelectSavedPlace={(place) => {
+          markInteracted();
+          setSelectedPlace(place);
+        }}
         mapRefOut={mapRef}
       />
 
@@ -413,20 +422,78 @@ export function App() {
             End
           </button>
         </div>
-      ) : !isFlightSimActive ? (
-        <header className="top-controls">
-          <SearchBar
-            bias={mapCenter}
-            stylePreset={stylePreset}
-            locatingGps={locatingGps}
-            gpsError={gpsError}
-            onSelectPlace={handleSelectPlace}
-            onOpenDrawer={() => setDrawerOpen(true)}
-            onLocateGps={handleLocateAndRecenter}
-            onOpenDirections={() => handleOpenDirectionsTo()}
-          />
-        </header>
       ) : null}
+
+      {/* Top-left aligned stack: Search bar + Directions / Place panel directly underneath */}
+      {!isFlightSimActive && (
+        <div className="top-controls">
+          {!isNavigating && (
+            <SearchBar
+              bias={mapCenter}
+              stylePreset={stylePreset}
+              locatingGps={locatingGps}
+              gpsError={gpsError}
+              onUserInteract={markInteracted}
+              onSelectPlace={(place, q) => {
+                markInteracted();
+                handleSelectPlace(place, q);
+              }}
+              onOpenDrawer={() => {
+                markInteracted();
+                setDrawerOpen(true);
+              }}
+              onLocateGps={() => {
+                markInteracted();
+                handleLocateAndRecenter();
+              }}
+              onOpenDirections={() => {
+                markInteracted();
+                handleOpenDirectionsTo();
+              }}
+            />
+          )}
+
+          {/* Place info sheet aligned under top-left */}
+          {selectedPlace && !directionsOpen && (
+            <PlaceSheet
+              place={selectedPlace}
+              isSaved={savedPlaces.some((p) => p.id === selectedPlace.id)}
+              onClose={() => setSelectedPlace(null)}
+              onDirections={(place) => handleOpenDirectionsTo(place)}
+              onSave={handleSavePlace}
+            />
+          )}
+
+          {/* Turn-by-turn Directions menu aligned under top-left */}
+          {directionsOpen && (
+            <NavigationPanel
+              origin={origin}
+              destination={destination}
+              mode={travelMode}
+              route={route}
+              loading={routeLoading}
+              error={routeError}
+              isNavigating={isNavigating}
+              activeStepIndex={activeStepIndex}
+              bias={mapCenter}
+              onChangeOrigin={setOrigin}
+              onChangeDestination={setDestination}
+              onUseCurrentLocationAsOrigin={handleUseCurrentLocationAsOrigin}
+              onSwap={() => {
+                setOrigin(destination);
+                setDestination(origin);
+              }}
+              onChangeMode={setTravelMode}
+              onToggleNavigation={() => setIsNavigating((v) => !v)}
+              onClose={() => {
+                setIsNavigating(false);
+                setDirectionsOpen(false);
+                setRoute(null);
+              }}
+            />
+          )}
+        </div>
+      )}
 
       {/* DOS Flight Simulator / Battlehawks 1942 / F-15 Strike Eagle III / Falcon 4.0 cockpit */}
       {(stylePreset === 'flightsim' ||
@@ -451,52 +518,6 @@ export function App() {
       {/* OWL FLY II (Wire City 86) cockpit */}
       {stylePreset === 'owlfly2' && (
         <OwlFlyHUD mapRef={mapRef} onExit={() => setStylePreset('tiger')} />
-      )}
-
-      {/* Place info sheet */}
-      {selectedPlace &&
-        !directionsOpen &&
-        stylePreset !== 'flightsim' &&
-        stylePreset !== 'battlehawks' &&
-        stylePreset !== 'f15' &&
-        stylePreset !== 'falcon4' &&
-        stylePreset !== 'owlfly2' && (
-        <PlaceSheet
-          place={selectedPlace}
-          isSaved={savedPlaces.some((p) => p.id === selectedPlace.id)}
-          onClose={() => setSelectedPlace(null)}
-          onDirections={(place) => handleOpenDirectionsTo(place)}
-          onSave={handleSavePlace}
-        />
-      )}
-
-      {/* Turn-by-turn route planner */}
-      {directionsOpen && (
-        <NavigationPanel
-          origin={origin}
-          destination={destination}
-          mode={travelMode}
-          route={route}
-          loading={routeLoading}
-          error={routeError}
-          isNavigating={isNavigating}
-          activeStepIndex={activeStepIndex}
-          bias={mapCenter}
-          onChangeOrigin={setOrigin}
-          onChangeDestination={setDestination}
-          onUseCurrentLocationAsOrigin={handleUseCurrentLocationAsOrigin}
-          onSwap={() => {
-            setOrigin(destination);
-            setDestination(origin);
-          }}
-          onChangeMode={setTravelMode}
-          onToggleNavigation={() => setIsNavigating((v) => !v)}
-          onClose={() => {
-            setIsNavigating(false);
-            setDirectionsOpen(false);
-            setRoute(null);
-          }}
-        />
       )}
 
       {/* Saved places & settings drawer */}
@@ -525,21 +546,23 @@ export function App() {
         onToggleColorScheme={toggleColorScheme}
       />
 
-      {/* cwmoriarty ecosystem fixed bottom-left signature */}
-      <div className="libleft">
-        <div className="libleft-brand">
-          👨‍💻 <a href="https://cwmoriarty.com">cwmoriarty.com</a>
+      {/* cwmoriarty ecosystem fixed bottom-left signature (hides once user starts interacting) */}
+      {!hasInteracted && (
+        <div className="libleft">
+          <div className="libleft-brand">
+            👨‍💻 <a href="https://cwmoriarty.com">cwmoriarty.com</a>
+          </div>
+          <a
+            className="libleft-updated"
+            href={`https://github.com/cwmoriarty/bitmaps.app/commit/${__BUILD_SHA__}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span>Updated</span>
+            <span className="tabular">{__BUILD_UPDATED__}</span>
+          </a>
         </div>
-        <a
-          className="libleft-updated"
-          href={`https://github.com/cwmoriarty/bitmaps.app/commit/${__BUILD_SHA__}`}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <span>Updated</span>
-          <span className="tabular">{__BUILD_UPDATED__}</span>
-        </a>
-      </div>
+      )}
     </div>
   );
 }

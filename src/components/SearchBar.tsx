@@ -12,6 +12,7 @@ interface SearchBarProps {
   onOpenDrawer: () => void;
   onLocateGps: () => void;
   onOpenDirections: () => void;
+  onUserInteract?: () => void;
 }
 
 const MODE_PLACEHOLDERS: Partial<Record<MapStylePreset, string>> = {
@@ -31,6 +32,7 @@ export function SearchBar({
   onOpenDrawer,
   onLocateGps,
   onOpenDirections,
+  onUserInteract,
 }: SearchBarProps) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Place[]>([]);
@@ -99,8 +101,14 @@ export function SearchBar({
           className="search-input"
           type="search"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onFocus={() => results.length > 0 && setOpen(true)}
+          onChange={(e) => {
+            onUserInteract?.();
+            setQuery(e.target.value);
+          }}
+          onFocus={() => {
+            onUserInteract?.();
+            if (results.length > 0) setOpen(true);
+          }}
           placeholder={MODE_PLACEHOLDERS[stylePreset] ?? 'Search places or addresses'}
           aria-label="Search places"
         />

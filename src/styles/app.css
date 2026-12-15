@@ -12,8 +12,8 @@
 }
 
 @font-face {
-  font-family: 'IBM CGA 8x8';
-  src: url('/fonts/WebPlus_IBM_CGA-2y.woff2') format('woff2');
+  font-family: 'IBM QBasic 9x16';
+  src: url('/fonts/WebPlus_IBM_VGA_9x16.woff2') format('woff2');
   font-display: swap;
 }
 
@@ -325,7 +325,7 @@ body,
 }
 
 .app-shell[data-display='cga'] {
-  font-family: 'IBM CGA 8x8', ui-monospace, monospace;
+  font-family: 'IBM QBasic 9x16', ui-monospace, monospace;
   font-size: var(--ui-font-size);
   --accent: #ff55ff;
   --accent-hover: #ffffff;
@@ -415,8 +415,8 @@ body,
 
 .arc-prompt {
   position: absolute;
-  top: 56px;
-  left: 44px;
+  top: 14px;
+  right: 44px;
   background: #000000;
   border: 1px solid #00ffff;
   color: #00ff00;
@@ -479,24 +479,25 @@ body,
   right: 8px !important;
 }
 
-/* Floating top bar */
+/* Top-left aligned stack: Search bar + Directions / Place panel directly underneath */
 .top-controls {
   position: absolute;
   top: max(10px, env(safe-area-inset-top));
   left: 10px;
-  right: 10px;
+  width: min(420px, calc(100vw - 20px));
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
   pointer-events: none;
   z-index: 20;
 }
 
 .search-wrap {
   position: relative;
-  width: min(440px, calc(100vw - 72px));
+  width: 100%;
   pointer-events: auto;
+  z-index: 25;
 }
 
 .search-bar {
@@ -533,6 +534,10 @@ body,
 }
 
 .search-results {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
   margin-top: 4px;
   background: var(--surface);
   border-top: 2px solid var(--bevel-light);
@@ -542,6 +547,7 @@ body,
   box-shadow: var(--shadow);
   max-height: 300px;
   overflow-y: auto;
+  z-index: 30;
 }
 
 .search-result-item {
@@ -681,13 +687,11 @@ body,
   font-size: var(--ui-font-size);
 }
 
-/* Place sheet / Navigation panel */
+/* Place sheet / Directions panel aligned directly underneath top-left search bar */
 .floating-panel {
-  position: absolute;
-  left: 10px;
-  bottom: 36px;
-  width: min(390px, calc(100vw - 20px));
-  max-height: calc(100vh - 110px);
+  position: relative;
+  width: 100%;
+  max-height: calc(100vh - 76px);
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -696,6 +700,7 @@ body,
   border-right: 2px solid var(--bevel-dark);
   border-bottom: 2px solid var(--bevel-dark);
   box-shadow: var(--shadow);
+  pointer-events: auto;
   z-index: 20;
   overflow: hidden;
 }
@@ -1368,11 +1373,9 @@ body,
 }
 
 @media (max-width: 640px) {
-  .floating-panel {
+  .top-controls {
     left: 8px;
-    right: 8px;
-    width: auto;
-    bottom: 34px;
+    width: calc(100vw - 16px);
   }
 
   .vga-status-hide-sm {

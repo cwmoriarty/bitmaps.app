@@ -3,9 +3,7 @@ import maplibregl, { type Map as MapLibreMap, type Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   hexToAbgr32,
-  measureBitmapTextCells,
   normalizeAsciiUpper,
-  plotBitmapText,
 } from '../lib/bitmapFont';
 import {
   getEmulatorPalette,
@@ -40,6 +38,7 @@ interface MapViewProps {
   isNavigating: boolean;
   onMapClick: (coords: LngLat) => void;
   onMapCenterChange?: (coords: LngLat) => void;
+  onUserInteract?: () => void;
   onSelectSavedPlace: (place: SavedPlace) => void;
   mapRefOut: React.MutableRefObject<MapLibreMap | null>;
 }
@@ -285,6 +284,7 @@ export function MapView({
   isNavigating,
   onMapClick,
   onMapCenterChange,
+  onUserInteract,
   onSelectSavedPlace,
   mapRefOut,
 }: MapViewProps) {
@@ -299,9 +299,11 @@ export function MapView({
   const savedMarkersRef = useRef<Marker[]>([]);
   const onMapClickRef = useRef(onMapClick);
   const onMapCenterChangeRef = useRef(onMapCenterChange);
+  const onUserInteractRef = useRef(onUserInteract);
 
   onMapClickRef.current = onMapClick;
   onMapCenterChangeRef.current = onMapCenterChange;
+  onUserInteractRef.current = onUserInteract;
 
   // Initialize MapLibre once with WebGL MSAA disabled for authentic hard pixel edges
   useEffect(() => {
@@ -320,7 +322,16 @@ export function MapView({
 
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
 
+    map.on('movestart', (e) => {
+      if (e.originalEvent) onUserInteractRef.current?.();
+    });
+
+    map.on('zoomstart', (e) => {
+      if (e.originalEvent) onUserInteractRef.current?.();
+    });
+
     map.on('click', (e) => {
+      onUserInteractRef.current?.();
       onMapClickRef.current({ lng: e.lngLat.lng, lat: e.lngLat.lat });
     });
 
@@ -381,16 +392,6 @@ export function MapView({
     if (!ctx) return;
 
     const lut = displayMode === 'cga' ? CGA_LUT : displayMode === 'ega' ? EGA_LUT : null;
-    const {
-      label: labelHex,
-      subLabel: subLabelHex,
-      transit: transitHex,
-      halo: haloHex,
-    } = getLabelColors(stylePreset, displayMode, colorScheme);
-    const fgPrimaryAbgr = hexToAbgr32(labelHex);
-    const fgSubAbgr = hexToAbgr32(subLabelHex);
-    const fgTransitAbgr = hexToAbgr32(transitHex);
-    const haloAbgr = hexToAbgr32(haloHex);
     const gridTickAbgr =
       displayMode === 'cga'
         ? hexToAbgr32('#55ffff')
@@ -463,45 +464,6 @@ export function MapView({
         }
       }
 
-      // Step 3: Plot crisp 1-bit post-scale 5x7 (= 14px) progressive labels (cities, neighborhoods, train stops, POIs)
-      const sorted = collectProgressiveMapLabels(map, false);
-      if (sorted.length > 0) {
-        const seen = new Set<string>();
-        const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
-
-        for (const item of sorted) {
-          if (seen.has(item.name)) continue;
-          seen.add(item.name);
-
-          const pt = map.project(item.coords);
-          const cx = Math.round(pt.x / (baseStep * vecBlock)) * vecBlock;
-          const cy = Math.round(pt.y / (baseStep * vecBlock)) * vecBlock;
-          const dim = measureBitmapTextCells(item.name);
-          const halfW = Math.ceil(dim.w / 2) + 2;
-          const halfH = Math.ceil(dim.h / 2) + 2;
-
-          if (cx - halfW < 4 || cx + halfW > cols - 4 || cy - halfH < 10 || cy + halfH > rows - 8) {
-            continue;
-          }
-
-          const box = { x1: cx - halfW, y1: cy - halfH, x2: cx + halfW, y2: cy + halfH };
-          const overlaps = placed.some(
-            (b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2)
-          );
-          if (overlaps) continue;
-          placed.push(box);
-
-          const colorAbgr =
-            item.kind === 'transit'
-              ? fgTransitAbgr
-              : item.kind === 'neighborhood' || item.kind === 'poi'
-                ? fgSubAbgr
-                : fgPrimaryAbgr;
-
-          plotBitmapText(u32, cols, rows, item.name, cx, cy, colorAbgr, haloAbgr);
-        }
-      }
-
       ctx.putImageData(img, 0, 0);
     };
 
@@ -546,7 +508,7 @@ export function MapView({
 
     const fontSpec =
       displayMode === 'cga'
-        ? '14px "IBM CGA 8x8", monospace'
+        ? '14px "IBM QBasic 9x16", monospace'
         : displayMode === 'ega'
           ? '14px "IBM EGA 8x14", monospace'
           : stylePreset === 'gmaps2005'
@@ -645,7 +607,6 @@ export function MapView({
       ctx.clearRect(0, 0, w, h);
 
       if (
-        useUnifiedFramebuffer ||
         ansiMode ||
         stylePreset === 'basic' ||
         !map.isStyleLoaded() ||
@@ -1134,9 +1095,7 @@ export function MapView({
       {useUnifiedFramebuffer && (
         <canvas ref={hwCanvasRef} className="hw-quantizer-overlay" aria-hidden="true" />
       )}
-      {!useUnifiedFramebuffer && (
-        <canvas ref={labelsCanvasRef} className="crisp-labels-overlay" aria-hidden="true" />
-      )}
+      <canvas ref={labelsCanvasRef} className="crisp-labels-overlay" aria-hidden="true" />
       {stylePreset === 'basic' && (
         <canvas ref={basicCanvasRef} className="basic-printer-overlay" aria-hidden="true" />
       )}
