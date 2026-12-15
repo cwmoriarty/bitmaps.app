@@ -10,7 +10,7 @@ import { PixelIcon } from './components/PixelIcon';
 import { PlaceSheet } from './components/PlaceSheet';
 import { SavedDrawer } from './components/SavedDrawer';
 import { SearchBar } from './components/SearchBar';
-import { fetchRoute, formatDistance, haversineMeters, reverseGeocode } from './lib/api';
+import { fetchRoute, formatDistance, haversineMeters, reverseGeocode, searchPlaces } from './lib/api';
 import {
   deleteSavedPlaceFromFirestore,
   recordRecentSearch,
@@ -71,12 +71,62 @@ const VALID_PRESETS: MapStylePreset[] = [
   'pmtiles',
 ];
 
+const COORD_PAIR_RE = /^-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?$/;
+
+function formatPlaceUrlLabel(place: Place | null): string | null {
+  if (!place) return null;
+  const name = place.name.trim();
+  if (!name || name === 'Current Location' || name === 'Dropped Pin' || COORD_PAIR_RE.test(name)) {
+    return null;
+  }
+  const sub = (place.subtitle ?? '').trim();
+  if (!sub || sub === 'LAT / LON Coordinates' || COORD_PAIR_RE.test(sub)) {
+    return name;
+  }
+  const subParts = sub
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && !name.toLowerCase().includes(s.toLowerCase()))
+    .slice(0, 2);
+  return subParts.length > 0 ? `${name}, ${subParts.join(', ')}` : name;
+}
+
 function readInitialUrlParams() {
   const params = new URLSearchParams(window.location.search);
   const modeParam = params.get('mode') as MapStylePreset | null;
   const displayParam = params.get('display') as DisplayMode | null;
   const resParam = params.get('res') as ResolutionMode | null;
   const ansiParam = params.get('ansi');
+  const rawLat = Number.parseFloat(params.get('lat') ?? '');
+  const rawLon = Number.parseFloat(params.get('lon') ?? params.get('lng') ?? '');
+  const rawZoom = Number.parseFloat(params.get('z') ?? params.get('zoom') ?? '');
+  const query = (params.get('q') ?? params.get('address') ?? '').trim();
+
+  const hasCoords =
+    Number.isFinite(rawLat) &&
+    Math.abs(rawLat) <= 90 &&
+    Number.isFinite(rawLon) &&
+    Math.abs(rawLon) <= 180;
+
+  const center: LngLat = hasCoords
+    ? { lat: rawLat, lng: rawLon }
+    : { lat: 40.7128, lng: -74.006 };
+  const zoom =
+    Number.isFinite(rawZoom) && rawZoom >= 1 && rawZoom <= 22 ? rawZoom : hasCoords ? 14 : 12;
+
+  let initialPlace: Place | null = null;
+  if (query && hasCoords) {
+    const commaIdx = query.indexOf(',');
+    initialPlace = {
+      id: `url-${center.lat.toFixed(5)}-${center.lng.toFixed(5)}`,
+      name: commaIdx > 0 ? query.slice(0, commaIdx).trim() : query,
+      subtitle:
+        commaIdx > 0
+          ? query.slice(commaIdx + 1).trim()
+          : `${center.lat.toFixed(5)}, ${center.lng.toFixed(5)}`,
+      coords: center,
+    };
+  }
 
   return {
     preset: modeParam && VALID_PRESETS.includes(modeParam) ? modeParam : ('tiger' as MapStylePreset),
@@ -86,6 +136,11 @@ function readInitialUrlParams() {
         : ('vga' as DisplayMode),
     res: resParam === 'hd' || resParam === 'scaled' ? resParam : ('scaled' as ResolutionMode),
     ansi: ansiParam === '1' || ansiParam === 'true',
+    center,
+    zoom,
+    hasCoords,
+    query,
+    initialPlace,
   };
 }
 
@@ -99,19 +154,8 @@ export function App() {
   const [resolutionMode, setResolutionMode] = useState<ResolutionMode>(initialUrl.res);
   const [ansiMode, setAnsiMode] = useState<boolean>(initialUrl.ansi);
   const [pmtilesUrl, setPmtilesUrl] = useState<string>(DEFAULT_PMTILES_URL);
-
-  // Sync visual params to URL query string
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    params.set('mode', stylePreset);
-    params.set('display', displayMode);
-    params.set('res', resolutionMode);
-    if (ansiMode) params.set('ansi', '1');
-    else params.delete('ansi');
-    const nextUrl = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
-    window.history.replaceState(null, '', nextUrl);
-  }, [stylePreset, displayMode, resolutionMode, ansiMode]);
-  const [mapCenter, setMapCenter] = useState<LngLat>({ lng: -74.006, lat: 40.7128 });
+  const [mapCenter, setMapCenter] = useState<LngLat>(initialUrl.center);
+  const [mapZoom, setMapZoom] = useState<number>(initialUrl.zoom);
 
   const [user, setUser] = useState<User | null>(null);
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>(() => loadLocal<SavedPlace>(LOCAL_SAVED_KEY));
@@ -120,7 +164,7 @@ export function App() {
   );
 
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
+  const [selectedPlace, setSelectedPlace] = useState<Place | null>(initialUrl.initialPlace);
 
   // Navigation & routing state
   const [directionsOpen, setDirectionsOpen] = useState(false);
@@ -142,6 +186,51 @@ export function App() {
   const markInteracted = useCallback(() => {
     setHasInteracted(true);
   }, []);
+
+  // Resolve initial URL target address (?q=... or ?address=...) when opened without explicit lat/lon
+  useEffect(() => {
+    if (!initialUrl.query || initialUrl.hasCoords) return;
+    const controller = new AbortController();
+    searchPlaces(initialUrl.query, undefined, controller.signal)
+      .then((items) => {
+        if (items[0]) {
+          setSelectedPlace(items[0]);
+          setMapCenter(items[0].coords);
+          setMapZoom(14);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [initialUrl]);
+
+  const activeTargetPlace = directionsOpen && destination ? destination : selectedPlace;
+  const activeTargetLabel = formatPlaceUrlLabel(activeTargetPlace);
+
+  // Sync visual params + target address (q) + LAT/LON/zoom to URL query string
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    params.delete('lng');
+    params.delete('zoom');
+    params.delete('address');
+    params.set('mode', stylePreset);
+    params.set('display', displayMode);
+    params.set('res', resolutionMode);
+    if (ansiMode) params.set('ansi', '1');
+    else params.delete('ansi');
+
+    if (activeTargetLabel) {
+      params.set('q', activeTargetLabel);
+    } else {
+      params.delete('q');
+    }
+
+    params.set('lat', mapCenter.lat.toFixed(5));
+    params.set('lon', mapCenter.lng.toFixed(5));
+    params.set('z', String(Number(mapZoom.toFixed(2))));
+
+    const nextUrl = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
+    window.history.replaceState(null, '', nextUrl);
+  }, [stylePreset, displayMode, resolutionMode, ansiMode, activeTargetLabel, mapCenter, mapZoom]);
 
   // Firebase Auth subscription
   useEffect(() => {
@@ -243,17 +332,23 @@ export function App() {
 
   const handleSelectPlace = useCallback(
     async (place: Place, searchQuery?: string) => {
-      setSelectedPlace(place);
+      let resolved = place;
+      if (place.subtitle === 'LAT / LON Coordinates') {
+        resolved = await reverseGeocode(place.coords);
+      }
+      setSelectedPlace(resolved);
+      setMapCenter(resolved.coords);
+      setMapZoom((z) => Math.max(z, 14));
       setDirectionsOpen(false);
       setIsNavigating(false);
 
       if (searchQuery) {
         if (user) {
-          recordRecentSearch(user.uid, searchQuery, place).catch(() => {});
+          recordRecentSearch(user.uid, searchQuery, resolved).catch(() => {});
         } else {
           const next: RecentSearch[] = [
-            { id: place.id, query: searchQuery, place, searchedAt: Date.now() },
-            ...recentSearches.filter((r) => r.id !== place.id),
+            { id: resolved.id, query: searchQuery, place: resolved, searchedAt: Date.now() },
+            ...recentSearches.filter((r) => r.id !== resolved.id),
           ].slice(0, 20);
           setRecentSearches(next);
           saveLocal(LOCAL_RECENT_KEY, next);
@@ -264,6 +359,7 @@ export function App() {
   );
 
   const handleMapClick = useCallback(async (coords: LngLat) => {
+    setMapCenter(coords);
     const place = await reverseGeocode(coords);
     setSelectedPlace(place);
   }, []);
@@ -331,6 +427,8 @@ export function App() {
       (pos) => {
         const coords: LngLat = { lng: pos.coords.longitude, lat: pos.coords.latitude };
         setUserLocation(coords);
+        setMapCenter(coords);
+        setMapZoom((z) => Math.max(z, 14));
         setLocatingGps(false);
         const map = mapRef.current;
         if (map) {
@@ -386,6 +484,8 @@ export function App() {
         ansiMode={ansiMode}
         colorScheme={colorScheme}
         pmtilesUrl={pmtilesUrl}
+        initialCenter={initialUrl.center}
+        initialZoom={initialUrl.zoom}
         selectedPlace={selectedPlace}
         savedPlaces={savedPlaces}
         route={route}
@@ -394,10 +494,15 @@ export function App() {
         isNavigating={isNavigating}
         onMapClick={handleMapClick}
         onMapCenterChange={setMapCenter}
+        onMapViewChange={({ lng, lat, zoom }) => {
+          setMapCenter({ lng, lat });
+          setMapZoom(zoom);
+        }}
         onUserInteract={markInteracted}
         onSelectSavedPlace={(place) => {
           markInteracted();
           setSelectedPlace(place);
+          setMapCenter(place.coords);
         }}
         mapRefOut={mapRef}
       />
@@ -431,6 +536,7 @@ export function App() {
           {!isNavigating && (
             <SearchBar
               bias={mapCenter}
+              activeLabel={activeTargetLabel}
               stylePreset={stylePreset}
               displayMode={displayMode}
               locatingGps={locatingGps}
@@ -439,6 +545,9 @@ export function App() {
               onSelectPlace={(place, q) => {
                 markInteracted();
                 handleSelectPlace(place, q);
+              }}
+              onClearTarget={() => {
+                setSelectedPlace(null);
               }}
               onOpenDrawer={() => {
                 markInteracted();
@@ -479,7 +588,10 @@ export function App() {
               activeStepIndex={activeStepIndex}
               bias={mapCenter}
               onChangeOrigin={setOrigin}
-              onChangeDestination={setDestination}
+              onChangeDestination={(dest) => {
+                setDestination(dest);
+                if (dest) setMapCenter(dest.coords);
+              }}
               onUseCurrentLocationAsOrigin={handleUseCurrentLocationAsOrigin}
               onSwap={() => {
                 setOrigin(destination);
@@ -549,7 +661,11 @@ export function App() {
         onSignInGoogle={() => signInWithGoogle().catch(() => {})}
         onSignInGuest={() => signInAsGuest().catch(() => {})}
         onSignOut={() => signOutUser().catch(() => {})}
-        onSelectPlace={(place) => setSelectedPlace(place)}
+        onSelectPlace={(place) => {
+          setSelectedPlace(place);
+          setMapCenter(place.coords);
+          setMapZoom((z) => Math.max(z, 14));
+        }}
         onDeleteSavedPlace={handleDeleteSavedPlace}
         onChangeStylePreset={setStylePreset}
         onChangeDisplayMode={setDisplayMode}

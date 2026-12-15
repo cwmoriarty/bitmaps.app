@@ -6,15 +6,34 @@ import { PixelIcon } from './PixelIcon';
 
 interface SearchBarProps {
   bias?: LngLat;
+  activeLabel?: string | null;
   stylePreset?: MapStylePreset;
   displayMode?: DisplayMode;
   locatingGps?: boolean;
   gpsError?: string | null;
   onSelectPlace: (place: Place, query: string) => void;
+  onClearTarget?: () => void;
   onOpenDrawer: () => void;
   onLocateGps: () => void;
   onOpenDirections: () => void;
   onUserInteract?: () => void;
+}
+
+function parseLatLonInput(raw: string): Place | null {
+  const m = raw.trim().match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/);
+  if (!m) return null;
+  const lat = Number.parseFloat(m[1]);
+  const lng = Number.parseFloat(m[2]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return null;
+  }
+  const label = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+  return {
+    id: `coords-${lat.toFixed(5)}-${lng.toFixed(5)}`,
+    name: label,
+    subtitle: 'LAT / LON Coordinates',
+    coords: { lat, lng },
+  };
 }
 
 const MODE_PLACEHOLDERS: Partial<Record<MapStylePreset, string>> = {
@@ -27,28 +46,56 @@ const MODE_PLACEHOLDERS: Partial<Record<MapStylePreset, string>> = {
 
 export function SearchBar({
   bias,
+  activeLabel = null,
   stylePreset = 'tiger',
   displayMode = 'vga',
   locatingGps = false,
   gpsError = null,
   onSelectPlace,
+  onClearTarget,
   onOpenDrawer,
   onLocateGps,
   onOpenDirections,
   onUserInteract,
 }: SearchBarProps) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(activeLabel ?? '');
   const [results, setResults] = useState<Place[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
+  const prevActiveLabelRef = useRef<string | null>(activeLabel);
+
+  // Reflect externally selected target address (map click, saved place, or initial URL ?q=...)
+  useEffect(() => {
+    if (activeLabel) {
+      setQuery(activeLabel);
+    } else if (prevActiveLabelRef.current && !activeLabel) {
+      setQuery('');
+    }
+    prevActiveLabelRef.current = activeLabel ?? null;
+  }, [activeLabel]);
+
   useEffect(() => {
     const trimmed = query.trim();
     if (trimmed.length < 2) {
       setResults([]);
       setError(null);
+      return;
+    }
+
+    // Don't pop open autocomplete immediately when query simply matches the already-selected target label
+    if (activeLabel && trimmed === activeLabel.trim()) {
+      return;
+    }
+
+    const coordPlace = parseLatLonInput(trimmed);
+    if (coordPlace) {
+      setResults([coordPlace]);
+      setError(null);
+      setLoading(false);
+      setOpen(true);
       return;
     }
 
@@ -73,7 +120,7 @@ export function SearchBar({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, bias]);
+  }, [query, bias, activeLabel]);
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
@@ -84,6 +131,36 @@ export function SearchBar({
     window.addEventListener('pointerdown', onPointerDown);
     return () => window.removeEventListener('pointerdown', onPointerDown);
   }, []);
+
+  const handleSubmitQuery = async () => {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    const coordPlace = parseLatLonInput(trimmed);
+    if (coordPlace) {
+      onSelectPlace(coordPlace, trimmed);
+      setOpen(false);
+      return;
+    }
+    if (results[0]) {
+      onSelectPlace(results[0], trimmed);
+      setOpen(false);
+      return;
+    }
+    try {
+      setLoading(true);
+      const items = await searchPlaces(trimmed, bias);
+      setResults(items);
+      if (items[0]) {
+        onSelectPlace(items[0], trimmed);
+        setOpen(false);
+      }
+    } catch {
+      setError('Search unavailable right now.');
+      setOpen(true);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const isGMaps2005 = stylePreset === 'gmaps2005' && displayMode === 'vga';
 
@@ -114,25 +191,29 @@ export function SearchBar({
               value={query}
               onChange={(e) => {
                 onUserInteract?.();
-                setQuery(e.target.value);
+                const val = e.target.value;
+                setQuery(val);
+                if (!val.trim()) onClearTarget?.();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleSubmitQuery();
+                }
               }}
               onFocus={() => {
                 onUserInteract?.();
                 if (results.length > 0) setOpen(true);
               }}
-              placeholder="e.g. Hoboken, NJ or Pizza in Boston"
+              placeholder="e.g. Hoboken, NJ or 40.7440, -74.0324"
               aria-label="Search Google Maps"
             />
             <button
               type="button"
               className="gm05-submit"
               onClick={() => {
-                if (results[0]) {
-                  onSelectPlace(results[0], query);
-                  setOpen(false);
-                } else {
-                  setOpen(true);
-                }
+                onUserInteract?.();
+                handleSubmitQuery();
               }}
             >
               Search Maps
@@ -159,13 +240,21 @@ export function SearchBar({
             value={query}
             onChange={(e) => {
               onUserInteract?.();
-              setQuery(e.target.value);
+              const val = e.target.value;
+              setQuery(val);
+              if (!val.trim()) onClearTarget?.();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleSubmitQuery();
+              }
             }}
             onFocus={() => {
               onUserInteract?.();
               if (results.length > 0) setOpen(true);
             }}
-            placeholder={MODE_PLACEHOLDERS[stylePreset] ?? 'Search places or addresses'}
+            placeholder={MODE_PLACEHOLDERS[stylePreset] ?? 'Search places or LAT, LON'}
             aria-label="Search places"
           />
 
@@ -177,6 +266,7 @@ export function SearchBar({
                 setQuery('');
                 setResults([]);
                 setOpen(false);
+                onClearTarget?.();
               }}
               aria-label="Clear search"
             >

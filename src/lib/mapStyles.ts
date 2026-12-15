@@ -322,7 +322,7 @@ export function getEmulatorPalette(
         boundary: '#e09f3e',
         rail: '#9fb0a7',
         transit: '#55ffff',
-        roadMinor: '#2f4f40',
+        roadMinor: '#3b6e57',
         roadMajor: '#74c69d',
         highway: '#ff5555',
         label: '#e6f5ec',
@@ -397,9 +397,16 @@ export function resolveMapStyle(
   preset: MapStylePreset,
   displayMode: DisplayMode,
   scheme: ColorScheme,
-  pmtilesUrl: string
+  pmtilesUrl: string,
+  resolutionMode: ResolutionMode = 'scaled'
 ): StyleSpecification {
   const p = getEmulatorPalette(preset, displayMode, scheme);
+  const grid = getPixelGrid(displayMode, resolutionMode, preset);
+  // MapLibre multiplies CSS line-width by pixelRatio (1 / grid.x), so scaling by grid.x
+  // ensures 1-unit lines always render at >= 1.08 full framebuffer pixels (zero subpixel fade).
+  const px = grid.x;
+  const pxW = (blocks: number) => Number((blocks * px).toFixed(2));
+  const sharpLineLayout = { 'line-cap': 'square', 'line-join': 'miter' } as const;
   const usePMTiles = preset === 'pmtiles' && pmtilesUrl.trim().length > 0;
 
   if (usePMTiles) {
@@ -426,16 +433,17 @@ export function resolveMapStyle(
     },
   ];
 
-  // Water: hollow wireframe polygon arcs in ARC/INFO & CGA; solid fill (zero alpha!) elsewhere
+  // Water: hollow wireframe polygon arcs in ARC/INFO & CGA; hard-edged solid fill (zero AA!) elsewhere
   if (isWireframePlot) {
     layers.push({
       id: 'water-wireframe',
       type: 'line',
       source: 'openmaptiles',
       'source-layer': 'water',
+      layout: sharpLineLayout,
       paint: {
         'line-color': p.waterLine,
-        'line-width': 1,
+        'line-width': pxW(1.08),
       },
     });
   } else {
@@ -445,14 +453,15 @@ export function resolveMapStyle(
         type: 'fill',
         source: 'openmaptiles',
         'source-layer': 'water',
-        paint: { 'fill-color': p.water },
+        paint: { 'fill-color': p.water, 'fill-antialias': false },
       },
       {
         id: 'water-outline',
         type: 'line',
         source: 'openmaptiles',
         'source-layer': 'water',
-        paint: { 'line-color': p.waterLine, 'line-width': 1 },
+        layout: sharpLineLayout,
+        paint: { 'line-color': p.waterLine, 'line-width': pxW(1.08) },
       }
     );
   }
@@ -463,13 +472,14 @@ export function resolveMapStyle(
     source: 'openmaptiles',
     'source-layer': 'waterway',
     minzoom: 9,
+    layout: sharpLineLayout,
     paint: {
       'line-color': p.waterLine,
-      'line-width': 1,
+      'line-width': pxW(1.08),
     },
   });
 
-  // Parks: wireframe arcs in ARC/INFO, omitted in CGA/TIGER, solid fill (opacity 1.0!) in EGA/VGA
+  // Parks: wireframe arcs in ARC/INFO, omitted in CGA/TIGER, hard-edged solid fill in EGA/VGA
   if (preset === 'arcinfo') {
     layers.push({
       id: 'parks-wireframe',
@@ -477,9 +487,10 @@ export function resolveMapStyle(
       source: 'openmaptiles',
       'source-layer': 'park',
       minzoom: 10,
+      layout: sharpLineLayout,
       paint: {
         'line-color': p.park,
-        'line-width': 1,
+        'line-width': pxW(1.08),
         'line-dasharray': [2, 2],
       },
     });
@@ -493,6 +504,7 @@ export function resolveMapStyle(
       paint: {
         'fill-color': p.park,
         'fill-opacity': 1,
+        'fill-antialias': false,
       },
     });
   }
@@ -504,9 +516,10 @@ export function resolveMapStyle(
     source: 'openmaptiles',
     'source-layer': 'boundary',
     filter: ['<=', ['get', 'admin_level'], isTiger ? 8 : 6],
+    layout: sharpLineLayout,
     paint: {
       'line-color': p.boundary,
-      'line-width': isHardwareIndexed ? 1 : 1.5,
+      'line-width': pxW(1.08),
       'line-dasharray': [4, 2],
     },
   });
@@ -519,14 +532,15 @@ export function resolveMapStyle(
     'source-layer': 'transportation',
     minzoom: 10,
     filter: ['in', ['get', 'class'], ['literal', ['rail', 'transit']]],
+    layout: sharpLineLayout,
     paint: {
       'line-color': p.rail,
-      'line-width': 1,
+      'line-width': pxW(1.08),
       'line-dasharray': [3, 2],
     },
   });
 
-  // Optional 2005 Google Maps / Encarta 98 road casings
+  // Optional 2005 Google Maps / Encarta 98 road casings (exact 1-block border on each side)
   if (p.roadMinorCasing && !isHardwareIndexed) {
     layers.push({
       id: 'roads-minor-casing',
@@ -535,9 +549,10 @@ export function resolveMapStyle(
       'source-layer': 'transportation',
       minzoom: 12,
       filter: ['in', ['get', 'class'], ['literal', ['minor', 'tertiary']]],
+      layout: sharpLineLayout,
       paint: {
         'line-color': p.roadMinorCasing,
-        'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2.2, 16, 5.5],
+        'line-width': ['interpolate', ['linear'], ['zoom'], 12, pxW(3.05), 16, pxW(4.1)],
       },
     });
   }
@@ -550,11 +565,12 @@ export function resolveMapStyle(
     'source-layer': 'transportation',
     minzoom: isTiger ? 11 : preset === 'gmaps2005' ? 12 : 13,
     filter: ['in', ['get', 'class'], ['literal', ['minor', 'tertiary']]],
+    layout: sharpLineLayout,
     paint: {
       'line-color': p.roadMinor,
       'line-width': isHardwareIndexed
-        ? 1
-        : ['interpolate', ['linear'], ['zoom'], 11, 1, 16, preset === 'gmaps2005' ? 3.5 : 2],
+        ? pxW(1.08)
+        : ['interpolate', ['linear'], ['zoom'], 11, pxW(1.08), 16, pxW(preset === 'gmaps2005' ? 2.1 : 1.18)],
     },
   });
 
@@ -566,9 +582,10 @@ export function resolveMapStyle(
       'source-layer': 'transportation',
       minzoom: 9,
       filter: ['in', ['get', 'class'], ['literal', ['secondary', 'primary']]],
+      layout: sharpLineLayout,
       paint: {
         'line-color': p.roadMajorCasing,
-        'line-width': ['interpolate', ['linear'], ['zoom'], 9, 2.5, 15, 6],
+        'line-width': ['interpolate', ['linear'], ['zoom'], 9, pxW(3.08), 15, pxW(4.2)],
       },
     });
   }
@@ -580,11 +597,12 @@ export function resolveMapStyle(
     'source-layer': 'transportation',
     minzoom: 9,
     filter: ['in', ['get', 'class'], ['literal', ['secondary', 'primary']]],
+    layout: sharpLineLayout,
     paint: {
       'line-color': p.roadMajor,
       'line-width': isHardwareIndexed
-        ? 1
-        : ['interpolate', ['linear'], ['zoom'], 9, 1.2, 15, preset === 'gmaps2005' ? 4 : 3],
+        ? pxW(1.08)
+        : ['interpolate', ['linear'], ['zoom'], 9, pxW(1.08), 15, pxW(preset === 'gmaps2005' ? 2.2 : 1.65)],
     },
   });
 
@@ -596,9 +614,10 @@ export function resolveMapStyle(
       'source-layer': 'transportation',
       minzoom: 5,
       filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk']]],
+      layout: sharpLineLayout,
       paint: {
         'line-color': p.highwayCasing,
-        'line-width': ['interpolate', ['linear'], ['zoom'], 5, 2.5, 14, 7],
+        'line-width': ['interpolate', ['linear'], ['zoom'], 5, pxW(3.15), 14, pxW(5.1)],
       },
     });
   }
@@ -610,11 +629,12 @@ export function resolveMapStyle(
     'source-layer': 'transportation',
     minzoom: 5,
     filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk']]],
+    layout: sharpLineLayout,
     paint: {
       'line-color': p.highway,
       'line-width': isHardwareIndexed
-        ? 2
-        : ['interpolate', ['linear'], ['zoom'], 5, 1.2, 14, preset === 'gmaps2005' ? 4.8 : 3.5],
+        ? pxW(2.05)
+        : ['interpolate', ['linear'], ['zoom'], 5, pxW(1.15), 12, pxW(2.05), 15, pxW(preset === 'gmaps2005' ? 3.1 : 2.15)],
     },
   });
 
@@ -626,16 +646,17 @@ export function resolveMapStyle(
         type: 'fill',
         source: 'meigs-field',
         filter: ['==', ['get', 'kind'], 'apron'],
-        paint: { 'fill-color': '#256e36' },
+        paint: { 'fill-color': '#256e36', 'fill-antialias': false },
       },
       {
         id: 'meigs-runway',
         type: 'line',
         source: 'meigs-field',
         filter: ['==', ['get', 'kind'], 'runway'],
+        layout: sharpLineLayout,
         paint: {
           'line-color': '#cccccc',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 11, 3, 15, 16],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 11, pxW(2.5), 15, pxW(10)],
         },
       },
       {
@@ -643,9 +664,10 @@ export function resolveMapStyle(
         type: 'line',
         source: 'meigs-field',
         filter: ['==', ['get', 'kind'], 'runway'],
+        layout: sharpLineLayout,
         paint: {
           'line-color': '#ffffff',
-          'line-width': 1,
+          'line-width': pxW(1.08),
           'line-dasharray': [3, 3],
         },
       }
@@ -694,10 +716,10 @@ export function resolveMapStyle(
       minzoom: 12,
       filter: ['==', ['get', 'class'], 'rail'],
       paint: {
-        'circle-radius': isHardwareIndexed ? 2.5 : 3.5,
+        'circle-radius': pxW(2.2),
         'circle-color': p.transit,
         'circle-stroke-color': p.labelHalo,
-        'circle-stroke-width': 1,
+        'circle-stroke-width': pxW(1.0),
       },
     },
     {
@@ -760,10 +782,9 @@ export function resolveMapStyle(
 export function getPixelGrid(
   displayMode: DisplayMode,
   resolutionMode: ResolutionMode,
-  preset?: MapStylePreset
+  _preset?: MapStylePreset
 ): { x: number; y: number } {
   if (resolutionMode === 'hd') return { x: 1, y: 1 };
-  if (preset === 'gmaps2005' && displayMode === 'vga') return { x: 1, y: 1 };
   if (displayMode === 'cga') return { x: 4, y: 4 };
   return { x: 2, y: 2 };
 }
@@ -774,8 +795,5 @@ export function getTargetPixelRatio(
   preset?: MapStylePreset
 ): number {
   const grid = getPixelGrid(displayMode, resolutionMode, preset);
-  if (grid.x === 1 && grid.y === 1) {
-    return typeof window !== 'undefined' ? window.devicePixelRatio || 2 : 2;
-  }
   return 1 / grid.x;
 }

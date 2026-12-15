@@ -570,8 +570,8 @@ body,
   --text-muted: #55ffff;
 }
 
-/* Scaled (retro pixel) vs HD Scaled (crisp vector) */
-.app-shell[data-resolution='scaled'] .maplibregl-canvas {
+/* Always nearest-neighbor display on MapLibre WebGL canvas (both Scaled and HD Pixel-Vector) */
+.app-shell .maplibregl-canvas {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }

@@ -30,6 +30,8 @@ interface MapViewProps {
   ansiMode: boolean;
   colorScheme: ColorScheme;
   pmtilesUrl: string;
+  initialCenter?: LngLat;
+  initialZoom?: number;
   selectedPlace: Place | null;
   savedPlaces: SavedPlace[];
   route: RouteResult | null;
@@ -38,6 +40,7 @@ interface MapViewProps {
   isNavigating: boolean;
   onMapClick: (coords: LngLat) => void;
   onMapCenterChange?: (coords: LngLat) => void;
+  onMapViewChange?: (view: { lng: number; lat: number; zoom: number }) => void;
   onUserInteract?: () => void;
   onSelectSavedPlace: (place: SavedPlace) => void;
   mapRefOut: React.MutableRefObject<MapLibreMap | null>;
@@ -269,6 +272,46 @@ function createCrosshairElement(fg: string, bg: string, size = 19, interactive =
   return el;
 }
 
+function installPixelVectorShaders(map: MapLibreMap): void {
+  const gl = (map.getCanvas().getContext('webgl2') ||
+    map.getCanvas().getContext('webgl')) as
+    | ((WebGLRenderingContext | WebGL2RenderingContext) & { __pixelVectorPatched?: boolean })
+    | null;
+  if (!gl || gl.__pixelVectorPatched) return;
+  gl.__pixelVectorPatched = true;
+
+  const origShaderSource = gl.shaderSource.bind(gl);
+  gl.shaderSource = (shader: WebGLShader, source: string) => {
+    let patched = source;
+    if (patched.includes('blur2=')) {
+      // Eliminate MapLibre SDF line edge & dash feathering for hard 1-bit pixel vectors
+      if (patched.includes('dash_alpha*opacity')) {
+        patched = patched.replace(
+          /(gl_FragColor|fragColor)=color\*\(alpha\*dash_alpha\*opacity\);/,
+          'alpha*=dash_alpha;if(alpha<0.46){discard;}alpha=1.0;$1=color*(alpha*opacity);'
+        );
+      } else if (patched.includes('(alpha*opacity)')) {
+        patched = patched.replace(
+          /(gl_FragColor|fragColor)=color\*\(alpha\*opacity\);/,
+          'if(alpha<0.46){discard;}alpha=1.0;$1=color*(alpha*opacity);'
+        );
+      } else {
+        patched = patched.replace(
+          /(gl_FragColor|fragColor)=color\*alpha\*opacity;/,
+          'if(alpha<0.46){discard;}alpha=1.0;$1=color*alpha*opacity;'
+        );
+      }
+    } else if (patched.includes('extrude_length') && patched.includes('antialiased_blur')) {
+      // Eliminate circle marker outer smoothstep feathering
+      patched = patched.replace(
+        /(gl_FragColor|fragColor)=v_visibility\*opacity_t\*mix\(color\*opacity,stroke_color\*stroke_opacity,color_t\);/,
+        'if(extrude_length>1.0){discard;}opacity_t=1.0;color_t=step(0.5,color_t);$1=v_visibility*opacity_t*mix(color*opacity,stroke_color*stroke_opacity,color_t);'
+      );
+    }
+    origShaderSource(shader, patched);
+  };
+}
+
 export function MapView({
   stylePreset,
   displayMode,
@@ -276,6 +319,8 @@ export function MapView({
   ansiMode,
   colorScheme,
   pmtilesUrl,
+  initialCenter = { lng: -74.006, lat: 40.7128 },
+  initialZoom = 12,
   selectedPlace,
   savedPlaces,
   route,
@@ -284,6 +329,7 @@ export function MapView({
   isNavigating,
   onMapClick,
   onMapCenterChange,
+  onMapViewChange,
   onUserInteract,
   onSelectSavedPlace,
   mapRefOut,
@@ -299,26 +345,30 @@ export function MapView({
   const savedMarkersRef = useRef<Marker[]>([]);
   const onMapClickRef = useRef(onMapClick);
   const onMapCenterChangeRef = useRef(onMapCenterChange);
+  const onMapViewChangeRef = useRef(onMapViewChange);
   const onUserInteractRef = useRef(onUserInteract);
 
   onMapClickRef.current = onMapClick;
   onMapCenterChangeRef.current = onMapCenterChange;
+  onMapViewChangeRef.current = onMapViewChange;
   onUserInteractRef.current = onUserInteract;
 
-  // Initialize MapLibre once with WebGL MSAA disabled for authentic hard pixel edges
+  // Initialize MapLibre once with WebGL MSAA & fragment-shader SDF antialiasing disabled
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl),
-      center: [-74.006, 40.7128],
-      zoom: 12,
+      style: resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl, resolutionMode),
+      center: [initialCenter.lng, initialCenter.lat],
+      zoom: initialZoom,
       pitch: 0,
       pixelRatio: getTargetPixelRatio(displayMode, resolutionMode, stylePreset),
       canvasContextAttributes: { antialias: false, preserveDrawingBuffer: true },
       attributionControl: false,
     });
+
+    installPixelVectorShaders(map);
 
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
 
@@ -338,6 +388,7 @@ export function MapView({
     map.on('moveend', () => {
       const c = map.getCenter();
       onMapCenterChangeRef.current?.({ lng: c.lng, lat: c.lat });
+      onMapViewChangeRef.current?.({ lng: c.lng, lat: c.lat, zoom: map.getZoom() });
     });
 
     mapRef.current = map;
@@ -351,7 +402,7 @@ export function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Update map style & projection when preset, displayMode, scheme, or PMTiles URL changes
+  // Update map style & projection when preset, displayMode, resolutionMode, scheme, or PMTiles URL changes
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -361,12 +412,12 @@ export function MapView({
         map.setProjection({ type: nextProjection });
       }
     };
-    map.setStyle(resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl));
+    map.setStyle(resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl, resolutionMode));
     map.once('style.load', applyProj);
     return () => {
       map.off('style.load', applyProj);
     };
-  }, [stylePreset, displayMode, colorScheme, pmtilesUrl]);
+  }, [stylePreset, displayMode, resolutionMode, colorScheme, pmtilesUrl]);
 
   // Update pixel ratio when displayMode, resolutionMode, or stylePreset changes
   useEffect(() => {
@@ -428,13 +479,15 @@ export function MapView({
       }
 
       ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, cols, rows);
       if (vecBlock > 1) {
-        const vCols = Math.max(16, Math.floor(cols / vecBlock));
-        const vRows = Math.max(12, Math.floor(rows / vecBlock));
-        ctx.drawImage(src, 0, 0, vCols, vRows);
-        ctx.drawImage(hwCanvas, 0, 0, vCols, vRows, 0, 0, vCols * vecBlock, vRows * vecBlock);
+        const vCols = Math.min(src.width, Math.max(16, Math.floor(cols / vecBlock)));
+        const vRows = Math.min(src.height, Math.max(12, Math.floor(rows / vecBlock)));
+        ctx.drawImage(src, 0, 0, vCols, vRows, 0, 0, vCols * vecBlock, vRows * vecBlock);
       } else {
-        ctx.drawImage(src, 0, 0, cols, rows);
+        const copyW = Math.min(cols, src.width);
+        const copyH = Math.min(rows, src.height);
+        ctx.drawImage(src, 0, 0, copyW, copyH, 0, 0, copyW, copyH);
       }
       const img = ctx.getImageData(0, 0, cols, rows);
       const data = img.data;
@@ -596,13 +649,12 @@ export function MapView({
       const h = canvas.clientHeight;
       if (!w || !h) return;
 
-      const dpr = isModernMixedCase ? window.devicePixelRatio || 1 : 1;
-      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-        canvas.width = Math.round(w * dpr);
-        canvas.height = Math.round(h * dpr);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
       }
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, w, h);
 
@@ -655,22 +707,13 @@ export function MapView({
               ? subLabelColor
               : labelColor;
 
-        if (isModernMixedCase) {
-          ctx.lineWidth = 3;
-          ctx.lineJoin = 'round';
-          ctx.strokeStyle = haloColor;
-          ctx.strokeText(item.name, snapX, snapY);
-          ctx.fillStyle = fgHex;
-          ctx.fillText(item.name, snapX, snapY);
-        } else {
-          const stamp = get1BitStamp(item.name, fgHex);
-          if (stamp) {
-            ctx.drawImage(
-              stamp,
-              Math.round(snapX - stamp.width / 2),
-              Math.round(snapY - stamp.height / 2)
-            );
-          }
+        const stamp = get1BitStamp(item.name, fgHex);
+        if (stamp) {
+          ctx.drawImage(
+            stamp,
+            Math.round(snapX - stamp.width / 2),
+            Math.round(snapY - stamp.height / 2)
+          );
         }
       }
     };
@@ -940,6 +983,13 @@ export function MapView({
     if (!map) return;
 
     const palette = getEmulatorPalette(stylePreset, displayMode, colorScheme);
+    const px = getPixelGrid(displayMode, resolutionMode, stylePreset).x;
+    const casingWidth = Number(
+      ((displayMode === 'cga' || displayMode === 'ega' ? 3.1 : 5.1) * px).toFixed(2)
+    );
+    const lineWidth = Number(
+      ((displayMode === 'cga' || displayMode === 'ega' ? 1.15 : 3.05) * px).toFixed(2)
+    );
 
     const syncRoute = () => {
       if (!map.isStyleLoaded()) return;
@@ -962,9 +1012,11 @@ export function MapView({
         existing.setData(geojson);
         if (map.getLayer(ROUTE_CASING_LAYER_ID)) {
           map.setPaintProperty(ROUTE_CASING_LAYER_ID, 'line-color', palette.routeCasing);
+          map.setPaintProperty(ROUTE_CASING_LAYER_ID, 'line-width', casingWidth);
         }
         if (map.getLayer(ROUTE_LINE_LAYER_ID)) {
           map.setPaintProperty(ROUTE_LINE_LAYER_ID, 'line-color', palette.routeLine);
+          map.setPaintProperty(ROUTE_LINE_LAYER_ID, 'line-width', lineWidth);
         }
       } else if (route) {
         map.addSource(ROUTE_SOURCE_ID, { type: 'geojson', data: geojson });
@@ -975,7 +1027,7 @@ export function MapView({
           layout: { 'line-join': 'miter', 'line-cap': 'square' },
           paint: {
             'line-color': palette.routeCasing,
-            'line-width': displayMode === 'cga' || displayMode === 'ega' ? 4 : 7,
+            'line-width': casingWidth,
             'line-opacity': 1,
           },
         });
@@ -986,7 +1038,7 @@ export function MapView({
           layout: { 'line-join': 'miter', 'line-cap': 'square' },
           paint: {
             'line-color': palette.routeLine,
-            'line-width': displayMode === 'cga' || displayMode === 'ega' ? 2 : 4,
+            'line-width': lineWidth,
           },
         });
       }
@@ -1006,7 +1058,7 @@ export function MapView({
     return () => {
       map.off('style.load', syncRoute);
     };
-  }, [route, stylePreset, displayMode, colorScheme, isNavigating]);
+  }, [route, stylePreset, displayMode, resolutionMode, colorScheme, isNavigating]);
 
   // Selected place marker: 1-bit GIS target crosshair
   useEffect(() => {
