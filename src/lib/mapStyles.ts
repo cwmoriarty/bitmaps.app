@@ -41,6 +41,27 @@ export function getEmulatorPalette(
   displayMode: DisplayMode,
   scheme: ColorScheme
 ): Palette {
+  // Hercules HGC / IBM 5151 P39 Green Phosphor Monochrome CRT
+  if (displayMode === 'mono') {
+    return {
+      bg: '#000000',
+      water: '#000000',
+      waterLine: '#36d436',
+      park: '#187818',
+      boundary: '#7dff7d',
+      rail: '#36d436',
+      transit: '#7dff7d',
+      roadMinor: '#187818',
+      roadMajor: '#36d436',
+      highway: '#7dff7d',
+      label: '#7dff7d',
+      subLabel: '#36d436',
+      labelHalo: '#000000',
+      routeLine: '#7dff7d',
+      routeCasing: '#187818',
+    };
+  }
+
   // Strict 4-color IBM CGA Mode 4 Palette 1 High-Intensity (black, cyan, magenta, white)
   if (displayMode === 'cga') {
     return {
@@ -398,13 +419,14 @@ export function resolveMapStyle(
   displayMode: DisplayMode,
   scheme: ColorScheme,
   pmtilesUrl: string,
-  resolutionMode: ResolutionMode = 'scaled'
+  resolutionMode: ResolutionMode = '640x480'
 ): StyleSpecification {
   const p = getEmulatorPalette(preset, displayMode, scheme);
-  const grid = getPixelGrid(displayMode, resolutionMode, preset);
-  // MapLibre multiplies CSS line-width by pixelRatio (1 / grid.x), so scaling by grid.x
+  const targetRatio = getTargetPixelRatio(displayMode, resolutionMode, preset);
+  const lodBias = getResolutionLodBias(resolutionMode);
+  // MapLibre multiplies CSS line-width by pixelRatio, so scaling by (1 / targetRatio)
   // ensures 1-unit lines always render at >= 1.08 full framebuffer pixels (zero subpixel fade).
-  const px = grid.x;
+  const px = 1 / targetRatio;
   const pxW = (blocks: number) => Number((blocks * px).toFixed(2));
   const sharpLineLayout = { 'line-cap': 'square', 'line-join': 'miter' } as const;
   const usePMTiles = preset === 'pmtiles' && pmtilesUrl.trim().length > 0;
@@ -419,11 +441,16 @@ export function resolveMapStyle(
       : `pmtiles://${pmtilesUrl.trim()}`
     : OPENFREEMAP_VECTOR_URL;
 
-  const isHardwareIndexed = displayMode === 'cga' || displayMode === 'ega';
-  const isWireframePlot = preset === 'arcinfo' || displayMode === 'cga';
+  const isHardwareIndexed =
+    displayMode === 'mono' || displayMode === 'cga' || displayMode === 'ega';
+  const isWireframePlot =
+    preset === 'arcinfo' || displayMode === 'mono' || displayMode === 'cga';
   const isTiger = preset === 'tiger';
   // Encarta 98 was literally "Encarta 98 Virtual Globe"; all other modes lock flat Mercator
-  const projectionType = preset === 'encarta98' && displayMode === 'vga' ? 'globe' : 'mercator';
+  const projectionType =
+    preset === 'encarta98' && (displayMode === 'vga' || displayMode === 'svga')
+      ? 'globe'
+      : 'mercator';
 
   const layers: LayerSpecification[] = [
     {
@@ -494,7 +521,7 @@ export function resolveMapStyle(
         'line-dasharray': [2, 2],
       },
     });
-  } else if (!isTiger && displayMode !== 'cga') {
+  } else if (!isTiger && displayMode !== 'cga' && displayMode !== 'mono') {
     layers.push({
       id: 'parks-fill',
       type: 'fill',
@@ -557,13 +584,14 @@ export function resolveMapStyle(
     });
   }
 
-  // Local streets: TIGER shows dense CFCC A4 centerlines at z11+; other modes stay sparser at z12-13+
+  // Local streets: scale minzoom with CRT resolution lodBias so 320x200 stays sparse and 1024x768 resolves fine detail
+  const baseMinorMinzoom = isTiger ? 11 : preset === 'gmaps2005' ? 12 : 13;
   layers.push({
     id: 'roads-minor',
     type: 'line',
     source: 'openmaptiles',
     'source-layer': 'transportation',
-    minzoom: isTiger ? 11 : preset === 'gmaps2005' ? 12 : 13,
+    minzoom: Math.max(10, Number((baseMinorMinzoom - lodBias).toFixed(2))),
     filter: ['in', ['get', 'class'], ['literal', ['minor', 'tertiary']]],
     layout: sharpLineLayout,
     paint: {
@@ -689,17 +717,19 @@ export function resolveMapStyle(
       minzoom: 12,
       paint: {
         'fill-extrusion-color':
-          displayMode === 'cga'
-            ? '#ff55ff'
-            : displayMode === 'ega'
-              ? '#aaaaaa'
-              : preset === 'owlfly2'
-                ? '#8b99a8'
-                : preset === 'falcon4'
-                  ? '#6d7564'
-                  : preset === 'f15'
-                    ? '#8f7d5e'
-                    : '#aaaaaa',
+          displayMode === 'mono'
+            ? '#36d436'
+            : displayMode === 'cga'
+              ? '#ff55ff'
+              : displayMode === 'ega'
+                ? '#aaaaaa'
+                : preset === 'owlfly2'
+                  ? '#8b99a8'
+                  : preset === 'falcon4'
+                    ? '#6d7564'
+                    : preset === 'f15'
+                      ? '#8f7d5e'
+                      : '#aaaaaa',
         'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 22],
         'fill-extrusion-opacity': 1,
       },
@@ -766,17 +796,49 @@ export function resolveMapStyle(
 }
 
 /**
- * Unified interface-wide pixel grid unit:
- * - SCALED: 2x2 CSS pixels across the entire app (map vectors, labels, icons, fonts, borders)
- * - HD SCALED: 1x1 CSS pixels across the entire app
+ * Unified interface-wide integer CRT pixel grid (CSS pixels per virtual CRT pixel):
+ * - 320x200: 4x4 CSS pixels (CGA Mode 4 low-res)
+ * - 640x350: 3x3 CSS pixels (EGA Mode 10h)
+ * - 720x348: 2x3 CSS pixels (Hercules HGC rectangular monochrome CRT)
+ * - 640x480: 2x2 CSS pixels (VGA Mode 12h)
+ * - 800x600: 1x1 CSS pixels (SVGA)
+ * - 1024x768: 1x1 CSS pixels (or 1:1 physical Retina device pixels on HiDPI screens)
  */
 export function getPixelGrid(
   _displayMode: DisplayMode,
   resolutionMode: ResolutionMode,
   _preset?: MapStylePreset
 ): { x: number; y: number } {
-  if (resolutionMode === 'hd') return { x: 1, y: 1 };
-  return { x: 2, y: 2 };
+  switch (resolutionMode) {
+    case '320x200':
+      return { x: 4, y: 4 };
+    case '640x350':
+      return { x: 3, y: 3 };
+    case '720x348':
+      return { x: 2, y: 3 };
+    case '640x480':
+      return { x: 2, y: 2 };
+    case '800x600':
+    case '1024x768':
+      return { x: 1, y: 1 };
+  }
+}
+
+export function getResolutionLodBias(resolutionMode: ResolutionMode): number {
+  switch (resolutionMode) {
+    case '320x200':
+      return -1.1;
+    case '640x350':
+      return -0.5;
+    case '720x348':
+      return -0.4;
+    case '640x480':
+      return 0;
+    case '800x600':
+      return 0.3;
+    case '1024x768':
+      return 0.7;
+  }
 }
 
 export function getTargetPixelRatio(
@@ -784,6 +846,10 @@ export function getTargetPixelRatio(
   resolutionMode: ResolutionMode,
   preset?: MapStylePreset
 ): number {
+  if (resolutionMode === '1024x768') {
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    return dpr >= 2 ? 2 : 1;
+  }
   const grid = getPixelGrid(displayMode, resolutionMode, preset);
   return 1 / grid.x;
 }

@@ -11,6 +11,7 @@ import {
   getEmulatorPalette,
   getLabelColors,
   getPixelGrid,
+  getResolutionLodBias,
   getTargetPixelRatio,
   resolveMapStyle,
 } from '../lib/mapStyles';
@@ -112,8 +113,50 @@ function buildRgb555Lut(palette: Array<[number, number, number, string]>): Uint3
   return lut;
 }
 
+function buildMonoPhosphorLut(): Uint32Array {
+  const lut = new Uint32Array(32768);
+  const c0 = (255 << 24) | (0 << 16) | (0 << 8) | 0; // #000000 CRT off
+  const c1 = (255 << 24) | (24 << 16) | (120 << 8) | 24; // #187818 low P39 phosphor
+  const c2 = (255 << 24) | (54 << 16) | (212 << 8) | 54; // #36d436 normal P39 phosphor
+  const c3 = (255 << 24) | (125 << 16) | (255 << 8) | 125; // #7dff7d high-intensity P39 phosphor
+  for (let r5 = 0; r5 < 32; r5++) {
+    const r = (r5 << 3) | (r5 >> 2);
+    for (let g5 = 0; g5 < 32; g5++) {
+      const g = (g5 << 3) | (g5 >> 2);
+      for (let b5 = 0; b5 < 32; b5++) {
+        const b = (b5 << 3) | (b5 >> 2);
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        lut[(r5 << 10) | (g5 << 5) | b5] =
+          luma < 14 ? c0 : luma < 84 ? c1 : luma < 164 ? c2 : c3;
+      }
+    }
+  }
+  return lut;
+}
+
+function buildVga256Palette(): Array<[number, number, number, string]> {
+  const pal: Array<[number, number, number, string]> = [...EGA_PALETTE_RGB];
+  // 16-step IBM VGA 6-bit DAC grayscale ramp (registers 16..31)
+  const grays = [0, 20, 28, 36, 44, 52, 60, 68, 76, 88, 100, 116, 136, 160, 192, 252];
+  for (const g of grays) {
+    pal.push([g, g, g, '#000000']);
+  }
+  // 6x6x6 6-bit VGA DAC color cube (registers 32..247, 6-bit stepped values)
+  const steps = [0, 52, 100, 152, 204, 252];
+  for (const r of steps) {
+    for (const g of steps) {
+      for (const b of steps) {
+        pal.push([r, g, b, '#000000']);
+      }
+    }
+  }
+  return pal;
+}
+
+const MONO_LUT = buildMonoPhosphorLut();
 const CGA_LUT = buildRgb555Lut(CGA_PALETTE_RGB);
 const EGA_LUT = buildRgb555Lut(EGA_PALETTE_RGB);
+const VGA_256_LUT = buildRgb555Lut(buildVga256Palette());
 
 function nearestAnsiColor(r: number, g: number, b: number): string {
   let best = '#000000';
@@ -371,11 +414,12 @@ function isMajorTrainStation(
 function collectProgressiveMapLabels(
   map: MapLibreMap,
   isMixedCase: boolean,
-  showTrainStations: boolean
+  showTrainStations: boolean,
+  lodBias = 0
 ): ProgressiveLabelItem[] {
   if (!map.isStyleLoaded() || !map.getSource('openmaptiles')) return [];
 
-  const zoom = map.getZoom();
+  const zoom = map.getZoom() + lodBias;
   const items: ProgressiveLabelItem[] = [];
   const format = (raw: string) => (isMixedCase ? raw.trim() : normalizeAsciiUpper(raw.trim()));
 
@@ -778,7 +822,10 @@ export function MapView({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const nextProjection = stylePreset === 'encarta98' && displayMode === 'vga' ? 'globe' : 'mercator';
+    const nextProjection =
+      stylePreset === 'encarta98' && (displayMode === 'vga' || displayMode === 'svga')
+        ? 'globe'
+        : 'mercator';
     const applyProj = () => {
       if (map.isStyleLoaded()) {
         map.setProjection({ type: nextProjection });
@@ -816,7 +863,7 @@ export function MapView({
     let wheelAccum = 0;
     let lastWheelStepAt = 0;
 
-    const getStep = () => getPixelGrid(displayMode, resolutionMode, stylePreset).x;
+    const getGrid = () => getPixelGrid(displayMode, resolutionMode, stylePreset);
 
     const onPointerDown = (e: PointerEvent) => {
       // Allow right-click (button 2) or Ctrl+click through to MapLibre dragRotate
@@ -871,9 +918,9 @@ export function MapView({
       }
 
       if (dragging) {
-        const step = getStep();
-        const dx = Math.round(rawDx / step) * step;
-        const dy = Math.round(rawDy / step) * step;
+        const g = getGrid();
+        const dx = Math.round(rawDx / g.x) * g.x;
+        const dy = Math.round(rawDy / g.y) * g.y;
         if (dx !== dragOffset.dx || dy !== dragOffset.dy) {
           dragOffset = { dx, dy };
           if (vramStageRef.current) {
@@ -992,15 +1039,26 @@ export function MapView({
     const ctx = hwCanvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
 
-    const lut = displayMode === 'cga' ? CGA_LUT : displayMode === 'ega' ? EGA_LUT : null;
+    const lut =
+      displayMode === 'mono'
+        ? MONO_LUT
+        : displayMode === 'cga'
+          ? CGA_LUT
+          : displayMode === 'ega'
+            ? EGA_LUT
+            : displayMode === 'vga'
+              ? VGA_256_LUT
+              : null; // SVGA = 24-bit VESA TrueColor
     const activePal = getEmulatorPalette(stylePreset, displayMode, colorScheme);
     const scanBeamAbgr = hexToAbgr32(activePal.roadMajor);
     const gridTickAbgr =
-      displayMode === 'cga'
-        ? hexToAbgr32('#55ffff')
-        : displayMode === 'ega'
-          ? hexToAbgr32('#00aaaa')
-          : hexToAbgr32(colorScheme === 'dark' ? '#1e382b' : '#c9d4ce');
+      displayMode === 'mono'
+        ? hexToAbgr32('#187818')
+        : displayMode === 'cga'
+          ? hexToAbgr32('#55ffff')
+          : displayMode === 'ega'
+            ? hexToAbgr32('#00aaaa')
+            : hexToAbgr32(colorScheme === 'dark' ? '#1e382b' : '#c9d4ce');
 
     let rafId = 0;
     let scanRafId = 0;
@@ -1016,12 +1074,17 @@ export function MapView({
       if (!w || !h || !src.width || !src.height || !sctx) return null;
 
       const curGrid = getPixelGrid(displayMode, resolutionMode, stylePreset);
-      const baseStep = curGrid.x;
-      const cols = Math.max(32, Math.floor(w / baseStep));
-      const rows = Math.max(24, Math.floor(h / baseStep));
+      const targetRatio = getTargetPixelRatio(displayMode, resolutionMode, stylePreset);
+      const isHiDpi = targetRatio > 1;
+      const cols = isHiDpi
+        ? Math.min(src.width, Math.round(w * targetRatio))
+        : Math.max(32, Math.floor(w / curGrid.x));
+      const rows = isHiDpi
+        ? Math.min(src.height, Math.round(h * targetRatio))
+        : Math.max(24, Math.floor(h / curGrid.y));
 
-      hwCanvas.style.width = `${cols * baseStep}px`;
-      hwCanvas.style.height = `${rows * baseStep}px`;
+      hwCanvas.style.width = isHiDpi ? `${w}px` : `${cols * curGrid.x}px`;
+      hwCanvas.style.height = isHiDpi ? `${h}px` : `${rows * curGrid.y}px`;
 
       if (hwCanvas.width !== cols || hwCanvas.height !== rows) {
         hwCanvas.width = cols;
@@ -1034,9 +1097,17 @@ export function MapView({
       }
       sctx.imageSmoothingEnabled = false;
       sctx.clearRect(0, 0, cols, rows);
-      const copyW = Math.min(cols, src.width);
-      const copyH = Math.min(rows, src.height);
-      sctx.drawImage(src, 0, 0, copyW, copyH, 0, 0, copyW, copyH);
+
+      if (curGrid.x !== curGrid.y && !isHiDpi) {
+        // Rectangular CRT pixels (e.g. Hercules 720x348 2x3 aspect): nearest-neighbor vertical step
+        const copyW = Math.min(cols, src.width);
+        const srcH = Math.min(src.height, Math.round((rows * curGrid.y) / curGrid.x));
+        sctx.drawImage(src, 0, 0, copyW, srcH, 0, 0, copyW, rows);
+      } else {
+        const copyW = Math.min(cols, src.width);
+        const copyH = Math.min(rows, src.height);
+        sctx.drawImage(src, 0, 0, copyW, copyH, 0, 0, copyW, copyH);
+      }
 
       const img = sctx.getImageData(0, 0, cols, rows);
       const data = img.data;
@@ -1051,10 +1122,11 @@ export function MapView({
       }
 
       if (stylePreset !== 'gmaps2005') {
-        const tickInterval = Math.round(64 / baseStep);
-        for (let gy = tickInterval; gy < rows; gy += tickInterval) {
+        const tickX = isHiDpi ? Math.round(64 * targetRatio) : Math.max(8, Math.round(64 / curGrid.x));
+        const tickY = isHiDpi ? Math.round(64 * targetRatio) : Math.max(8, Math.round(64 / curGrid.y));
+        for (let gy = tickY; gy < rows; gy += tickY) {
           const rowOff = gy * cols;
-          for (let gx = tickInterval; gx < cols; gx += tickInterval) {
+          for (let gx = tickX; gx < cols; gx += tickX) {
             u32[rowOff + gx] = gridTickAbgr;
           }
         }
@@ -1195,17 +1267,17 @@ export function MapView({
     const [hr, hg, hb] = parseHexRgb(haloColor);
 
     const isModernMixedCase =
-      displayMode === 'vga' && (stylePreset === 'gmaps2005' || stylePreset === 'encarta98');
+      displayMode === 'svga' && (stylePreset === 'gmaps2005' || stylePreset === 'encarta98');
 
     // Exact 1:1 native ROM bitmap sizes (16px for 8x16/9x16 fonts, 14px for EGA 8x14) — zero fractional scaling
     const fontSpec =
-      displayMode === 'cga'
+      displayMode === 'mono' || displayMode === 'cga'
         ? '16px "IBM QBasic 9x16", monospace'
         : displayMode === 'ega'
           ? '14px "IBM EGA 8x14", monospace'
-          : stylePreset === 'gmaps2005'
+          : displayMode === 'svga' && stylePreset === 'gmaps2005'
             ? '700 16px Arial, Helvetica, sans-serif'
-            : stylePreset === 'encarta98'
+            : displayMode === 'svga' && stylePreset === 'encarta98'
               ? '700 16px Georgia, "Times New Roman", serif'
               : '16px "IBM VGA 8x16", monospace';
 
@@ -1287,12 +1359,14 @@ export function MapView({
       if (!w || !h) return;
 
       const curGrid = getPixelGrid(displayMode, resolutionMode, stylePreset);
-      const step = curGrid.x;
-      const cols = Math.max(32, Math.floor(w / step));
-      const rows = Math.max(24, Math.floor(h / step));
+      const stepX = curGrid.x;
+      const stepY = curGrid.y;
+      const isLowResGrid = stepX > 1 || stepY > 1;
+      const cols = Math.max(32, Math.floor(w / stepX));
+      const rows = Math.max(24, Math.floor(h / stepY));
 
-      canvas.style.width = `${cols * step}px`;
-      canvas.style.height = `${rows * step}px`;
+      canvas.style.width = `${cols * stepX}px`;
+      canvas.style.height = `${rows * stepY}px`;
       if (canvas.width !== cols || canvas.height !== rows) {
         canvas.width = cols;
         canvas.height = rows;
@@ -1311,14 +1385,15 @@ export function MapView({
         return;
       }
 
-      const sorted = collectProgressiveMapLabels(map, isModernMixedCase, showTrainStations);
+      const lodBias = getResolutionLodBias(resolutionMode);
+      const sorted = collectProgressiveMapLabels(map, isModernMixedCase, showTrainStations, lodBias);
       const seen = new Set<string>();
       const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
       const placedStations: Array<{ x: number; y: number }> = [];
 
-      // When step > 1 (SCALED 2x2 grid), plot directly into a cols x rows Uint32Array buffer
-      // so every glyph dot, halo dot, and station square is an exact 2x2 CSS pixel block on the map lattice!
-      if (step > 1) {
+      // When stepX > 1 or stepY > 1 (320x200, 640x350, 720x348, 640x480), plot directly into cols x rows
+      // so every glyph dot, halo dot, and crosshair shares the exact CRT pixel lattice!
+      if (isLowResGrid) {
         const img = ctx.createImageData(cols, rows);
         const u32 = new Uint32Array(img.data.buffer);
         const haloAbgr = hexToAbgr32(haloColor);
@@ -1337,8 +1412,8 @@ export function MapView({
             if (nearSameHub) continue;
           }
 
-          const cellX = Math.round(pt.x / step);
-          const cellY = Math.round(pt.y / step);
+          const cellX = Math.round(pt.x / stepX);
+          const cellY = Math.round(pt.y / stepY);
           const labelCellY = item.kind === 'station' ? cellY - 7 : cellY;
 
           const dims = measureBitmapTextCells(upper);
@@ -1391,15 +1466,15 @@ export function MapView({
         const routeAbgr = hexToAbgr32(pal.routeLine);
         for (const sp of savedPlaces) {
           const pt = map.project([sp.coords.lng, sp.coords.lat]);
-          plotCrosshairToU32(u32, cols, rows, Math.round(pt.x / step), Math.round(pt.y / step), 4, savedAbgr, haloAbgr);
+          plotCrosshairToU32(u32, cols, rows, Math.round(pt.x / stepX), Math.round(pt.y / stepY), 4, savedAbgr, haloAbgr);
         }
         if (userLocation) {
           const pt = map.project([userLocation.lng, userLocation.lat]);
-          plotCrosshairToU32(u32, cols, rows, Math.round(pt.x / step), Math.round(pt.y / step), 5, routeAbgr, haloAbgr);
+          plotCrosshairToU32(u32, cols, rows, Math.round(pt.x / stepX), Math.round(pt.y / stepY), 5, routeAbgr, haloAbgr);
         }
         if (selectedPlace) {
           const pt = map.project([selectedPlace.coords.lng, selectedPlace.coords.lat]);
-          plotCrosshairToU32(u32, cols, rows, Math.round(pt.x / step), Math.round(pt.y / step), 6, routeAbgr, haloAbgr);
+          plotCrosshairToU32(u32, cols, rows, Math.round(pt.x / stepX), Math.round(pt.y / stepY), 6, routeAbgr, haloAbgr);
         }
 
         ctx.putImageData(img, 0, 0);
@@ -1758,13 +1833,11 @@ export function MapView({
     if (!map) return;
 
     const palette = getEmulatorPalette(stylePreset, displayMode, colorScheme);
-    const px = getPixelGrid(displayMode, resolutionMode, stylePreset).x;
-    const casingWidth = Number(
-      ((displayMode === 'cga' || displayMode === 'ega' ? 3.1 : 5.1) * px).toFixed(2)
-    );
-    const lineWidth = Number(
-      ((displayMode === 'cga' || displayMode === 'ega' ? 1.15 : 3.05) * px).toFixed(2)
-    );
+    const px = 1 / getTargetPixelRatio(displayMode, resolutionMode, stylePreset);
+    const isIndexedHw =
+      displayMode === 'mono' || displayMode === 'cga' || displayMode === 'ega';
+    const casingWidth = Number(((isIndexedHw ? 3.1 : 5.1) * px).toFixed(2));
+    const lineWidth = Number(((isIndexedHw ? 1.15 : 3.05) * px).toFixed(2));
 
     const syncRoute = () => {
       if (!map.isStyleLoaded()) return;

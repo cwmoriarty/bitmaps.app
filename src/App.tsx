@@ -24,17 +24,20 @@ import {
   subscribeSavedPlaces,
 } from './lib/firebase';
 import { useColorScheme } from './lib/theme';
-import type {
-  DisplayMode,
-  LngLat,
-  MapStylePreset,
-  Place,
-  RecentSearch,
-  ResolutionMode,
-  RouteResult,
-  SavedPlace,
-  SavedPlaceTag,
-  TravelMode,
+import {
+  CRT_RESOLUTIONS,
+  DISPLAY_MODES,
+  MAX_RESOLUTION_FOR_DISPLAY,
+  type DisplayMode,
+  type LngLat,
+  type MapStylePreset,
+  type Place,
+  type RecentSearch,
+  type ResolutionMode,
+  type RouteResult,
+  type SavedPlace,
+  type SavedPlaceTag,
+  type TravelMode,
 } from './types/map';
 
 const LOCAL_SAVED_KEY = 'bitmaps-saved-places';
@@ -145,13 +148,24 @@ function readInitialUrlParams() {
     }
   }
 
+  const display: DisplayMode =
+    displayParam && (DISPLAY_MODES as readonly string[]).includes(displayParam)
+      ? displayParam
+      : 'vga';
+
+  let res: ResolutionMode = MAX_RESOLUTION_FOR_DISPLAY[display];
+  if (resParam && CRT_RESOLUTIONS.some((r) => r.id === resParam)) {
+    res = resParam as ResolutionMode;
+  } else if ((resParam as string | null) === 'scaled') {
+    res = '640x480';
+  } else if ((resParam as string | null) === 'hd') {
+    res = '1024x768';
+  }
+
   return {
     preset: modeParam && VALID_PRESETS.includes(modeParam) ? modeParam : ('tiger' as MapStylePreset),
-    display:
-      displayParam === 'cga' || displayParam === 'ega' || displayParam === 'vga'
-        ? displayParam
-        : ('vga' as DisplayMode),
-    res: resParam === 'hd' || resParam === 'scaled' ? resParam : ('scaled' as ResolutionMode),
+    display,
+    res,
     ansi: ansiParam === '1' || ansiParam === 'true',
     showTrains,
     center,
@@ -204,6 +218,12 @@ export function App() {
 
   const markInteracted = useCallback(() => {
     setHasInteracted(true);
+  }, []);
+
+  // Selecting a graphics adapter (*GA / Mono) defaults CRT resolution to the highest resolution that mode supports
+  const handleSelectDisplayMode = useCallback((nextDisplay: DisplayMode) => {
+    setDisplayMode(nextDisplay);
+    setResolutionMode(MAX_RESOLUTION_FOR_DISPLAY[nextDisplay]);
   }, []);
 
   // Hide cwmoriarty.com (.libleft) immediately once ANYTHING on the interface is clicked, tapped, scrolled, or typed
@@ -662,7 +682,7 @@ export function App() {
           )}
           {/* Classic 2005 Google Maps Top-Left Pan Pad & Zoom Ladder */}
           {stylePreset === 'gmaps2005' &&
-            displayMode === 'vga' &&
+            (displayMode === 'vga' || displayMode === 'svga') &&
             !directionsOpen &&
             !selectedPlace && (
               <GoogleMaps2005NavWidget
@@ -678,7 +698,9 @@ export function App() {
       {!isFlightSimActive && (
         <CompassRose
           mapRef={mapRef}
-          showZoomButtons={!(stylePreset === 'gmaps2005' && displayMode === 'vga')}
+          showZoomButtons={
+            !(stylePreset === 'gmaps2005' && (displayMode === 'vga' || displayMode === 'svga'))
+          }
           onUserInteract={markInteracted}
         />
       )}
@@ -732,7 +754,7 @@ export function App() {
         }}
         onDeleteSavedPlace={handleDeleteSavedPlace}
         onChangeStylePreset={setStylePreset}
-        onChangeDisplayMode={setDisplayMode}
+        onChangeDisplayMode={handleSelectDisplayMode}
         onChangeResolutionMode={setResolutionMode}
         onToggleAnsiMode={() => setAnsiMode((a) => !a)}
         onToggleTrainStations={() =>

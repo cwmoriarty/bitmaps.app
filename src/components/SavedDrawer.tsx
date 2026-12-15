@@ -1,14 +1,17 @@
 import type { User } from 'firebase/auth';
 import { isFirebaseConfigured } from '../lib/firebase';
 import type { ColorScheme } from '../lib/theme';
-import type {
-  DisplayMode,
-  MapStylePreset,
-  Place,
-  RecentSearch,
-  ResolutionMode,
-  SavedPlace,
-  SavedPlaceTag,
+import {
+  CRT_RESOLUTIONS,
+  DISPLAY_MODES,
+  MAX_RESOLUTION_FOR_DISPLAY,
+  type DisplayMode,
+  type MapStylePreset,
+  type Place,
+  type RecentSearch,
+  type ResolutionMode,
+  type SavedPlace,
+  type SavedPlaceTag,
 } from '../types/map';
 import { Google2005Logo } from './GoogleMaps2005Controls';
 import { PixelIcon } from './PixelIcon';
@@ -89,8 +92,9 @@ export function SavedDrawer({
 }: SavedDrawerProps) {
   if (!open) return null;
 
-  const isGMaps2005 = stylePreset === 'gmaps2005' && displayMode === 'vga';
-  const isBasic = stylePreset === 'basic' && displayMode === 'vga';
+  const isGMaps2005 =
+    stylePreset === 'gmaps2005' && (displayMode === 'vga' || displayMode === 'svga');
+  const isBasic = stylePreset === 'basic' && (displayMode === 'vga' || displayMode === 'svga');
 
   return (
     <>
@@ -198,15 +202,16 @@ export function SavedDrawer({
             )}
 
             <p className="section-label" style={{ marginTop: 12 }}>
-              Display Hardware (Font &amp; Colors)
+              Graphics Adapter (Colors)
             </p>
-            <div className="mode-tabs">
-              {(['cga', 'ega', 'vga'] as DisplayMode[]).map((mode) => (
+            <div className="adapter-tabs">
+              {DISPLAY_MODES.map((mode) => (
                 <button
                   key={mode}
                   type="button"
                   className={`mode-tab ${displayMode === mode ? 'active' : ''}`}
                   onClick={() => onChangeDisplayMode(mode)}
+                  title={`${mode.toUpperCase()} colors (defaults to ${MAX_RESOLUTION_FOR_DISPLAY[mode]})`}
                 >
                   {mode.toUpperCase()}
                 </button>
@@ -214,23 +219,19 @@ export function SavedDrawer({
             </div>
 
             <p className="section-label" style={{ marginTop: 12 }}>
-              Resolution Scaling
+              CRT Resolution
             </p>
             <div className="pill-group">
-              <button
-                type="button"
-                className={`mode-tab ${resolutionMode === 'scaled' ? 'active' : ''}`}
-                onClick={() => onChangeResolutionMode('scaled')}
-              >
-                SCALED
-              </button>
-              <button
-                type="button"
-                className={`mode-tab ${resolutionMode === 'hd' ? 'active' : ''}`}
-                onClick={() => onChangeResolutionMode('hd')}
-              >
-                HD SCALED
-              </button>
+              {CRT_RESOLUTIONS.map((res) => (
+                <button
+                  key={res.id}
+                  type="button"
+                  className={`mode-tab ${resolutionMode === res.id ? 'active' : ''}`}
+                  onClick={() => onChangeResolutionMode(res.id)}
+                >
+                  {res.label}
+                </button>
+              ))}
             </div>
 
             <p className="section-label" style={{ marginTop: 12 }}>

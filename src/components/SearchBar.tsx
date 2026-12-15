@@ -162,7 +162,8 @@ export function SearchBar({
     }
   };
 
-  const isGMaps2005 = stylePreset === 'gmaps2005' && displayMode === 'vga';
+  const isGMaps2005 =
+    stylePreset === 'gmaps2005' && (displayMode === 'vga' || displayMode === 'svga');
 
   return (
     <div className="search-wrap" ref={wrapRef}>

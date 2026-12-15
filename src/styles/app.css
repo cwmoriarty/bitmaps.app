@@ -88,34 +88,53 @@ body,
   font-smooth: never;
 }
 
-/* Unified Pixel Grid Unit: 2px in SCALED (2x2 glyph/icon/map/border pixels), 1px in HD SCALED */
-.app-shell[data-resolution='scaled'] {
+/* Unified CRT Resolution Pixel Grid Unit:
+   - 320x200 / 640x350 / 720x348 / 640x480: 2px UI border/icon grid + 2x2-pixel DOS bitmap font
+   - 800x600 / 1024x768: 1px hairline workstation grid + 1:1 native ROM / SVGA fonts */
+.app-shell[data-resolution='320x200'],
+.app-shell[data-resolution='640x350'],
+.app-shell[data-resolution='720x348'],
+.app-shell[data-resolution='640x480'] {
   --px: 2px;
 }
 
-.app-shell[data-resolution='hd'] {
+.app-shell[data-resolution='800x600'],
+.app-shell[data-resolution='1024x768'] {
   --px: 1px;
 }
 
-/* In SCALED (2x2 grid), use 2x2-pixel IBM CGA-2y bitmap font at 16px (every glyph stroke = 2x2 CSS pixels!) */
-.app-shell[data-resolution='scaled'][data-display='cga'],
-.app-shell[data-resolution='scaled'][data-display='ega'],
-.app-shell[data-resolution='scaled'][data-display='vga']:not([data-mode='gmaps2005']):not([data-mode='encarta98']):not([data-mode='basic']) {
+/* Low/mid CRT resolutions use 2x2-pixel IBM CGA-2y bitmap font at 16px (every glyph stroke = 2x2 CSS pixels!) */
+.app-shell:is(
+    [data-resolution='320x200'],
+    [data-resolution='640x350'],
+    [data-resolution='720x348'],
+    [data-resolution='640x480']
+  ):is([data-display='mono'], [data-display='cga'], [data-display='ega'], [data-display='vga']):not([data-mode='basic']) {
   font-family: 'IBM CGA 2x2', ui-monospace, monospace;
   --ui-font-size: 16px;
   --ui-line-height: 20px;
 }
 
+/* VGA (256-color DOS / Win 3.1) always uses IBM BIOS bitmap font even in Encarta 98 / GMaps 05; SVGA unlocks TrueColor + Arial/Georgia */
+.app-shell[data-display='vga']:is([data-resolution='800x600'], [data-resolution='1024x768']):not([data-mode='basic']) {
+  font-family: 'IBM VGA 8x16', ui-monospace, monospace;
+  --ui-font-size: 16px;
+  --ui-line-height: 20px;
+}
+
 /* Disable synthetic faux-bolding on 1-bit BIOS bitmap fonts so glyphs never double-stamp off-grid */
+.app-shell[data-display='mono'] *,
 .app-shell[data-display='cga'] *,
 .app-shell[data-display='ega'] *,
-.app-shell[data-display='vga']:not([data-mode='gmaps2005']):not([data-mode='encarta98']) * {
+.app-shell[data-display='vga'] *,
+.app-shell[data-display='svga']:not([data-mode='gmaps2005']):not([data-mode='encarta98']) * {
   font-weight: 400 !important;
   letter-spacing: 0px !important;
 }
 
-/* Display hardware modes: VGA (8x16 BIOS), EGA (8x14 BIOS, 16-color), CGA (8x8-2y BIOS, 4-color) */
-.app-shell[data-display='vga'] {
+/* Display hardware modes: SVGA/VGA (8x16 BIOS), EGA (8x14 BIOS), CGA/Mono (9x16 BIOS) */
+.app-shell[data-display='vga'],
+.app-shell[data-display='svga'] {
   font-family: 'IBM VGA 8x16', ui-monospace, monospace;
 }
 
@@ -124,7 +143,7 @@ body,
    ========================================================================== */
 
 /* 1. TIGER (1990 US Census Bureau LandView DOS/Win3.0 GIS) */
-.app-shell[data-display='vga'][data-mode='tiger'] {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='tiger'] {
   --accent: light-dark(#9e2a2b, #e05a5b);
   --accent-hover: light-dark(#7d2021, #f07172);
   --accent-tint: light-dark(#efe3df, #261415);
@@ -138,7 +157,7 @@ body,
 }
 
 /* 2. ENCARTA 98 (1997 Microsoft Encarta 98 Virtual Globe Multimedia CD-ROM) */
-.app-shell[data-display='vga'][data-mode='encarta98'] {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='encarta98'] {
   font-family: Georgia, 'Times New Roman', serif;
   --accent: #b8892e;
   --accent-hover: #cfa042;
@@ -156,17 +175,17 @@ body,
   --shadow: calc(var(--px) * 2) calc(var(--px) * 2) 0 #070a0c;
 }
 
-.app-shell[data-display='vga'][data-mode='encarta98'] .btn,
-.app-shell[data-display='vga'][data-mode='encarta98'] .mode-tab,
-.app-shell[data-display='vga'][data-mode='encarta98'] .panel-title,
-.app-shell[data-display='vga'][data-mode='encarta98'] .brand-mark,
-.app-shell[data-display='vga'][data-mode='encarta98'] .section-label {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='encarta98'] .btn,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='encarta98'] .mode-tab,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='encarta98'] .panel-title,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='encarta98'] .brand-mark,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='encarta98'] .section-label {
   text-transform: none;
   letter-spacing: 0px;
 }
 
 /* 3. ARC/INFO (1991 ESRI ARC/INFO Workstation UNIX X11 / Tektronix 4105 Wireframe Terminal) */
-.app-shell[data-display='vga'][data-mode='arcinfo'] {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] {
   --accent: #ff00ff;
   --accent-hover: #ffff00;
   --accent-tint: #002424;
@@ -183,31 +202,31 @@ body,
   --shadow: none;
 }
 
-.app-shell[data-display='vga'][data-mode='arcinfo'] .search-bar,
-.app-shell[data-display='vga'][data-mode='arcinfo'] .search-results,
-.app-shell[data-display='vga'][data-mode='arcinfo'] .floating-panel,
-.app-shell[data-display='vga'][data-mode='arcinfo'] .drawer,
-.app-shell[data-display='vga'][data-mode='arcinfo'] .icon-btn,
-.app-shell[data-display='vga'][data-mode='arcinfo'] .btn,
-.app-shell[data-display='vga'][data-mode='arcinfo'] .mode-tab,
-.app-shell[data-display='vga'][data-mode='arcinfo'] .search-input,
-.app-shell[data-display='vga'][data-mode='arcinfo'] .text-input,
-.app-shell[data-display='vga'][data-mode='arcinfo'] .route-input-row,
-.app-shell[data-display='vga'][data-mode='arcinfo'] .list-card,
-.app-shell[data-display='vga'][data-mode='arcinfo'] .maplibregl-ctrl-group {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .search-bar,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .search-results,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .floating-panel,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .drawer,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .icon-btn,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .btn,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .mode-tab,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .search-input,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .text-input,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .route-input-row,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .list-card,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .maplibregl-ctrl-group {
   border: var(--px) solid #00ffff !important;
   box-shadow: none !important;
 }
 
-.app-shell[data-display='vga'][data-mode='arcinfo'] .panel-header,
-.app-shell[data-display='vga'][data-mode='arcinfo'] .drawer-header {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .panel-header,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .drawer-header {
   background: #000000;
   color: #ffff00;
   border-bottom: var(--px) solid #ff00ff;
 }
 
 /* 4. GMAPS 05 (February 2005 Google Maps Web Beta) */
-.app-shell[data-display='vga'][data-mode='gmaps2005'] {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] {
   font-family: Arial, Helvetica, sans-serif;
   --accent: #3366cc;
   --accent-hover: #254e9e;
@@ -225,58 +244,58 @@ body,
   --shadow: 0 2px 5px rgba(0, 0, 0, 0.22);
 }
 
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .search-bar,
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .search-results,
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .floating-panel,
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .drawer,
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .icon-btn,
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .btn,
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .mode-tab,
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .search-input,
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .text-input,
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .route-input-row,
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .list-card,
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .maplibregl-ctrl-group {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .search-bar,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .search-results,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .floating-panel,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .drawer,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .icon-btn,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .btn,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .mode-tab,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .search-input,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .text-input,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .route-input-row,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .list-card,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .maplibregl-ctrl-group {
   border: 1px solid #999999 !important;
 }
 
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .panel-header,
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .drawer-header {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .panel-header,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .drawer-header {
   background: #e5ecf9;
   color: #1a3d80;
   border-bottom: 1px solid #7aa1e6;
 }
 
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .btn,
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .mode-tab,
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .panel-title,
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .brand-mark,
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .section-label {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .btn,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .mode-tab,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .panel-title,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .brand-mark,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .section-label {
   text-transform: none;
   letter-spacing: 0;
 }
 
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .section-label {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .section-label {
   background: #e5ecf9;
   color: #000000;
   border-top: 1px solid #3366cc;
   padding: 3px 6px;
 }
 
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .mode-tab {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .mode-tab {
   background: #f4f4f4;
   color: #0000cc;
   text-decoration: underline;
 }
 
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .mode-tab.active {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .mode-tab.active {
   background: #e5ecf9;
   color: #000000;
   border-color: #3366cc !important;
   text-decoration: none;
 }
 
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .maplibregl-ctrl-bottom-right {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .maplibregl-ctrl-bottom-right {
   display: none !important;
 }
 
@@ -475,7 +494,7 @@ body,
 }
 
 /* 5. BASIC PRINT (1970s/80s Green-Bar Tractor-Feed Paper UI) */
-.app-shell[data-display='vga'][data-mode='basic'] {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] {
   font-family: 'Courier New', Courier, monospace;
   --accent: #2d6a4f;
   --accent-hover: #1e4a36;
@@ -493,31 +512,31 @@ body,
   --shadow: none;
 }
 
-.app-shell[data-display='vga'][data-mode='basic'] .search-bar,
-.app-shell[data-display='vga'][data-mode='basic'] .search-results,
-.app-shell[data-display='vga'][data-mode='basic'] .floating-panel,
-.app-shell[data-display='vga'][data-mode='basic'] .drawer,
-.app-shell[data-display='vga'][data-mode='basic'] .icon-btn,
-.app-shell[data-display='vga'][data-mode='basic'] .btn,
-.app-shell[data-display='vga'][data-mode='basic'] .mode-tab,
-.app-shell[data-display='vga'][data-mode='basic'] .search-input,
-.app-shell[data-display='vga'][data-mode='basic'] .text-input,
-.app-shell[data-display='vga'][data-mode='basic'] .route-input-row,
-.app-shell[data-display='vga'][data-mode='basic'] .list-card,
-.app-shell[data-display='vga'][data-mode='basic'] .maplibregl-ctrl-group {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] .search-bar,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] .search-results,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] .floating-panel,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] .drawer,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] .icon-btn,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] .btn,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] .mode-tab,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] .search-input,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] .text-input,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] .route-input-row,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] .list-card,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] .maplibregl-ctrl-group {
   border: var(--px) dashed #2d6a4f !important;
   box-shadow: none !important;
 }
 
-.app-shell[data-display='vga'][data-mode='basic'] .panel-header,
-.app-shell[data-display='vga'][data-mode='basic'] .drawer-header {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] .panel-header,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] .drawer-header {
   background: #dcebd5;
   color: #14261a;
   border-bottom: var(--px) dashed #2d6a4f;
 }
 
-.app-shell[data-display='vga'][data-mode='basic'] .drawer,
-.app-shell[data-display='vga'][data-mode='basic'] .floating-panel {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] .drawer,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] .floating-panel {
   background-image: repeating-linear-gradient(
     180deg,
     #f4f2e8 0px,
@@ -528,7 +547,7 @@ body,
 }
 
 /* 6. Flight Simulator Avionics UI Themes */
-.app-shell[data-display='vga'][data-mode='flightsim'] {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='flightsim'] {
   --accent: #0044aa;
   --accent-hover: #005ce6;
   --accent-tint: #d0d8e8;
@@ -542,7 +561,7 @@ body,
   --text-muted: #333333;
 }
 
-.app-shell[data-display='vga'][data-mode='battlehawks'] {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='battlehawks'] {
   --accent: #8f7a3e;
   --accent-hover: #a8904c;
   --accent-tint: #363b28;
@@ -556,9 +575,9 @@ body,
   --text-muted: #b8b28a;
 }
 
-.app-shell[data-display='vga'][data-mode='f15'],
-.app-shell[data-display='vga'][data-mode='falcon4'],
-.app-shell[data-display='vga'][data-mode='owlfly2'] {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='f15'],
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='falcon4'],
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='owlfly2'] {
   --accent: #00aa00;
   --accent-hover: #55ff55;
   --accent-tint: #0a2410;
@@ -607,6 +626,25 @@ body,
   --bevel-mid: #55ffff;
   --text: #ffffff;
   --text-muted: #55ffff;
+}
+
+.app-shell[data-display='mono'] {
+  font-family: 'IBM QBasic 9x16', ui-monospace, monospace;
+  font-size: var(--ui-font-size);
+  --accent: #36d436;
+  --accent-hover: #7dff7d;
+  --accent-tint: #0d2b0d;
+  --on-accent: #000000;
+  --surface: #000000;
+  --surface-solid: #000000;
+  --surface-muted: #000000;
+  --bevel-light: #7dff7d;
+  --bevel-dark: #187818;
+  --bevel-mid: #187818;
+  --border: #36d436;
+  --text: #7dff7d;
+  --text-muted: #36d436;
+  --danger: #7dff7d;
 }
 
 /* Always nearest-neighbor display on MapLibre WebGL canvas (both Scaled and HD Pixel-Vector) */
@@ -846,6 +884,10 @@ body,
   fill: var(--danger);
 }
 
+.app-shell[data-display='mono'] .compass-north-fill {
+  fill: #7dff7d;
+}
+
 .app-shell[data-display='cga'] .compass-north-fill {
   fill: #ff55ff;
 }
@@ -854,26 +896,26 @@ body,
   fill: #ff5555;
 }
 
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .compass-rose-btn {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .compass-rose-btn {
   background: #ffffff;
   color: #222222;
   border: var(--px) solid #777777;
   box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.2);
 }
 
-.app-shell[data-display='vga'][data-mode='gmaps2005'] .compass-rose-btn.is-angled {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='gmaps2005'] .compass-rose-btn.is-angled {
   border-color: #3366cc;
   background: #e5ecf9;
 }
 
-.app-shell[data-display='vga'][data-mode='basic'] .compass-rose-btn,
-.app-shell[data-display='vga'][data-mode='basic'] .pixel-zoom-btn {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] .compass-rose-btn,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] .pixel-zoom-btn {
   border: var(--px) dashed #2d6a4f;
   box-shadow: none;
 }
 
-.app-shell[data-display='vga'][data-mode='arcinfo'] .compass-rose-btn,
-.app-shell[data-display='vga'][data-mode='arcinfo'] .pixel-zoom-btn {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .compass-rose-btn,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .pixel-zoom-btn {
   border: var(--px) solid #00ffff;
   box-shadow: none;
 }
@@ -1184,6 +1226,16 @@ body,
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
+}
+
+.adapter-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+
+.adapter-tabs .mode-tab {
+  padding: 0 2px;
 }
 
 .mode-tab {
@@ -1680,6 +1732,11 @@ body,
 .fs-cockpit.bh-cockpit {
   background: #23261b;
   color: #e0d8b0;
+}
+
+.app-shell[data-display='mono'] .fs-sky-plane {
+  background: #000000 !important;
+  border-bottom: 2px solid #7dff7d !important;
 }
 
 .app-shell[data-display='cga'] .fs-sky-plane {

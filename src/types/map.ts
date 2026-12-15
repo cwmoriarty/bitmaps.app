@@ -59,5 +59,32 @@ export type MapStylePreset =
   | 'falcon4'
   | 'owlfly2'
   | 'pmtiles';
-export type DisplayMode = 'vga' | 'ega' | 'cga';
-export type ResolutionMode = 'scaled' | 'hd';
+export type DisplayMode = 'mono' | 'cga' | 'ega' | 'vga' | 'svga';
+
+export type ResolutionMode =
+  | '320x200'
+  | '640x350'
+  | '720x348'
+  | '640x480'
+  | '800x600'
+  | '1024x768';
+
+export const DISPLAY_MODES: readonly DisplayMode[] = ['mono', 'cga', 'ega', 'vga', 'svga'];
+
+export const CRT_RESOLUTIONS: ReadonlyArray<{ id: ResolutionMode; label: string }> = [
+  { id: '320x200', label: '320×200' },
+  { id: '640x350', label: '640×350' },
+  { id: '720x348', label: '720×348' },
+  { id: '640x480', label: '640×480' },
+  { id: '800x600', label: '800×600' },
+  { id: '1024x768', label: '1024×768' },
+];
+
+// Highest native resolution historically supported by each graphics adapter
+export const MAX_RESOLUTION_FOR_DISPLAY: Record<DisplayMode, ResolutionMode> = {
+  cga: '320x200',
+  ega: '640x350',
+  mono: '720x348',
+  vga: '640x480',
+  svga: '1024x768',
+};
