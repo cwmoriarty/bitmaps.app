@@ -102,13 +102,13 @@ export function SavedDrawer({
               <Google2005Logo />
             ) : (
               <>
-                <img src="/favicon.svg" alt="" width={20} height={20} />
+                <PixelIcon name="logo" size={16} />
                 <span>{SUITE_TITLES[stylePreset]}</span>
               </>
             )}
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close drawer">
-            {isGMaps2005 ? '×' : <PixelIcon name="close" size={16} />}
+            <PixelIcon name="close" size={16} />
           </button>
         </div>
 
@@ -287,7 +287,7 @@ export function SavedDrawer({
                       className="icon-btn"
                       onClick={() => onDeleteSavedPlace(place.id)}
                       aria-label={`Remove ${place.name}`}
-                      style={{ width: 30, height: 30 }}
+                      style={{ width: 32, height: 32 }}
                     >
                       <PixelIcon name="trash" size={16} />
                     </button>

@@ -206,6 +206,31 @@ export function App() {
     setHasInteracted(true);
   }, []);
 
+  // Hide cwmoriarty.com (.libleft) immediately once ANYTHING on the interface is clicked, tapped, scrolled, or typed
+  useEffect(() => {
+    if (hasInteracted) return;
+    const dismissOnAnyUse = (e: Event) => {
+      const target = e.target as Element | null;
+      if (target?.closest?.('.libleft')) {
+        window.setTimeout(() => setHasInteracted(true), 0);
+        return;
+      }
+      setHasInteracted(true);
+    };
+    window.addEventListener('pointerdown', dismissOnAnyUse, { capture: true });
+    window.addEventListener('mousedown', dismissOnAnyUse, { capture: true });
+    window.addEventListener('touchstart', dismissOnAnyUse, { capture: true, passive: true });
+    window.addEventListener('wheel', dismissOnAnyUse, { capture: true, passive: true });
+    window.addEventListener('keydown', dismissOnAnyUse, { capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', dismissOnAnyUse, { capture: true });
+      window.removeEventListener('mousedown', dismissOnAnyUse, { capture: true });
+      window.removeEventListener('touchstart', dismissOnAnyUse, { capture: true });
+      window.removeEventListener('wheel', dismissOnAnyUse, { capture: true });
+      window.removeEventListener('keydown', dismissOnAnyUse, { capture: true });
+    };
+  }, [hasInteracted]);
+
   // Resolve initial URL target address (?q=... or ?address=...) when opened without explicit lat/lon
   useEffect(() => {
     if (!initialUrl.query || initialUrl.hasCoords) return;
@@ -651,9 +676,13 @@ export function App() {
         </div>
       )}
 
-      {/* Pixel-vector cartographic compass rose: resets tilt & rotation to bird's-eye north-up */}
+      {/* Pixel-vector cartographic compass rose + zoom buttons: resets tilt & rotation to bird's-eye north-up */}
       {!isFlightSimActive && (
-        <CompassRose mapRef={mapRef} onUserInteract={markInteracted} />
+        <CompassRose
+          mapRef={mapRef}
+          showZoomButtons={!(stylePreset === 'gmaps2005' && displayMode === 'vga')}
+          onUserInteract={markInteracted}
+        />
       )}
 
       {/* DOS Flight Simulator / Battlehawks 1942 / F-15 Strike Eagle III / Falcon 4.0 cockpit */}

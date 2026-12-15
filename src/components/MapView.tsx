@@ -3,7 +3,9 @@ import maplibregl, { type Map as MapLibreMap, type Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   hexToAbgr32,
+  measureBitmapTextCells,
   normalizeAsciiUpper,
+  plotBitmapText,
 } from '../lib/bitmapFont';
 import {
   getEmulatorPalette,
@@ -550,7 +552,7 @@ function collectProgressiveMapLabels(
   return items;
 }
 
-function createCrosshairElement(fg: string, bg: string, size = 19, interactive = false): HTMLElement {
+function createCrosshairElement(fg: string, bg: string, size = 16, interactive = false): HTMLElement {
   const el = document.createElement(interactive ? 'button' : 'div');
   if (interactive) (el as HTMLButtonElement).type = 'button';
   el.style.width = `${size}px`;
@@ -559,10 +561,12 @@ function createCrosshairElement(fg: string, bg: string, size = 19, interactive =
   el.style.border = 'none';
   el.style.background = 'transparent';
   el.style.cursor = interactive ? 'pointer' : 'default';
-  el.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 17 17" shape-rendering="crispEdges">
-    <path d="M7 0h3v5h2v2h5v3h-5v2h-2v5H7v-5H5v-2H0V7h5V5h2z" fill="${bg}"/>
-    <path d="M8 1h1v5h2v2h5v1h-5v2H9v5H8v-5H6V9H1V8h5V6h2z" fill="${fg}"/>
-    <rect x="7" y="7" width="3" height="3" fill="${fg}"/>
+  // Strictly 2x2 even-coordinate pixel blocks inside 16x16 viewBox (1:1 at 16px, 2:1 at 32px)
+  el.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 16 16" shape-rendering="crispEdges">
+    <path d="M6 0h4v4h2v2h4v4h-4v2h-2v4H6v-4H4v-2H0V6h4V4h2z" fill="${bg}"/>
+    <path d="M6 2h4v4h4v4h-4v4H6v-4H2V6h4z" fill="${fg}"/>
+    <rect x="6" y="6" width="4" height="4" fill="${bg}"/>
+    <rect x="6" y="6" width="2" height="2" fill="${fg}"/>
   </svg>`;
   return el;
 }
@@ -666,10 +670,7 @@ export function MapView({
 
     installPixelVectorShaders(map);
 
-    map.addControl(
-      new maplibregl.NavigationControl({ showCompass: false, showZoom: true }),
-      'bottom-right'
-    );
+    // Custom PixelZoomControls + CompassRose replace MapLibre's default smooth-SVG NavigationControl
 
     map.on('movestart', (e) => {
       if (e.originalEvent) onUserInteractRef.current?.();
@@ -760,10 +761,8 @@ export function MapView({
       if (!w || !h || !src.width || !src.height) return;
 
       const curGrid = getPixelGrid(displayMode, resolutionMode, stylePreset);
-      // Base 2x2 pixel framebuffer so 5x7 bitmap labels are always 14px tall (7 * 2px),
-      // while CGA vectors snap to 2x2 superblocks (= 4x4 CSS pixels) on the exact same 2px lattice.
-      const baseStep = 2;
-      const vecBlock = Math.max(1, Math.round(curGrid.x / baseStep));
+      // Respect active pixel grid step (1px in HD SCALED, 2px in SCALED) so map vectors match UI & labels 1:1
+      const baseStep = curGrid.x;
       const cols = Math.max(32, Math.floor(w / baseStep));
       const rows = Math.max(24, Math.floor(h / baseStep));
 
@@ -779,15 +778,9 @@ export function MapView({
 
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, cols, rows);
-      if (vecBlock > 1) {
-        const vCols = Math.min(src.width, Math.max(16, Math.floor(cols / vecBlock)));
-        const vRows = Math.min(src.height, Math.max(12, Math.floor(rows / vecBlock)));
-        ctx.drawImage(src, 0, 0, vCols, vRows, 0, 0, vCols * vecBlock, vRows * vecBlock);
-      } else {
-        const copyW = Math.min(cols, src.width);
-        const copyH = Math.min(rows, src.height);
-        ctx.drawImage(src, 0, 0, copyW, copyH, 0, 0, copyW, copyH);
-      }
+      const copyW = Math.min(cols, src.width);
+      const copyH = Math.min(rows, src.height);
+      ctx.drawImage(src, 0, 0, copyW, copyH, 0, 0, copyW, copyH);
       const img = ctx.getImageData(0, 0, cols, rows);
       const data = img.data;
       const u32 = new Uint32Array(data.buffer);
@@ -801,17 +794,13 @@ export function MapView({
         }
       }
 
-      // Step 2: Plot subtle 32-cell (64px) coordinate grid intersection ticks on the same 2px lattice
+      // Step 2: Plot subtle 64px coordinate grid intersection ticks on the exact active pixel lattice
       if (stylePreset !== 'gmaps2005') {
-        for (let gy = 32; gy < rows; gy += 32) {
+        const tickInterval = Math.round(64 / baseStep);
+        for (let gy = tickInterval; gy < rows; gy += tickInterval) {
           const rowOff = gy * cols;
-          for (let gx = 32; gx < cols; gx += 32) {
+          for (let gx = tickInterval; gx < cols; gx += tickInterval) {
             u32[rowOff + gx] = gridTickAbgr;
-            if (vecBlock > 1 && gx + 1 < cols && gy + 1 < rows) {
-              u32[rowOff + gx + 1] = gridTickAbgr;
-              u32[rowOff + cols + gx] = gridTickAbgr;
-              u32[rowOff + cols + gx + 1] = gridTickAbgr;
-            }
           }
         }
       }
@@ -858,16 +847,17 @@ export function MapView({
     const isModernMixedCase =
       displayMode === 'vga' && (stylePreset === 'gmaps2005' || stylePreset === 'encarta98');
 
+    // Exact 1:1 native ROM bitmap sizes (16px for 8x16/9x16 fonts, 14px for EGA 8x14) — zero fractional scaling
     const fontSpec =
       displayMode === 'cga'
-        ? '14px "IBM QBasic 9x16", monospace'
+        ? '16px "IBM QBasic 9x16", monospace'
         : displayMode === 'ega'
           ? '14px "IBM EGA 8x14", monospace'
           : stylePreset === 'gmaps2005'
-            ? '700 14px Arial, Helvetica, sans-serif'
+            ? '700 16px Arial, Helvetica, sans-serif'
             : stylePreset === 'encarta98'
-              ? '700 14px Georgia, "Times New Roman", serif'
-              : '14px "IBM VGA 8x16", monospace';
+              ? '700 16px Georgia, "Times New Roman", serif'
+              : '16px "IBM VGA 8x16", monospace';
 
     // Offscreen 1-bit glyph stamp cache so BIOS bitmap labels have ZERO grayscale anti-aliasing
     const stampCache = new Map<string, HTMLCanvasElement>();
@@ -944,18 +934,26 @@ export function MapView({
 
     const drawLabels = () => {
       rafPending = false;
-      const w = canvas.clientWidth;
-      const h = canvas.clientHeight;
+      const host = containerRef.current;
+      const w = host?.clientWidth ?? canvas.clientWidth;
+      const h = host?.clientHeight ?? canvas.clientHeight;
       if (!w || !h) return;
 
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w;
-        canvas.height = h;
+      const curGrid = getPixelGrid(displayMode, resolutionMode, stylePreset);
+      const step = curGrid.x;
+      const cols = Math.max(32, Math.floor(w / step));
+      const rows = Math.max(24, Math.floor(h / step));
+
+      canvas.style.width = `${cols * step}px`;
+      canvas.style.height = `${rows * step}px`;
+      if (canvas.width !== cols || canvas.height !== rows) {
+        canvas.width = cols;
+        canvas.height = rows;
       }
 
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, w, h);
+      ctx.clearRect(0, 0, cols, rows);
 
       if (
         ansiMode ||
@@ -970,8 +968,81 @@ export function MapView({
       const seen = new Set<string>();
       const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
       const placedStations: Array<{ x: number; y: number }> = [];
-      const curGrid = getPixelGrid(displayMode, resolutionMode, stylePreset);
 
+      // When step > 1 (SCALED 2x2 grid), plot directly into a cols x rows Uint32Array buffer
+      // so every glyph dot, halo dot, and station square is an exact 2x2 CSS pixel block on the map lattice!
+      if (step > 1) {
+        const img = ctx.createImageData(cols, rows);
+        const u32 = new Uint32Array(img.data.buffer);
+        const haloAbgr = hexToAbgr32(haloColor);
+
+        for (const item of sorted) {
+          const upper = normalizeAsciiUpper(item.name);
+          if (seen.has(upper)) continue;
+
+          const pt = map.project(item.coords);
+          if (pt.x < 40 || pt.x > w - 40 || pt.y < 50 || pt.y > h - 40) continue;
+
+          if (item.kind === 'station') {
+            const nearSameHub = placedStations.some(
+              (s) => (s.x - pt.x) ** 2 + (s.y - pt.y) ** 2 < 72 * 72
+            );
+            if (nearSameHub) continue;
+          }
+
+          const cellX = Math.round(pt.x / step);
+          const cellY = Math.round(pt.y / step);
+          const labelCellY = item.kind === 'station' ? cellY - 7 : cellY;
+
+          const dims = measureBitmapTextCells(upper);
+          if (dims.w === 0) continue;
+          const padCellsX = item.kind === 'street' ? 3 : 5;
+          const halfCellsH = item.kind === 'street' ? 5 : 6;
+          const box = {
+            x1: cellX - dims.w / 2 - padCellsX,
+            y1: labelCellY - halfCellsH,
+            x2: cellX + dims.w / 2 + padCellsX,
+            y2: labelCellY + halfCellsH,
+          };
+
+          const overlaps = placed.some(
+            (b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2)
+          );
+          if (overlaps) continue;
+
+          seen.add(upper);
+          placed.push(box);
+
+          if (item.kind === 'station') {
+            placedStations.push({ x: pt.x, y: pt.y });
+            const trAbgr = hexToAbgr32(transitColor);
+            for (let dy = -2; dy <= 2; dy++) {
+              const ny = cellY + dy;
+              if (ny < 0 || ny >= rows) continue;
+              for (let dx = -2; dx <= 2; dx++) {
+                const nx = cellX + dx;
+                if (nx < 0 || nx >= cols) continue;
+                const isBorder = Math.abs(dx) === 2 || Math.abs(dy) === 2;
+                u32[ny * cols + nx] = isBorder ? haloAbgr : trAbgr;
+              }
+            }
+          }
+
+          const fgHex =
+            item.kind === 'station' || item.kind === 'airport'
+              ? transitColor
+              : item.kind === 'neighborhood' || item.kind === 'street' || item.kind === 'poi'
+                ? subLabelColor
+                : labelColor;
+
+          plotBitmapText(u32, cols, rows, upper, cellX, labelCellY, hexToAbgr32(fgHex), haloAbgr);
+        }
+
+        ctx.putImageData(img, 0, 0);
+        return;
+      }
+
+      // HD SCALED (1x1 CSS pixel grid): stamp exact 1:1 native ROM 1-bit bitmap glyphs
       ctx.font = fontSpec;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -982,7 +1053,6 @@ export function MapView({
         const pt = map.project(item.coords);
         if (pt.x < 40 || pt.x > w - 40 || pt.y < 50 || pt.y > h - 40) continue;
 
-        // Deduplicate dual OSM nodes for the same major terminal complex (e.g. "NY Penn Station" & "Pennsylvania Station")
         if (item.kind === 'station') {
           const nearSameHub = placedStations.some(
             (s) => (s.x - pt.x) ** 2 + (s.y - pt.y) ** 2 < 72 * 72
@@ -990,8 +1060,8 @@ export function MapView({
           if (nearSameHub) continue;
         }
 
-        const snapX = Math.round(pt.x / curGrid.x) * curGrid.x;
-        const snapY = Math.round(pt.y / curGrid.y) * curGrid.y;
+        const snapX = Math.round(pt.x);
+        const snapY = Math.round(pt.y);
         const labelY = item.kind === 'station' ? snapY - 12 : snapY;
 
         const metrics = ctx.measureText(item.name);
@@ -1013,24 +1083,10 @@ export function MapView({
         placed.push(box);
         if (item.kind === 'station') {
           placedStations.push({ x: pt.x, y: pt.y });
-          // Crisp 1-bit pixel-vector station node square aligned to the grid
-          const dotStep = Math.max(1, curGrid.x);
-          const outer = dotStep * 3;
-          const inner = dotStep * 2;
           ctx.fillStyle = haloColor;
-          ctx.fillRect(
-            Math.round(snapX - outer),
-            Math.round(snapY - outer),
-            outer * 2,
-            outer * 2
-          );
+          ctx.fillRect(snapX - 3, snapY - 3, 6, 6);
           ctx.fillStyle = transitColor;
-          ctx.fillRect(
-            Math.round(snapX - inner),
-            Math.round(snapY - inner),
-            inner * 2,
-            inner * 2
-          );
+          ctx.fillRect(snapX - 2, snapY - 2, 4, 4);
         }
 
         const fgHex =
@@ -1411,7 +1467,8 @@ export function MapView({
 
     if (selectedPlace && stylePreset !== 'basic') {
       const palette = getEmulatorPalette(stylePreset, displayMode, colorScheme);
-      const el = createCrosshairElement(palette.routeLine, palette.labelHalo, 21, false);
+      const markerSize = resolutionMode === 'scaled' ? 32 : 16;
+      const el = createCrosshairElement(palette.routeLine, palette.labelHalo, markerSize, false);
       const marker = new maplibregl.Marker({ element: el })
         .setLngLat([selectedPlace.coords.lng, selectedPlace.coords.lat])
         .addTo(map);
@@ -1425,7 +1482,7 @@ export function MapView({
         });
       }
     }
-  }, [selectedPlace, stylePreset, displayMode, colorScheme, route]);
+  }, [selectedPlace, stylePreset, displayMode, resolutionMode, colorScheme, route]);
 
   // Saved place markers: 1-bit GIS crosshairs
   useEffect(() => {
@@ -1439,7 +1496,7 @@ export function MapView({
     const palette = getEmulatorPalette(stylePreset, displayMode, colorScheme);
 
     for (const place of savedPlaces) {
-      const el = createCrosshairElement(palette.highway, palette.labelHalo, 15, true);
+      const el = createCrosshairElement(palette.highway, palette.labelHalo, 16, true);
       el.title = place.name;
       el.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1460,7 +1517,7 @@ export function MapView({
 
     if (!userMarkerRef.current) {
       const palette = getEmulatorPalette(stylePreset, displayMode, colorScheme);
-      const el = createCrosshairElement(palette.routeLine, palette.labelHalo, 19, false);
+      const el = createCrosshairElement(palette.routeLine, palette.labelHalo, 16, false);
       userMarkerRef.current = new maplibregl.Marker({ element: el })
         .setLngLat([userLocation.lng, userLocation.lat])
         .addTo(map);

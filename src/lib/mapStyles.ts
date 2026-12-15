@@ -766,20 +766,16 @@ export function resolveMapStyle(
 }
 
 /**
- * Integer CSS pixel grid so map vectors, grid ticks, and 14px (7x2px) 1-bit labels
- * all share an exact 2px base lattice:
- * - CGA: 4x4 CSS pixels (exact 2x multiple of the 2x2 label lattice)
- * - EGA: 2x2 CSS pixels (16-color LUT)
- * - VGA: 2x2 CSS pixels
- * - HD (or 2005 Google Maps in VGA): 1x1 native pixels
+ * Unified interface-wide pixel grid unit:
+ * - SCALED: 2x2 CSS pixels across the entire app (map vectors, labels, icons, fonts, borders)
+ * - HD SCALED: 1x1 CSS pixels across the entire app
  */
 export function getPixelGrid(
-  displayMode: DisplayMode,
+  _displayMode: DisplayMode,
   resolutionMode: ResolutionMode,
   _preset?: MapStylePreset
 ): { x: number; y: number } {
   if (resolutionMode === 'hd') return { x: 1, y: 1 };
-  if (displayMode === 'cga') return { x: 4, y: 4 };
   return { x: 2, y: 2 };
 }
 

@@ -471,7 +471,7 @@ export function FlightSimHUD({ mapRef, variant, onExit }: FlightSimHUDProps) {
 
               {/* Artificial Horizon */}
               <div className="fs-horizon" title="Attitude Indicator">
-                <svg viewBox="0 0 80 80" width="66" height="66" shapeRendering="crispEdges">
+                <svg viewBox="0 0 80 80" width="80" height="80" shapeRendering="crispEdges">
                   <g transform={`translate(0 ${pitchAngle * 1.1}) rotate(${-bank} 40 40)`}>
                     <rect x="-30" y="-40" width="140" height="80" fill="#0055aa" />
                     <rect x="-30" y="40" width="140" height="80" fill="#7a4e24" />
@@ -510,7 +510,7 @@ export function FlightSimHUD({ mapRef, variant, onExit }: FlightSimHUDProps) {
           {isJet && (
             <>
               <div className="fs-horizon" title={isFalcon4 ? 'FCR Radar MFD' : 'TEWS Threat MFD'}>
-                <svg viewBox="0 0 72 72" width="66" height="66" shapeRendering="crispEdges">
+                <svg viewBox="0 0 72 72" width="72" height="72" shapeRendering="crispEdges">
                   <rect width="72" height="72" fill="#041208" />
                   <circle cx="36" cy="36" r="28" fill="none" stroke="#00aa00" strokeWidth="1" />
                   <line x1="36" y1="8" x2="36" y2="64" stroke="#005500" strokeWidth="1" />

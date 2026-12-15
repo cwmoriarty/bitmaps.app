@@ -276,7 +276,7 @@ export function OwlFlyHUD({ mapRef, onExit }: OwlFlyHUDProps) {
           <div className="fs-instruments">
             {/* Left MFD: Circular Radar (Vipers Green / Bandits Yellow) */}
             <div className="fs-horizon" title="OWL FLY II Radar">
-              <svg viewBox="0 0 72 72" width="66" height="66" shapeRendering="crispEdges">
+              <svg viewBox="0 0 72 72" width="72" height="72" shapeRendering="crispEdges">
                 <rect width="72" height="72" fill="#041008" />
                 <circle cx="36" cy="36" r="30" fill="none" stroke="#2d6a4f" strokeWidth="1.5" />
                 <circle cx="36" cy="36" r="15" fill="none" stroke="#1e4633" strokeWidth="1" />
