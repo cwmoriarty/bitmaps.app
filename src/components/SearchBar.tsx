@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { searchPlaces } from '../lib/api';
-import type { LngLat, MapStylePreset, Place } from '../types/map';
+import type { DisplayMode, LngLat, MapStylePreset, Place } from '../types/map';
+import { Google2005Logo } from './GoogleMaps2005Controls';
 import { PixelIcon } from './PixelIcon';
 
 interface SearchBarProps {
   bias?: LngLat;
   stylePreset?: MapStylePreset;
+  displayMode?: DisplayMode;
   locatingGps?: boolean;
   gpsError?: string | null;
   onSelectPlace: (place: Place, query: string) => void;
@@ -26,6 +28,7 @@ const MODE_PLACEHOLDERS: Partial<Record<MapStylePreset, string>> = {
 export function SearchBar({
   bias,
   stylePreset = 'tiger',
+  displayMode = 'vga',
   locatingGps = false,
   gpsError = null,
   onSelectPlace,
@@ -82,72 +85,126 @@ export function SearchBar({
     return () => window.removeEventListener('pointerdown', onPointerDown);
   }, []);
 
+  const isGMaps2005 = stylePreset === 'gmaps2005' && displayMode === 'vga';
+
   return (
     <div className="search-wrap" ref={wrapRef}>
-      <div className="search-bar">
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={onOpenDrawer}
-          aria-label="Open saved places and settings"
-          title="Saved places & settings"
-        >
-          <PixelIcon name="menu" size={16} />
-        </button>
-
-        <PixelIcon name="search" size={16} color="var(--text-muted)" />
-
-        <input
-          className="search-input"
-          type="search"
-          value={query}
-          onChange={(e) => {
-            onUserInteract?.();
-            setQuery(e.target.value);
-          }}
-          onFocus={() => {
-            onUserInteract?.();
-            if (results.length > 0) setOpen(true);
-          }}
-          placeholder={MODE_PLACEHOLDERS[stylePreset] ?? 'Search places or addresses'}
-          aria-label="Search places"
-        />
-
-        {query && (
+      {isGMaps2005 ? (
+        <div className="gm05-search-card">
+          <div className="gm05-header-row">
+            <Google2005Logo />
+            <div className="gm05-links">
+              <button type="button" className="gm05-link" onClick={onOpenDrawer}>
+                Modes &amp; Saved
+              </button>
+              <span>·</span>
+              <button type="button" className="gm05-link" onClick={onOpenDirections}>
+                Get Directions
+              </button>
+              <span>·</span>
+              <button type="button" className="gm05-link" onClick={onLocateGps}>
+                {locatingGps ? 'Locating...' : 'My Location'}
+              </button>
+            </div>
+          </div>
+          <div className="gm05-form-row">
+            <input
+              className="gm05-input"
+              type="search"
+              value={query}
+              onChange={(e) => {
+                onUserInteract?.();
+                setQuery(e.target.value);
+              }}
+              onFocus={() => {
+                onUserInteract?.();
+                if (results.length > 0) setOpen(true);
+              }}
+              placeholder="e.g. Hoboken, NJ or Pizza in Boston"
+              aria-label="Search Google Maps"
+            />
+            <button
+              type="button"
+              className="gm05-submit"
+              onClick={() => {
+                if (results[0]) {
+                  onSelectPlace(results[0], query);
+                  setOpen(false);
+                } else {
+                  setOpen(true);
+                }
+              }}
+            >
+              Search Maps
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="search-bar">
           <button
             type="button"
             className="icon-btn"
-            onClick={() => {
-              setQuery('');
-              setResults([]);
-              setOpen(false);
-            }}
-            aria-label="Clear search"
+            onClick={onOpenDrawer}
+            aria-label="Open saved places and settings"
+            title="Saved places & settings"
           >
-            <PixelIcon name="close" size={16} />
+            <PixelIcon name="menu" size={16} />
           </button>
-        )}
 
-        <button
-          type="button"
-          className={`icon-btn ${locatingGps ? 'active' : ''}`}
-          onClick={onLocateGps}
-          aria-label="Center map on current GPS location"
-          title="GPS location & recenter map"
-        >
-          <PixelIcon name="gpsArrow" size={16} />
-        </button>
+          <PixelIcon name="search" size={16} color="var(--text-muted)" />
 
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={onOpenDirections}
-          aria-label="Directions"
-          title="Directions"
-        >
-          <PixelIcon name="directions" size={16} />
-        </button>
-      </div>
+          <input
+            className="search-input"
+            type="search"
+            value={query}
+            onChange={(e) => {
+              onUserInteract?.();
+              setQuery(e.target.value);
+            }}
+            onFocus={() => {
+              onUserInteract?.();
+              if (results.length > 0) setOpen(true);
+            }}
+            placeholder={MODE_PLACEHOLDERS[stylePreset] ?? 'Search places or addresses'}
+            aria-label="Search places"
+          />
+
+          {query && (
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => {
+                setQuery('');
+                setResults([]);
+                setOpen(false);
+              }}
+              aria-label="Clear search"
+            >
+              <PixelIcon name="close" size={16} />
+            </button>
+          )}
+
+          <button
+            type="button"
+            className={`icon-btn ${locatingGps ? 'active' : ''}`}
+            onClick={onLocateGps}
+            aria-label="Center map on current GPS location"
+            title="GPS location & recenter map"
+          >
+            <PixelIcon name="gpsArrow" size={16} />
+          </button>
+
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onOpenDirections}
+            aria-label="Directions"
+            title="Directions"
+          >
+            <PixelIcon name="directions" size={16} />
+          </button>
+        </div>
+      )}
 
       {gpsError && (
         <div className="search-results">

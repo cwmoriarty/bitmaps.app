@@ -10,6 +10,7 @@ import type {
   SavedPlace,
   SavedPlaceTag,
 } from '../types/map';
+import { Google2005Logo } from './GoogleMaps2005Controls';
 import { PixelIcon } from './PixelIcon';
 
 interface SavedDrawerProps {
@@ -84,17 +85,26 @@ export function SavedDrawer({
 }: SavedDrawerProps) {
   if (!open) return null;
 
+  const isGMaps2005 = stylePreset === 'gmaps2005' && displayMode === 'vga';
+  const isBasic = stylePreset === 'basic' && displayMode === 'vga';
+
   return (
     <>
       <div className="drawer-backdrop" onClick={onClose} aria-hidden="true" />
       <aside className="drawer" aria-label="Saved places and settings">
         <div className="drawer-header">
           <div className="brand-mark">
-            <img src="/favicon.svg" alt="" width={20} height={20} />
-            <span>{SUITE_TITLES[stylePreset]}</span>
+            {isGMaps2005 ? (
+              <Google2005Logo />
+            ) : (
+              <>
+                <img src="/favicon.svg" alt="" width={20} height={20} />
+                <span>{SUITE_TITLES[stylePreset]}</span>
+              </>
+            )}
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close drawer">
-            <PixelIcon name="close" size={16} />
+            {isGMaps2005 ? '×' : <PixelIcon name="close" size={16} />}
           </button>
         </div>
 
@@ -155,14 +165,14 @@ export function SavedDrawer({
                   ['owlfly2', 'OWL FLY II'],
                   ['pmtiles', 'R2 PMTILES'],
                 ] as const
-              ).map(([preset, label]) => (
+              ).map(([preset, label], idx) => (
                 <button
                   key={preset}
                   type="button"
                   className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
                   onClick={() => onChangeStylePreset(preset)}
                 >
-                  {label}
+                  {isBasic ? `${(idx + 1) * 10} ${label}` : label}
                 </button>
               ))}
             </div>

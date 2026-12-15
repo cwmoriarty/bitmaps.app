@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { User } from 'firebase/auth';
 import { FlightSimHUD } from './components/FlightSimHUD';
+import { GoogleMaps2005NavWidget } from './components/GoogleMaps2005Controls';
 import { MapView } from './components/MapView';
 import { OwlFlyHUD } from './components/OwlFlyHUD';
 import { NavigationPanel } from './components/NavigationPanel';
@@ -431,6 +432,7 @@ export function App() {
             <SearchBar
               bias={mapCenter}
               stylePreset={stylePreset}
+              displayMode={displayMode}
               locatingGps={locatingGps}
               gpsError={gpsError}
               onUserInteract={markInteracted}
@@ -492,6 +494,17 @@ export function App() {
               }}
             />
           )}
+          {/* Classic 2005 Google Maps Top-Left Pan Pad & Zoom Ladder */}
+          {stylePreset === 'gmaps2005' &&
+            displayMode === 'vga' &&
+            !directionsOpen &&
+            !selectedPlace && (
+              <GoogleMaps2005NavWidget
+                mapRef={mapRef}
+                onLocateGps={handleLocateAndRecenter}
+                onUserInteract={markInteracted}
+              />
+            )}
         </div>
       )}
 
