@@ -132,13 +132,200 @@ function parseHexRgb(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-type LabelKind = 'primary' | 'neighborhood' | 'station' | 'airport' | 'poi';
+type LabelKind = 'primary' | 'neighborhood' | 'station' | 'airport' | 'street' | 'poi';
 
 interface ProgressiveLabelItem {
   name: string;
   kind: LabelKind;
   priority: number;
   coords: [number, number];
+}
+
+const STREET_ABBREV_PAIRS: Array<[RegExp, string]> = [
+  [/\bBoulevard\b/gi, 'Blvd'],
+  [/\bExpressway\b/gi, 'Expy'],
+  [/\bParkway\b/gi, 'Pkwy'],
+  [/\bTurnpike\b/gi, 'Tpke'],
+  [/\bHighway\b/gi, 'Hwy'],
+  [/\bAvenue\b/gi, 'Ave'],
+  [/\bStreet\b/gi, 'St'],
+  [/\bRoad\b/gi, 'Rd'],
+  [/\bDrive\b/gi, 'Dr'],
+  [/\bPlace\b/gi, 'Pl'],
+  [/\bCourt\b/gi, 'Ct'],
+  [/\bLane\b/gi, 'Ln'],
+  [/\bTerrace\b/gi, 'Ter'],
+  [/\bSquare\b/gi, 'Sq'],
+  [/^West\s+/i, 'W '],
+  [/^East\s+/i, 'E '],
+  [/^North\s+/i, 'N '],
+  [/^South\s+/i, 'S '],
+];
+
+function compactStreetName(raw: string): string {
+  let out = raw.trim();
+  if (out.length <= 16) return out;
+  for (const [re, rep] of STREET_ABBREV_PAIRS) {
+    out = out.replace(re, rep);
+  }
+  return out;
+}
+
+function clipSegmentToBox(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number
+): [number, number] | null {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  let t0 = 0;
+  let t1 = 1;
+  const checks: Array<[number, number]> = [
+    [-dx, x0 - minX],
+    [dx, maxX - x0],
+    [-dy, y0 - minY],
+    [dy, maxY - y0],
+  ];
+  for (const [p, q] of checks) {
+    if (Math.abs(p) < 1e-9) {
+      if (q < 0) return null;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return null;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return null;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t0 < t1 ? [t0, t1] : null;
+}
+
+function findVisibleStreetMidpoint(
+  map: MapLibreMap,
+  geom: GeoJSON.Geometry,
+  viewW: number,
+  viewH: number
+): { coords: [number, number]; visiblePx: number } | null {
+  if (geom.type === 'Point') {
+    const [lng, lat] = geom.coordinates as [number, number];
+    const pt = map.project([lng, lat]);
+    if (pt.x < 48 || pt.x > viewW - 48 || pt.y < 54 || pt.y > viewH - 44) return null;
+    return { coords: [lng, lat], visiblePx: 80 };
+  }
+
+  const lines: number[][][] =
+    geom.type === 'LineString'
+      ? [geom.coordinates]
+      : geom.type === 'MultiLineString'
+        ? geom.coordinates
+        : [];
+  if (lines.length === 0) return null;
+
+  const minX = 44;
+  const maxX = viewW - 44;
+  const minY = 52;
+  const maxY = viewH - 42;
+
+  let bestSegs: Array<{
+    c0: [number, number];
+    c1: [number, number];
+    len: number;
+  }> | null = null;
+  let bestLen = 0;
+
+  for (const ring of lines) {
+    if (ring.length < 2) continue;
+    let curSegs: Array<{ c0: [number, number]; c1: [number, number]; len: number }> = [];
+    let curLen = 0;
+
+    let prevCoord = ring[0] as [number, number];
+    let prevPt = map.project(prevCoord);
+
+    for (let i = 1; i < ring.length; i++) {
+      const nextCoord = ring[i] as [number, number];
+      const nextPt = map.project(nextCoord);
+      const clipped = clipSegmentToBox(
+        prevPt.x,
+        prevPt.y,
+        nextPt.x,
+        nextPt.y,
+        minX,
+        minY,
+        maxX,
+        maxY
+      );
+
+      if (clipped) {
+        const [t0, t1] = clipped;
+        const fullLen = Math.hypot(nextPt.x - prevPt.x, nextPt.y - prevPt.y);
+        const segLen = (t1 - t0) * fullLen;
+        if (segLen > 0.5) {
+          const c0: [number, number] = [
+            prevCoord[0] + (nextCoord[0] - prevCoord[0]) * t0,
+            prevCoord[1] + (nextCoord[1] - prevCoord[1]) * t0,
+          ];
+          const c1: [number, number] = [
+            prevCoord[0] + (nextCoord[0] - prevCoord[0]) * t1,
+            prevCoord[1] + (nextCoord[1] - prevCoord[1]) * t1,
+          ];
+          curSegs.push({ c0, c1, len: segLen });
+          curLen += segLen;
+        }
+        if (t1 < 1 && curLen > 0) {
+          if (curLen > bestLen) {
+            bestLen = curLen;
+            bestSegs = curSegs;
+          }
+          curSegs = [];
+          curLen = 0;
+        }
+      } else if (curLen > 0) {
+        if (curLen > bestLen) {
+          bestLen = curLen;
+          bestSegs = curSegs;
+        }
+        curSegs = [];
+        curLen = 0;
+      }
+
+      prevCoord = nextCoord;
+      prevPt = nextPt;
+    }
+
+    if (curLen > bestLen) {
+      bestLen = curLen;
+      bestSegs = curSegs;
+    }
+  }
+
+  if (!bestSegs || bestLen < 46) return null;
+
+  const targetDist = bestLen / 2;
+  let acc = 0;
+  for (const seg of bestSegs) {
+    if (acc + seg.len >= targetDist) {
+      const t = (targetDist - acc) / seg.len;
+      return {
+        coords: [
+          seg.c0[0] + (seg.c1[0] - seg.c0[0]) * t,
+          seg.c0[1] + (seg.c1[1] - seg.c0[1]) * t,
+        ],
+        visiblePx: bestLen,
+      };
+    }
+    acc += seg.len;
+  }
+
+  const last = bestSegs[bestSegs.length - 1];
+  return { coords: last.c1, visiblePx: bestLen };
 }
 
 const TRANSIT_POI_CLASSES = new Set([
@@ -295,6 +482,67 @@ function collectProgressiveMapLabels(
           coords: f.geometry.coordinates as [number, number],
         });
       }
+    }
+  }
+
+  // 4. Progressive Street & Highway Names as user zooms in (z >= 13.0)
+  if (zoom >= 13.0) {
+    const canvasEl = map.getCanvas();
+    const viewW = canvasEl.clientWidth || 1024;
+    const viewH = canvasEl.clientHeight || 768;
+    const streets = map.querySourceFeatures('openmaptiles', {
+      sourceLayer: 'transportation_name',
+    });
+
+    const bestStreets = new Map<
+      string,
+      { name: string; priority: number; coords: [number, number]; visiblePx: number }
+    >();
+
+    for (const f of streets) {
+      const cls = String(f.properties?.class || '');
+      let classPriority = 0;
+      if (cls === 'motorway' || cls === 'trunk') {
+        classPriority = 71;
+      } else if ((cls === 'primary' || cls === 'secondary') && zoom >= 13.5) {
+        classPriority = cls === 'primary' ? 74 : 76;
+      } else if (cls === 'tertiary' && zoom >= 14.2) {
+        classPriority = 80;
+      } else if (cls === 'minor' && zoom >= 14.8) {
+        classPriority = 84;
+      } else if (cls === 'service' && zoom >= 16.4) {
+        classPriority = 92;
+      } else {
+        continue;
+      }
+
+      const rawName = String(
+        f.properties?.name_en || f.properties?.name || f.properties?.ref || ''
+      ).trim();
+      if (!rawName) continue;
+
+      const mid = findVisibleStreetMidpoint(map, f.geometry, viewW, viewH);
+      if (!mid) continue;
+
+      const labelText = format(compactStreetName(rawName));
+      const prev = bestStreets.get(labelText);
+      if (!prev || mid.visiblePx > prev.visiblePx) {
+        bestStreets.set(labelText, {
+          name: labelText,
+          priority: classPriority,
+          coords: mid.coords,
+          visiblePx: mid.visiblePx,
+        });
+      }
+    }
+
+    for (const st of bestStreets.values()) {
+      items.push({
+        name: st.name,
+        kind: 'street',
+        priority: st.priority,
+        coords: st.coords,
+      });
     }
   }
 
@@ -747,12 +995,13 @@ export function MapView({
         const labelY = item.kind === 'station' ? snapY - 12 : snapY;
 
         const metrics = ctx.measureText(item.name);
-        const padX = 10;
+        const padX = item.kind === 'street' ? 6 : 10;
+        const halfH = item.kind === 'street' ? 8 : 11;
         const box = {
           x1: snapX - metrics.width / 2 - padX,
-          y1: labelY - 11,
+          y1: labelY - halfH,
           x2: snapX + metrics.width / 2 + padX,
-          y2: labelY + 11,
+          y2: labelY + halfH,
         };
 
         const overlaps = placed.some(
@@ -787,7 +1036,7 @@ export function MapView({
         const fgHex =
           item.kind === 'station' || item.kind === 'airport'
             ? transitColor
-            : item.kind === 'neighborhood' || item.kind === 'poi'
+            : item.kind === 'neighborhood' || item.kind === 'street' || item.kind === 'poi'
               ? subLabelColor
               : labelColor;
 

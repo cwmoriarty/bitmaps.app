@@ -730,6 +730,14 @@ export function resolveMapStyle(
       'source-layer': 'aerodrome_label',
       minzoom: 10,
       paint: { 'circle-radius': 0, 'circle-opacity': 0 },
+    },
+    {
+      id: 'decode-streets-anchor',
+      type: 'line',
+      source: 'openmaptiles',
+      'source-layer': 'transportation_name',
+      minzoom: 12.5,
+      paint: { 'line-width': 0, 'line-opacity': 0 },
     }
   );
 
