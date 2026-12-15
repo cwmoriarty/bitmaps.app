@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import maplibregl, { type Map as MapLibreMap, type Marker } from 'maplibre-gl';
+import { useEffect, useRef, useState } from 'react';
+import maplibregl, { type Map as MapLibreMap } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   hexToAbgr32,
@@ -552,23 +552,61 @@ function collectProgressiveMapLabels(
   return items;
 }
 
-function createCrosshairElement(fg: string, bg: string, size = 16, interactive = false): HTMLElement {
-  const el = document.createElement(interactive ? 'button' : 'div');
-  if (interactive) (el as HTMLButtonElement).type = 'button';
-  el.style.width = `${size}px`;
-  el.style.height = `${size}px`;
-  el.style.padding = '0';
-  el.style.border = 'none';
-  el.style.background = 'transparent';
-  el.style.cursor = interactive ? 'pointer' : 'default';
-  // Strictly 2x2 even-coordinate pixel blocks inside 16x16 viewBox (1:1 at 16px, 2:1 at 32px)
-  el.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 16 16" shape-rendering="crispEdges">
-    <path d="M6 0h4v4h2v2h4v4h-4v2h-2v4H6v-4H4v-2H0V6h4V4h2z" fill="${bg}"/>
-    <path d="M6 2h4v4h4v4h-4v4H6v-4H2V6h4z" fill="${fg}"/>
-    <rect x="6" y="6" width="4" height="4" fill="${bg}"/>
-    <rect x="6" y="6" width="2" height="2" fill="${fg}"/>
-  </svg>`;
-  return el;
+function plotCrosshairToU32(
+  u32: Uint32Array,
+  cols: number,
+  rows: number,
+  cx: number,
+  cy: number,
+  arm: number,
+  fgAbgr: number,
+  bgAbgr: number
+): void {
+  const put = (x: number, y: number, c: number) => {
+    if (x >= 0 && x < cols && y >= 0 && y < rows) {
+      u32[y * cols + x] = c;
+    }
+  };
+  // 1-cell halo outline around crosshair arms & center ring
+  for (let d = -arm; d <= arm; d++) {
+    for (let t = -1; t <= 1; t++) {
+      put(cx + d, cy + t, bgAbgr);
+      put(cx + t, cy + d, bgAbgr);
+    }
+  }
+  for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      put(cx + dx, cy + dy, bgAbgr);
+    }
+  }
+  // Crisp 1-cell foreground arms & center dot
+  for (let d = -arm; d <= arm; d++) {
+    if (Math.abs(d) !== 1) {
+      put(cx + d, cy, fgAbgr);
+      put(cx, cy + d, fgAbgr);
+    }
+  }
+}
+
+function drawCrosshair2d(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  arm: number,
+  fgHex: string,
+  bgHex: string
+): void {
+  ctx.fillStyle = bgHex;
+  ctx.fillRect(cx - arm - 1, cy - 2, arm * 2 + 3, 5);
+  ctx.fillRect(cx - 2, cy - arm - 1, 5, arm * 2 + 3);
+  ctx.fillRect(cx - 3, cy - 3, 7, 7);
+
+  ctx.fillStyle = fgHex;
+  ctx.fillRect(cx - arm, cy - 1, arm - 2, 3);
+  ctx.fillRect(cx + 3, cy - 1, arm - 2, 3);
+  ctx.fillRect(cx - 1, cy - arm, 3, arm - 2);
+  ctx.fillRect(cx - 1, cy + 3, 3, arm - 2);
+  ctx.fillRect(cx - 1, cy - 1, 3, 3);
 }
 
 function installPixelVectorShaders(map: MapLibreMap): void {
@@ -634,26 +672,42 @@ export function MapView({
   onSelectSavedPlace,
   mapRefOut,
 }: MapViewProps) {
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const vramStageRef = useRef<HTMLDivElement | null>(null);
   const hwCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const ansiCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const basicCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const labelsCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
-  const selectedMarkerRef = useRef<Marker | null>(null);
-  const userMarkerRef = useRef<Marker | null>(null);
-  const savedMarkersRef = useRef<Marker[]>([]);
+  const [isPanning, setIsPanning] = useState(false);
+
   const onMapClickRef = useRef(onMapClick);
   const onMapCenterChangeRef = useRef(onMapCenterChange);
   const onMapViewChangeRef = useRef(onMapViewChange);
   const onUserInteractRef = useRef(onUserInteract);
+  const onSelectSavedPlaceRef = useRef(onSelectSavedPlace);
+  const savedPlacesRef = useRef(savedPlaces);
+  const suppressClickUntilRef = useRef(0);
+  const pendingScanPlotRef = useRef(false);
+  const drawLabelsNowRef = useRef<(() => void) | null>(null);
+  const clearLabelsNowRef = useRef<(() => void) | null>(null);
 
   onMapClickRef.current = onMapClick;
   onMapCenterChangeRef.current = onMapCenterChange;
   onMapViewChangeRef.current = onMapViewChange;
   onUserInteractRef.current = onUserInteract;
+  onSelectSavedPlaceRef.current = onSelectSavedPlace;
+  savedPlacesRef.current = savedPlaces;
 
-  // Initialize MapLibre once with WebGL MSAA & fragment-shader SDF antialiasing disabled
+  const isFlightSimPreset =
+    stylePreset === 'flightsim' ||
+    stylePreset === 'battlehawks' ||
+    stylePreset === 'f15' ||
+    stylePreset === 'falcon4' ||
+    stylePreset === 'owlfly2';
+
+  // Initialize MapLibre once with smooth pan/zoom inertia disabled (vintage discrete steps + VRAM BitBlt)
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
@@ -663,6 +717,13 @@ export function MapView({
       center: [initialCenter.lng, initialCenter.lat],
       zoom: initialZoom,
       pitch: 0,
+      dragPan: false,
+      scrollZoom: false,
+      doubleClickZoom: false,
+      touchZoomRotate: false,
+      keyboard: false,
+      dragRotate: true,
+      fadeDuration: 0,
       pixelRatio: getTargetPixelRatio(displayMode, resolutionMode, stylePreset),
       canvasContextAttributes: { antialias: false, preserveDrawingBuffer: true },
       attributionControl: false,
@@ -670,19 +731,30 @@ export function MapView({
 
     installPixelVectorShaders(map);
 
-    // Custom PixelZoomControls + CompassRose replace MapLibre's default smooth-SVG NavigationControl
-
     map.on('movestart', (e) => {
       if (e.originalEvent) onUserInteractRef.current?.();
     });
 
-    map.on('zoomstart', (e) => {
-      if (e.originalEvent) onUserInteractRef.current?.();
+    map.on('click', (e) => {
+      if (performance.now() < suppressClickUntilRef.current) return;
+      onUserInteractRef.current?.();
+      // Hit-test grid-locked saved place crosshairs first
+      for (const sp of savedPlacesRef.current) {
+        const pt = map.project([sp.coords.lng, sp.coords.lat]);
+        if (Math.hypot(pt.x - e.point.x, pt.y - e.point.y) <= 14) {
+          onSelectSavedPlaceRef.current(sp);
+          return;
+        }
+      }
+      onMapClickRef.current({ lng: e.lngLat.lng, lat: e.lngLat.lat });
     });
 
-    map.on('click', (e) => {
+    map.on('dblclick', (e) => {
+      e.preventDefault();
       onUserInteractRef.current?.();
-      onMapClickRef.current({ lng: e.lngLat.lng, lat: e.lngLat.lat });
+      const nextZoom = Math.min(19, Math.round((map.getZoom() + 1) * 2) / 2);
+      pendingScanPlotRef.current = true;
+      map.easeTo({ zoom: nextZoom, around: e.lngLat, duration: 0 });
     });
 
     map.on('moveend', () => {
@@ -726,13 +798,191 @@ export function MapView({
     map.setPixelRatio(getTargetPixelRatio(displayMode, resolutionMode, stylePreset));
   }, [displayMode, resolutionMode, stylePreset]);
 
-  // Unified SCALED Pixel Framebuffer:
-  // When grid > 1x1 (CGA 3x4, EGA 2x3, VGA 2x2), vectors, coordinate grid ticks, and post-scale 1-bit 5x7
-  // bitmap labels are all plotted into ONE shared Uint32Array(cols * rows) buffer so every pixel aligns 100%.
-  const grid = getPixelGrid(displayMode, resolutionMode, stylePreset);
-  const isScaledGrid = grid.x > 1 || grid.y > 1;
-  const useUnifiedFramebuffer =
-    !ansiMode && stylePreset !== 'basic' && (isScaledGrid || displayMode === 'cga' || displayMode === 'ega');
+  // Vintage Computer Input Controller:
+  // 1. VRAM BitBlt integer-grid drag (zero subpixel shimmer, zero inertial coasting)
+  // 2. Discrete 0.5-zoom stepped wheel / pinch scrolling (zero fractional zoom jitter)
+  // 3. Discrete 64px keyboard arrow steps
+  useEffect(() => {
+    const host = wrapperRef.current;
+    const map = mapRef.current;
+    if (!host || !map || isFlightSimPreset) return;
+
+    const pointers = new Map<number, { x: number; y: number }>();
+    let dragStart: { x: number; y: number } | null = null;
+    let dragOffset = { dx: 0, dy: 0 };
+    let dragging = false;
+    let pinchStartDist = 0;
+
+    let wheelAccum = 0;
+    let lastWheelStepAt = 0;
+
+    const getStep = () => getPixelGrid(displayMode, resolutionMode, stylePreset).x;
+
+    const onPointerDown = (e: PointerEvent) => {
+      // Allow right-click (button 2) or Ctrl+click through to MapLibre dragRotate
+      if (e.pointerType === 'mouse' && (e.button !== 0 || e.ctrlKey)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (pointers.size === 1) {
+        dragStart = { x: e.clientX, y: e.clientY };
+        dragOffset = { dx: 0, dy: 0 };
+        dragging = false;
+      } else if (pointers.size === 2) {
+        const pts = [...pointers.values()];
+        pinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        if (dragging && vramStageRef.current) {
+          vramStageRef.current.style.transform = 'translate3d(0, 0, 0)';
+        }
+        dragging = false;
+        setIsPanning(false);
+      }
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (pointers.size === 2 && pinchStartDist > 20) {
+        const pts = [...pointers.values()];
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const ratio = dist / pinchStartDist;
+        if (ratio >= 1.28 || ratio <= 0.78) {
+          const delta = ratio >= 1.28 ? 0.5 : -0.5;
+          pinchStartDist = dist;
+          const midX = (pts[0].x + pts[1].x) / 2;
+          const midY = (pts[0].y + pts[1].y) / 2;
+          const rect = host.getBoundingClientRect();
+          const around = map.unproject([midX - rect.left, midY - rect.top]);
+          const nextZ = Math.max(2, Math.min(19, Math.round((map.getZoom() + delta) * 2) / 2));
+          pendingScanPlotRef.current = true;
+          map.easeTo({ zoom: nextZ, around, duration: 0 });
+        }
+        return;
+      }
+
+      if (pointers.size !== 1 || !dragStart) return;
+      const rawDx = e.clientX - dragStart.x;
+      const rawDy = e.clientY - dragStart.y;
+
+      if (!dragging && Math.hypot(rawDx, rawDy) >= 4) {
+        dragging = true;
+        setIsPanning(true);
+        onUserInteractRef.current?.();
+      }
+
+      if (dragging) {
+        const step = getStep();
+        const dx = Math.round(rawDx / step) * step;
+        const dy = Math.round(rawDy / step) * step;
+        if (dx !== dragOffset.dx || dy !== dragOffset.dy) {
+          dragOffset = { dx, dy };
+          if (vramStageRef.current) {
+            vramStageRef.current.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+          }
+        }
+      }
+    };
+
+    const finishPointer = (e: PointerEvent) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.delete(e.pointerId);
+
+      if (dragging && pointers.size === 0) {
+        dragging = false;
+        setIsPanning(false);
+        suppressClickUntilRef.current = performance.now() + 110;
+        const { dx, dy } = dragOffset;
+        dragStart = null;
+        dragOffset = { dx: 0, dy: 0 };
+
+        if (dx !== 0 || dy !== 0) {
+          const w = host.clientWidth;
+          const h = host.clientHeight;
+          const nextCenter = map.unproject([w / 2 - dx, h / 2 - dy]);
+          pendingScanPlotRef.current = true;
+          map.jumpTo({ center: nextCenter });
+        } else if (vramStageRef.current) {
+          vramStageRef.current.style.transform = 'translate3d(0, 0, 0)';
+        }
+      } else if (pointers.size === 0) {
+        dragStart = null;
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      onUserInteractRef.current?.();
+      if (Math.abs(e.deltaY) < 0.4) return;
+
+      wheelAccum += e.deltaY;
+      const now = performance.now();
+      const threshold = e.deltaMode === 1 ? 0.8 : 32;
+      if (Math.abs(wheelAccum) < threshold) return;
+      if (now - lastWheelStepAt < 135) {
+        wheelAccum = 0;
+        return;
+      }
+
+      const dir = wheelAccum > 0 ? -1 : 1;
+      wheelAccum = 0;
+      lastWheelStepAt = now;
+
+      const curZ = map.getZoom();
+      const nextZ = Math.max(2, Math.min(19, Math.round((curZ + dir * 0.5) * 2) / 2));
+      if (nextZ === curZ) return;
+
+      const rect = host.getBoundingClientRect();
+      const around = map.unproject([e.clientX - rect.left, e.clientY - rect.top]);
+      pendingScanPlotRef.current = true;
+      map.easeTo({ zoom: nextZ, around, duration: 0 });
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        const dx = e.key === 'ArrowLeft' ? -96 : e.key === 'ArrowRight' ? 96 : 0;
+        const dy = e.key === 'ArrowUp' ? -96 : e.key === 'ArrowDown' ? 96 : 0;
+        pendingScanPlotRef.current = true;
+        map.panBy([dx, dy], { duration: 0 });
+      } else if (e.key === '=' || e.key === '+') {
+        e.preventDefault();
+        pendingScanPlotRef.current = true;
+        map.jumpTo({ zoom: Math.min(19, Math.round((map.getZoom() + 0.5) * 2) / 2) });
+      } else if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        pendingScanPlotRef.current = true;
+        map.jumpTo({ zoom: Math.max(2, Math.round((map.getZoom() - 0.5) * 2) / 2) });
+      }
+    };
+
+    host.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', finishPointer);
+    window.addEventListener('pointercancel', finishPointer);
+    host.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      host.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', finishPointer);
+      window.removeEventListener('pointercancel', finishPointer);
+      host.removeEventListener('wheel', onWheel);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [displayMode, resolutionMode, stylePreset, isFlightSimPreset]);
+
+  // Unified Pixel Framebuffer + Vintage 486 CRT Scanband Plotter
+  const useUnifiedFramebuffer = !ansiMode && stylePreset !== 'basic';
 
   useEffect(() => {
     const map = mapRef.current;
@@ -743,6 +993,8 @@ export function MapView({
     if (!ctx) return;
 
     const lut = displayMode === 'cga' ? CGA_LUT : displayMode === 'ega' ? EGA_LUT : null;
+    const activePal = getEmulatorPalette(stylePreset, displayMode, colorScheme);
+    const scanBeamAbgr = hexToAbgr32(activePal.roadMajor);
     const gridTickAbgr =
       displayMode === 'cga'
         ? hexToAbgr32('#55ffff')
@@ -750,42 +1002,46 @@ export function MapView({
           ? hexToAbgr32('#00aaaa')
           : hexToAbgr32(colorScheme === 'dark' ? '#1e382b' : '#c9d4ce');
 
-    let rafPending = false;
+    let rafId = 0;
+    let scanRafId = 0;
+    let lastLivePlotAt = 0;
+    const scratch = document.createElement('canvas');
+    const sctx = scratch.getContext('2d', { willReadFrequently: true });
 
-    const renderUnifiedFrame = () => {
-      rafPending = false;
+    const captureQuantizedFrame = (): { img: ImageData; cols: number; rows: number } | null => {
       const src = map.getCanvas();
       const host = containerRef.current;
       const w = host?.clientWidth ?? hwCanvas.clientWidth;
       const h = host?.clientHeight ?? hwCanvas.clientHeight;
-      if (!w || !h || !src.width || !src.height) return;
+      if (!w || !h || !src.width || !src.height || !sctx) return null;
 
       const curGrid = getPixelGrid(displayMode, resolutionMode, stylePreset);
-      // Respect active pixel grid step (1px in HD SCALED, 2px in SCALED) so map vectors match UI & labels 1:1
       const baseStep = curGrid.x;
       const cols = Math.max(32, Math.floor(w / baseStep));
       const rows = Math.max(24, Math.floor(h / baseStep));
 
-      const exactW = cols * baseStep;
-      const exactH = rows * baseStep;
-      hwCanvas.style.width = `${exactW}px`;
-      hwCanvas.style.height = `${exactH}px`;
+      hwCanvas.style.width = `${cols * baseStep}px`;
+      hwCanvas.style.height = `${rows * baseStep}px`;
 
       if (hwCanvas.width !== cols || hwCanvas.height !== rows) {
         hwCanvas.width = cols;
         hwCanvas.height = rows;
       }
 
-      ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, cols, rows);
+      if (scratch.width !== cols || scratch.height !== rows) {
+        scratch.width = cols;
+        scratch.height = rows;
+      }
+      sctx.imageSmoothingEnabled = false;
+      sctx.clearRect(0, 0, cols, rows);
       const copyW = Math.min(cols, src.width);
       const copyH = Math.min(rows, src.height);
-      ctx.drawImage(src, 0, 0, copyW, copyH, 0, 0, copyW, copyH);
-      const img = ctx.getImageData(0, 0, cols, rows);
+      sctx.drawImage(src, 0, 0, copyW, copyH, 0, 0, copyW, copyH);
+
+      const img = sctx.getImageData(0, 0, cols, rows);
       const data = img.data;
       const u32 = new Uint32Array(data.buffer);
 
-      // Step 1: Hardware palette quantization (CGA 4-color / EGA 16-color)
       if (lut) {
         for (let i = 0, len = u32.length; i < len; i++) {
           const off = i << 2;
@@ -794,7 +1050,6 @@ export function MapView({
         }
       }
 
-      // Step 2: Plot subtle 64px coordinate grid intersection ticks on the exact active pixel lattice
       if (stylePreset !== 'gmaps2005') {
         const tickInterval = Math.round(64 / baseStep);
         for (let gy = tickInterval; gy < rows; gy += tickInterval) {
@@ -805,27 +1060,122 @@ export function MapView({
         }
       }
 
-      ctx.putImageData(img, 0, 0);
+      return { img, cols, rows };
     };
 
-    const schedule = () => {
-      if (!rafPending) {
-        rafPending = true;
-        requestAnimationFrame(renderUnifiedFrame);
+    const runPlot = (animateScan: boolean) => {
+      window.cancelAnimationFrame(scanRafId);
+      const captured = captureQuantizedFrame();
+      if (!captured) return;
+      const { img, cols, rows } = captured;
+
+      if (vramStageRef.current) {
+        vramStageRef.current.style.transform = 'translate3d(0, 0, 0)';
+      }
+
+      if (!animateScan || isFlightSimPreset) {
+        ctx.putImageData(img, 0, 0);
+        if (!isFlightSimPreset) {
+          drawLabelsNowRef.current?.();
+        } else {
+          drawLabelsNowRef.current?.();
+        }
+        return;
+      }
+
+      // Authentic 1990s 486 VGA top-to-bottom 6-band raster plot (~95ms total), then stamp 1-bit labels
+      clearLabelsNowRef.current?.();
+      const totalBands = 6;
+      const bandRows = Math.ceil(rows / totalBands);
+      let band = 0;
+
+      const stepBand = () => {
+        const y0 = band * bandRows;
+        const y1 = Math.min(rows, y0 + bandRows);
+        if (y1 > y0) {
+          ctx.putImageData(img, 0, 0, 0, y0, cols, y1 - y0);
+        }
+        band += 1;
+        if (band < totalBands) {
+          // Draw crisp 1-row CRT raster plot cursor line along active scan edge
+          if (y1 < rows && stylePreset !== 'gmaps2005') {
+            const beamImg = ctx.createImageData(cols, 1);
+            new Uint32Array(beamImg.data.buffer).fill(scanBeamAbgr);
+            ctx.putImageData(beamImg, 0, y1);
+          }
+          scanRafId = window.requestAnimationFrame(stepBand);
+        } else {
+          drawLabelsNowRef.current?.();
+        }
+      };
+
+      stepBand();
+    };
+
+    const onRender = () => {
+      // During flight sim or right-click dragRotate, step at a steady 15 FPS DOS workstation clock
+      if (isFlightSimPreset || map.isMoving()) {
+        const now = performance.now();
+        if (now - lastLivePlotAt < 66) return;
+        lastLivePlotAt = now;
+        if (!rafId) {
+          rafId = window.requestAnimationFrame(() => {
+            rafId = 0;
+            runPlot(false);
+          });
+        }
+        return;
+      }
+
+      if (pendingScanPlotRef.current) {
+        pendingScanPlotRef.current = false;
+        window.cancelAnimationFrame(rafId);
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0;
+          runPlot(true);
+        });
       }
     };
 
-    schedule();
-    map.on('render', schedule);
-    map.on('idle', schedule);
-    window.addEventListener('resize', schedule);
+    const onMoveEnd = () => {
+      if (!isFlightSimPreset) {
+        pendingScanPlotRef.current = true;
+        window.cancelAnimationFrame(rafId);
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0;
+          pendingScanPlotRef.current = false;
+          runPlot(true);
+        });
+      }
+    };
+
+    const onIdle = () => {
+      // Refresh cleanly in place once network vector tiles settle
+      if (!rafId && !scanRafId) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0;
+          runPlot(false);
+        });
+      }
+    };
+
+    const onResize = () => runPlot(false);
+
+    runPlot(false);
+    map.on('render', onRender);
+    map.on('moveend', onMoveEnd);
+    map.on('idle', onIdle);
+    window.addEventListener('resize', onResize);
 
     return () => {
-      map.off('render', schedule);
-      map.off('idle', schedule);
-      window.removeEventListener('resize', schedule);
+      window.cancelAnimationFrame(rafId);
+      window.cancelAnimationFrame(scanRafId);
+      map.off('render', onRender);
+      map.off('moveend', onMoveEnd);
+      map.off('idle', onIdle);
+      window.removeEventListener('resize', onResize);
     };
-  }, [useUnifiedFramebuffer, displayMode, resolutionMode, stylePreset, colorScheme]);
+  }, [useUnifiedFramebuffer, displayMode, resolutionMode, stylePreset, colorScheme, isFlightSimPreset]);
 
   // HD-only labels: full-DPI 1-bit IBM PC BIOS bitmap glyphs (or mixed-case Arial/Georgia for 2005 GMaps / Encarta 98)
   useEffect(() => {
@@ -930,10 +1280,7 @@ export function MapView({
       return out;
     };
 
-    let rafPending = false;
-
     const drawLabels = () => {
-      rafPending = false;
       const host = containerRef.current;
       const w = host?.clientWidth ?? canvas.clientWidth;
       const h = host?.clientHeight ?? canvas.clientHeight;
@@ -1038,6 +1385,23 @@ export function MapView({
           plotBitmapText(u32, cols, rows, upper, cellX, labelCellY, hexToAbgr32(fgHex), haloAbgr);
         }
 
+        // Plot grid-locked 1-bit crosshairs for saved places, live GPS, and selected place
+        const pal = getEmulatorPalette(stylePreset, displayMode, colorScheme);
+        const savedAbgr = hexToAbgr32(pal.highway);
+        const routeAbgr = hexToAbgr32(pal.routeLine);
+        for (const sp of savedPlaces) {
+          const pt = map.project([sp.coords.lng, sp.coords.lat]);
+          plotCrosshairToU32(u32, cols, rows, Math.round(pt.x / step), Math.round(pt.y / step), 4, savedAbgr, haloAbgr);
+        }
+        if (userLocation) {
+          const pt = map.project([userLocation.lng, userLocation.lat]);
+          plotCrosshairToU32(u32, cols, rows, Math.round(pt.x / step), Math.round(pt.y / step), 5, routeAbgr, haloAbgr);
+        }
+        if (selectedPlace) {
+          const pt = map.project([selectedPlace.coords.lng, selectedPlace.coords.lat]);
+          plotCrosshairToU32(u32, cols, rows, Math.round(pt.x / step), Math.round(pt.y / step), 6, routeAbgr, haloAbgr);
+        }
+
         ctx.putImageData(img, 0, 0);
         return;
       }
@@ -1105,27 +1469,38 @@ export function MapView({
           );
         }
       }
-    };
 
-    const schedule = () => {
-      if (!rafPending) {
-        rafPending = true;
-        requestAnimationFrame(drawLabels);
+      // Plot grid-locked 1-bit crosshairs in HD SCALED (1x1 pixel grid)
+      const pal = getEmulatorPalette(stylePreset, displayMode, colorScheme);
+      for (const sp of savedPlaces) {
+        const pt = map.project([sp.coords.lng, sp.coords.lat]);
+        drawCrosshair2d(ctx, Math.round(pt.x), Math.round(pt.y), 6, pal.highway, haloColor);
+      }
+      if (userLocation) {
+        const pt = map.project([userLocation.lng, userLocation.lat]);
+        drawCrosshair2d(ctx, Math.round(pt.x), Math.round(pt.y), 7, pal.routeLine, haloColor);
+      }
+      if (selectedPlace) {
+        const pt = map.project([selectedPlace.coords.lng, selectedPlace.coords.lat]);
+        drawCrosshair2d(ctx, Math.round(pt.x), Math.round(pt.y), 8, pal.routeLine, haloColor);
       }
     };
 
+    const clearLabels = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    };
+
+    drawLabelsNowRef.current = drawLabels;
+    clearLabelsNowRef.current = clearLabels;
+
     if (document.fonts?.ready) {
-      document.fonts.ready.then(schedule).catch(() => {});
+      document.fonts.ready.then(drawLabels).catch(() => {});
     }
-    schedule();
-    map.on('render', schedule);
-    map.on('idle', schedule);
-    window.addEventListener('resize', schedule);
+    drawLabels();
 
     return () => {
-      map.off('render', schedule);
-      map.off('idle', schedule);
-      window.removeEventListener('resize', schedule);
+      if (drawLabelsNowRef.current === drawLabels) drawLabelsNowRef.current = null;
+      if (clearLabelsNowRef.current === clearLabels) clearLabelsNowRef.current = null;
     };
   }, [
     useUnifiedFramebuffer,
@@ -1135,6 +1510,9 @@ export function MapView({
     colorScheme,
     ansiMode,
     showTrainStations,
+    selectedPlace,
+    savedPlaces,
+    userLocation,
   ]);
 
   // Live CP437 ANSI ART renderer using authentic IBM VGA 8x16 glyphs
@@ -1449,7 +1827,12 @@ export function MapView({
       for (const [lng, lat] of route.geometry.coordinates) {
         bounds.extend([lng, lat]);
       }
-      map.fitBounds(bounds, { padding: { top: 90, bottom: 260, left: 60, right: 60 }, maxZoom: 16 });
+      pendingScanPlotRef.current = true;
+      map.fitBounds(bounds, {
+        padding: { top: 90, bottom: 260, left: 60, right: 60 },
+        maxZoom: 16,
+        duration: 0,
+      });
     }
 
     return () => {
@@ -1457,106 +1840,50 @@ export function MapView({
     };
   }, [route, stylePreset, displayMode, resolutionMode, colorScheme, isNavigating]);
 
-  // Selected place marker: 1-bit GIS target crosshair
+  // Selected place camera jump (discrete non-jitter jump + CRT scanband plot; crosshairs plot directly on pixel grid)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || !selectedPlace || stylePreset === 'basic' || route) return;
+    pendingScanPlotRef.current = true;
+    map.jumpTo({
+      center: [selectedPlace.coords.lng, selectedPlace.coords.lat],
+      zoom: Math.max(map.getZoom(), 14),
+    });
+  }, [selectedPlace, stylePreset, route]);
 
-    selectedMarkerRef.current?.remove();
-    selectedMarkerRef.current = null;
-
-    if (selectedPlace && stylePreset !== 'basic') {
-      const palette = getEmulatorPalette(stylePreset, displayMode, colorScheme);
-      const markerSize = resolutionMode === 'scaled' ? 32 : 16;
-      const el = createCrosshairElement(palette.routeLine, palette.labelHalo, markerSize, false);
-      const marker = new maplibregl.Marker({ element: el })
-        .setLngLat([selectedPlace.coords.lng, selectedPlace.coords.lat])
-        .addTo(map);
-      selectedMarkerRef.current = marker;
-
-      if (!route) {
-        map.flyTo({
-          center: [selectedPlace.coords.lng, selectedPlace.coords.lat],
-          zoom: Math.max(map.getZoom(), 14),
-          essential: true,
-        });
-      }
-    }
-  }, [selectedPlace, stylePreset, displayMode, resolutionMode, colorScheme, route]);
-
-  // Saved place markers: 1-bit GIS crosshairs
+  // Active turn-by-turn navigation camera follow (discrete stepped updates, zero rubbery subpixel tweening)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || !userLocation || !isNavigating) return;
+    map.jumpTo({
+      center: [userLocation.lng, userLocation.lat],
+      zoom: 17,
+      pitch: 55,
+      bearing: userHeading ?? map.getBearing(),
+    });
+  }, [userLocation, userHeading, isNavigating]);
 
-    for (const m of savedMarkersRef.current) m.remove();
-    savedMarkersRef.current = [];
-
-    if (stylePreset === 'basic') return;
-    const palette = getEmulatorPalette(stylePreset, displayMode, colorScheme);
-
-    for (const place of savedPlaces) {
-      const el = createCrosshairElement(palette.highway, palette.labelHalo, 16, true);
-      el.title = place.name;
-      el.addEventListener('click', (e) => {
-        e.stopPropagation();
-        onSelectSavedPlace(place);
-      });
-
-      const marker = new maplibregl.Marker({ element: el })
-        .setLngLat([place.coords.lng, place.coords.lat])
-        .addTo(map);
-      savedMarkersRef.current.push(marker);
-    }
-  }, [savedPlaces, stylePreset, displayMode, colorScheme, onSelectSavedPlace]);
-
-  // Live user location marker & active navigation camera follow
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !userLocation) return;
-
-    if (!userMarkerRef.current) {
-      const palette = getEmulatorPalette(stylePreset, displayMode, colorScheme);
-      const el = createCrosshairElement(palette.routeLine, palette.labelHalo, 16, false);
-      userMarkerRef.current = new maplibregl.Marker({ element: el })
-        .setLngLat([userLocation.lng, userLocation.lat])
-        .addTo(map);
-    } else {
-      userMarkerRef.current.setLngLat([userLocation.lng, userLocation.lat]);
-    }
-
-    if (isNavigating) {
-      map.easeTo({
-        center: [userLocation.lng, userLocation.lat],
-        zoom: 17,
-        pitch: 55,
-        bearing: userHeading ?? map.getBearing(),
-        duration: 600,
-      });
-    }
-  }, [userLocation, userHeading, isNavigating, stylePreset, displayMode, colorScheme]);
-
-  const gridCellW = grid.x * 16;
-  const gridCellH = grid.y * 16;
+  const activeBg = getEmulatorPalette(stylePreset, displayMode, colorScheme).bg;
 
   return (
-    <div className="map-container">
+    <div ref={wrapperRef} className={`map-container ${isPanning ? 'is-panning' : ''}`}>
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
       {useUnifiedFramebuffer && (
-        <canvas ref={hwCanvasRef} className="hw-quantizer-overlay" aria-hidden="true" />
+        <>
+          <div className="vram-backdrop" style={{ background: activeBg }} aria-hidden="true" />
+          <div ref={vramStageRef} className="vram-stage" aria-hidden="true">
+            <canvas ref={hwCanvasRef} className="hw-quantizer-overlay" />
+            <canvas ref={labelsCanvasRef} className="crisp-labels-overlay" />
+          </div>
+        </>
       )}
-      <canvas ref={labelsCanvasRef} className="crisp-labels-overlay" aria-hidden="true" />
+      {!useUnifiedFramebuffer && (
+        <canvas ref={labelsCanvasRef} className="crisp-labels-overlay" aria-hidden="true" />
+      )}
       {stylePreset === 'basic' && (
         <canvas ref={basicCanvasRef} className="basic-printer-overlay" aria-hidden="true" />
       )}
       {ansiMode && <canvas ref={ansiCanvasRef} className="ansi-overlay" aria-hidden="true" />}
-      {!useUnifiedFramebuffer && stylePreset !== 'gmaps2005' && stylePreset !== 'basic' && (
-        <div
-          className="vga-grid-overlay"
-          style={{ backgroundSize: `${gridCellW}px ${gridCellH}px` }}
-          aria-hidden="true"
-        />
-      )}
       {stylePreset === 'arcinfo' && !ansiMode && (
         <div className="arcinfo-chrome" aria-hidden="true">
           <span className="arc-tic tl">⊞</span>

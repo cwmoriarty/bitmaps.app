@@ -63,11 +63,9 @@ export function CompassRose({
     onUserInteract?.();
     const map = mapRef.current;
     if (!map) return;
-    map.easeTo({
+    map.jumpTo({
       bearing: 0,
       pitch: 0,
-      duration: 300,
-      essential: true,
     });
   };
 
@@ -75,11 +73,8 @@ export function CompassRose({
     onUserInteract?.();
     const map = mapRef.current;
     if (!map) return;
-    map.easeTo({
-      zoom: Math.max(1, Math.min(20, map.getZoom() + delta)),
-      duration: 180,
-      essential: true,
-    });
+    const nextZoom = Math.max(2, Math.min(19, Math.round((map.getZoom() + delta) * 2) / 2));
+    map.jumpTo({ zoom: nextZoom });
   };
 
   return (

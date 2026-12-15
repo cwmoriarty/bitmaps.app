@@ -487,11 +487,9 @@ export function App() {
         setLocatingGps(false);
         const map = mapRef.current;
         if (map) {
-          map.flyTo({
+          map.jumpTo({
             center: [coords.lng, coords.lat],
             zoom: Math.max(map.getZoom(), 14),
-            duration: 650,
-            essential: true,
           });
         }
       },

@@ -65,12 +65,12 @@ export function GoogleMaps2005NavWidget({
 
   const pan = (dx: number, dy: number) => {
     onUserInteract?.();
-    mapRef.current?.panBy([dx, dy], { duration: 220 });
+    mapRef.current?.panBy([dx, dy], { duration: 0 });
   };
 
   const setMapZoom = (z: number) => {
     onUserInteract?.();
-    mapRef.current?.easeTo({ zoom: Math.max(2, Math.min(18, z)), duration: 200 });
+    mapRef.current?.jumpTo({ zoom: Math.max(2, Math.min(19, Math.round(z * 2) / 2)) });
   };
 
   let activeIdx = 0;
