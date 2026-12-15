@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { User } from 'firebase/auth';
+import { CompassRose } from './components/CompassRose';
 import { FlightSimHUD } from './components/FlightSimHUD';
 import { GoogleMaps2005NavWidget } from './components/GoogleMaps2005Controls';
 import { MapView } from './components/MapView';
@@ -618,6 +619,11 @@ export function App() {
               />
             )}
         </div>
+      )}
+
+      {/* Pixel-vector cartographic compass rose: resets tilt & rotation to bird's-eye north-up */}
+      {!isFlightSimActive && (
+        <CompassRose mapRef={mapRef} onUserInteract={markInteracted} />
       )}
 
       {/* DOS Flight Simulator / Battlehawks 1942 / F-15 Strike Eagle III / Falcon 4.0 cockpit */}

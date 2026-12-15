@@ -370,7 +370,10 @@ export function MapView({
 
     installPixelVectorShaders(map);
 
-    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+    map.addControl(
+      new maplibregl.NavigationControl({ showCompass: false, showZoom: true }),
+      'bottom-right'
+    );
 
     map.on('movestart', (e) => {
       if (e.originalEvent) onUserInteractRef.current?.();
