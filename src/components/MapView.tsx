@@ -422,6 +422,20 @@ function isMajorTrainStation(
   return false;
 }
 
+function isCoordInCameraFrustum(
+  map: MapLibreMap,
+  coords: [number, number],
+  viewW: number,
+  viewH: number
+): boolean {
+  const pt = map.project(coords);
+  if (pt.x < 16 || pt.x > viewW - 16 || pt.y < 16 || pt.y > viewH - 16) return false;
+  const back = map.unproject(pt);
+  if (Math.abs(back.lat - coords[1]) > 8) return false;
+  const dLng = Math.abs(((((back.lng - coords[0]) % 360) + 540) % 360) - 180);
+  return dLng <= 12;
+}
+
 function collectProgressiveMapLabels(
   map: MapLibreMap,
   isMixedCase: boolean,
@@ -430,6 +444,9 @@ function collectProgressiveMapLabels(
 ): ProgressiveLabelItem[] {
   if (!map.isStyleLoaded() || !map.getSource('openmaptiles')) return [];
 
+  const canvasEl = map.getCanvas();
+  const viewW = canvasEl.clientWidth || 1024;
+  const viewH = canvasEl.clientHeight || 768;
   const zoom = map.getZoom() + lodBias;
   const items: ProgressiveLabelItem[] = [];
   const format = (raw: string) => (isMixedCase ? raw.trim() : normalizeAsciiUpper(raw.trim()));
@@ -438,6 +455,8 @@ function collectProgressiveMapLabels(
   const placeFeatures = map.querySourceFeatures('openmaptiles', { sourceLayer: 'place' });
   for (const f of placeFeatures) {
     if (f.geometry.type !== 'Point') continue;
+    const coords = f.geometry.coordinates as [number, number];
+    if (!isCoordInCameraFrustum(map, coords, viewW, viewH)) continue;
     const rawName = String(f.properties?.name_en || f.properties?.name || '');
     if (!rawName) continue;
     const cls = String(f.properties?.class || '');
@@ -448,28 +467,28 @@ function collectProgressiveMapLabels(
         name: format(rawName),
         kind: 'primary',
         priority: rank,
-        coords: f.geometry.coordinates as [number, number],
+        coords,
       });
     } else if (cls === 'city' || cls === 'town') {
       items.push({
         name: format(rawName),
         kind: 'primary',
         priority: 10 + rank,
-        coords: f.geometry.coordinates as [number, number],
+        coords,
       });
     } else if ((cls === 'village' || cls === 'borough') && zoom >= 10) {
       items.push({
         name: format(rawName),
         kind: 'primary',
         priority: 30 + rank,
-        coords: f.geometry.coordinates as [number, number],
+        coords,
       });
     } else if ((cls === 'suburb' || cls === 'island') && zoom >= 11.2) {
       items.push({
         name: format(rawName),
         kind: 'neighborhood',
         priority: 45 + rank,
-        coords: f.geometry.coordinates as [number, number],
+        coords,
       });
     } else if (
       (cls === 'neighbourhood' ||
@@ -482,7 +501,7 @@ function collectProgressiveMapLabels(
         name: format(rawName),
         kind: 'neighborhood',
         priority: 60 + rank,
-        coords: f.geometry.coordinates as [number, number],
+        coords,
       });
     }
   }
@@ -492,6 +511,8 @@ function collectProgressiveMapLabels(
     const airports = map.querySourceFeatures('openmaptiles', { sourceLayer: 'aerodrome_label' });
     for (const f of airports) {
       if (f.geometry.type !== 'Point') continue;
+      const coords = f.geometry.coordinates as [number, number];
+      if (!isCoordInCameraFrustum(map, coords, viewW, viewH)) continue;
       const iata = String(f.properties?.iata || '').trim();
       const rawName = String(f.properties?.name_en || f.properties?.name || '').trim();
       if (!iata && !rawName) continue;
@@ -500,7 +521,7 @@ function collectProgressiveMapLabels(
         name: label,
         kind: 'airport',
         priority: 38,
-        coords: f.geometry.coordinates as [number, number],
+        coords,
       });
     }
   }
@@ -512,6 +533,8 @@ function collectProgressiveMapLabels(
 
     for (const f of pois) {
       if (f.geometry.type !== 'Point') continue;
+      const coords = f.geometry.coordinates as [number, number];
+      if (!isCoordInCameraFrustum(map, coords, viewW, viewH)) continue;
       const rawName = String(f.properties?.name_en || f.properties?.name || '').trim();
       if (!rawName) continue;
       const cls = String(f.properties?.class || '');
@@ -528,7 +551,7 @@ function collectProgressiveMapLabels(
             name: `[T] ${format(rawName)}`,
             kind: 'station',
             priority: 46 + Math.max(0, 12 - Math.min(12, Math.floor(langCount / 3))) + Math.min(rank, 10),
-            coords: f.geometry.coordinates as [number, number],
+            coords,
           });
         }
       } else if (maxPoiRank > 0 && rank <= maxPoiRank) {
@@ -536,7 +559,7 @@ function collectProgressiveMapLabels(
           name: format(rawName),
           kind: 'poi',
           priority: 80 + rank,
-          coords: f.geometry.coordinates as [number, number],
+          coords,
         });
       }
     }
@@ -544,9 +567,6 @@ function collectProgressiveMapLabels(
 
   // 4. Progressive Street & Highway Names as user zooms in (z >= 13.0)
   if (zoom >= 13.0) {
-    const canvasEl = map.getCanvas();
-    const viewW = canvasEl.clientWidth || 1024;
-    const viewH = canvasEl.clientHeight || 768;
     const streets = map.querySourceFeatures('openmaptiles', {
       sourceLayer: 'transportation_name',
     });
@@ -829,17 +849,13 @@ export function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Update map style & projection when preset, displayMode, resolutionMode, scheme, or PMTiles URL changes
+  // Update map style when preset, displayMode, resolutionMode, scheme, or PMTiles URL changes
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const nextProjection =
-      stylePreset === 'encarta98' && (displayMode === 'vga' || displayMode === 'svga')
-        ? 'globe'
-        : 'mercator';
     const applyProj = () => {
       if (map.isStyleLoaded()) {
-        map.setProjection({ type: nextProjection });
+        map.setProjection({ type: 'mercator' });
       }
     };
     map.setStyle(resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl, resolutionMode));
@@ -1132,7 +1148,76 @@ export function MapView({
         }
       }
 
-      if (stylePreset !== 'webmaps2005') {
+      const isHandDrawn = stylePreset === 'parchment' || stylePreset === 'watercolor';
+
+      if (isHandDrawn) {
+        // Subtle 1-bit rag/cotton paper fiber stipple + hand-ruled cartographic neatline border
+        const inkAbgr = hexToAbgr32(activePal.waterLine);
+        const fleckAbgr =
+          stylePreset === 'parchment'
+            ? hexToAbgr32(colorScheme === 'dark' ? '#332619' : '#d6c39b')
+            : hexToAbgr32(colorScheme === 'dark' ? '#242a34' : '#e6e0d2');
+        const bgRefAbgr = hexToAbgr32(activePal.bg);
+
+        for (let gy = 0; gy < rows; gy++) {
+          const rowOff = gy * cols;
+          for (let gx = 0; gx < cols; gx++) {
+            if (u32[rowOff + gx] === bgRefAbgr) {
+              const h = (((gx * 73856093) ^ (gy * 19349663)) >>> 0) & 127;
+              if (h === 0) u32[rowOff + gx] = fleckAbgr;
+            }
+          }
+        }
+
+        if (stylePreset === 'parchment' && cols > 24 && rows > 24) {
+          // Double-ruled antiquarian neatline frame with alternating 16-cell degree scale bars
+          const m1 = 3;
+          const m2 = 6;
+          for (let x = m1; x < cols - m1; x++) {
+            u32[m1 * cols + x] = inkAbgr;
+            u32[(rows - 1 - m1) * cols + x] = inkAbgr;
+          }
+          for (let x = m2; x < cols - m2; x++) {
+            u32[m2 * cols + x] = inkAbgr;
+            u32[(rows - 1 - m2) * cols + x] = inkAbgr;
+            if (((x >> 4) & 1) === 0) {
+              for (let d = m1 + 1; d < m2; d++) {
+                u32[d * cols + x] = inkAbgr;
+                u32[(rows - 1 - d) * cols + x] = inkAbgr;
+              }
+            }
+          }
+          for (let y = m1; y < rows - m1; y++) {
+            u32[y * cols + m1] = inkAbgr;
+            u32[y * cols + (cols - 1 - m1)] = inkAbgr;
+          }
+          for (let y = m2; y < rows - m2; y++) {
+            u32[y * cols + m2] = inkAbgr;
+            u32[y * cols + (cols - 1 - m2)] = inkAbgr;
+            if (((y >> 4) & 1) === 0) {
+              for (let d = m1 + 1; d < m2; d++) {
+                u32[y * cols + d] = inkAbgr;
+                u32[y * cols + (cols - 1 - d)] = inkAbgr;
+              }
+            }
+          }
+        } else if (stylePreset === 'watercolor' && cols > 20 && rows > 20) {
+          // Hand-ruled fountain-pen sketchbook border with architectural overshot corner cross-ticks
+          const m = 5;
+          for (let x = 2; x < cols - 2; x++) {
+            if (x % 37 !== 19) {
+              u32[m * cols + x] = inkAbgr;
+              u32[(rows - 1 - m) * cols + x] = inkAbgr;
+            }
+          }
+          for (let y = 2; y < rows - 2; y++) {
+            if (y % 31 !== 14) {
+              u32[y * cols + m] = inkAbgr;
+              u32[y * cols + (cols - 1 - m)] = inkAbgr;
+            }
+          }
+        }
+      } else if (stylePreset !== 'webmaps2005') {
         const tickX = isHiDpi ? Math.round(64 * targetRatio) : Math.max(8, Math.round(64 / curGrid.x));
         const tickY = isHiDpi ? Math.round(64 * targetRatio) : Math.max(8, Math.round(64 / curGrid.y));
         for (let gy = tickY; gy < rows; gy += tickY) {
@@ -1181,7 +1266,12 @@ export function MapView({
         band += 1;
         if (band < totalBands) {
           // Draw crisp 1-row CRT raster plot cursor line along active scan edge
-          if (y1 < rows && stylePreset !== 'webmaps2005') {
+          if (
+            y1 < rows &&
+            stylePreset !== 'webmaps2005' &&
+            stylePreset !== 'parchment' &&
+            stylePreset !== 'watercolor'
+          ) {
             const beamImg = ctx.createImageData(cols, 1);
             new Uint32Array(beamImg.data.buffer).fill(scanBeamAbgr);
             ctx.putImageData(beamImg, 0, y1);
@@ -1278,7 +1368,12 @@ export function MapView({
     const [hr, hg, hb] = parseHexRgb(haloColor);
 
     const isModernMixedCase =
-      displayMode === 'svga' && (stylePreset === 'webmaps2005' || stylePreset === 'encarta98');
+      displayMode === 'svga' &&
+      (stylePreset === 'webmaps2005' ||
+        stylePreset === 'encarta98' ||
+        stylePreset === 'streetatlas' ||
+        stylePreset === 'parchment' ||
+        stylePreset === 'watercolor');
 
     // Exact 1:1 native ROM bitmap sizes (16px for 8x16/9x16 fonts, 14px for EGA 8x14) — zero fractional scaling
     const fontSpec =
@@ -1286,11 +1381,13 @@ export function MapView({
         ? '16px "IBM QBasic 9x16", monospace'
         : displayMode === 'ega'
           ? '14px "IBM EGA 8x14", monospace'
-          : displayMode === 'svga' && stylePreset === 'webmaps2005'
+          : displayMode === 'svga' && (stylePreset === 'webmaps2005' || stylePreset === 'streetatlas')
             ? '700 16px Arial, Helvetica, sans-serif'
-            : displayMode === 'svga' && stylePreset === 'encarta98'
-              ? '700 16px Georgia, "Times New Roman", serif'
-              : '16px "IBM VGA 8x16", monospace';
+            : displayMode === 'svga' && (stylePreset === 'encarta98' || stylePreset === 'parchment')
+              ? '700 16px Georgia, "Palatino Linotype", "Times New Roman", serif'
+              : displayMode === 'svga' && stylePreset === 'watercolor'
+                ? '700 16px "Trebuchet MS", Georgia, serif'
+                : '16px "IBM VGA 8x16", monospace';
 
     // Offscreen 1-bit glyph stamp cache so BIOS bitmap labels have ZERO grayscale anti-aliasing
     const stampCache = new Map<string, HTMLCanvasElement>();
@@ -1767,7 +1864,12 @@ export function MapView({
 
       if (map.isStyleLoaded() && map.getSource('openmaptiles')) {
         const isModernMixedCase =
-          displayMode === 'svga' && (stylePreset === 'webmaps2005' || stylePreset === 'encarta98');
+          displayMode === 'svga' &&
+          (stylePreset === 'webmaps2005' ||
+            stylePreset === 'encarta98' ||
+            stylePreset === 'streetatlas' ||
+            stylePreset === 'parchment' ||
+            stylePreset === 'watercolor');
         const lodBias = getResolutionLodBias(resolutionMode) - 0.2;
         const labels = collectProgressiveMapLabels(map, isModernMixedCase, showTrainStations, lodBias);
         const seen = new Set<string>();

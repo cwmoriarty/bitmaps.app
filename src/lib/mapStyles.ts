@@ -85,7 +85,13 @@ export function getEmulatorPalette(
 
   // Strict 16-color IBM EGA TTL palette
   if (displayMode === 'ega') {
-    if (preset === 'encarta98' || preset === 'webmaps2005') {
+    if (
+      preset === 'encarta98' ||
+      preset === 'webmaps2005' ||
+      preset === 'streetatlas' ||
+      preset === 'parchment' ||
+      preset === 'watercolor'
+    ) {
       return {
         bg: '#aaaaaa',
         water: '#0000aa',
@@ -210,6 +216,208 @@ export function getEmulatorPalette(
       routeLine: '#3366cc',
       routeCasing: '#1a3d80',
     };
+  }
+
+  // 1995 CD-ROM Road Atlas (cream page, powder-blue water, dual red/navy Interstates)
+  if (preset === 'streetatlas') {
+    return isDark
+      ? {
+          bg: '#151914',
+          water: '#0e324a',
+          waterLine: '#4ea8d1',
+          park: '#1b3622',
+          boundary: '#9e6b84',
+          rail: '#8a8f87',
+          transit: '#6bc1e3',
+          roadMinor: '#3d453b',
+          roadMinorCasing: '#0b0e0b',
+          roadMajor: '#f4a261',
+          roadMajorCasing: '#5c2f09',
+          highway: '#e63946',
+          highwayCasing: '#0b2545',
+          label: '#f5f1dc',
+          subLabel: '#c8c4ae',
+          labelHalo: '#111510',
+          routeLine: '#4ea8d1',
+          routeCasing: '#0b2545',
+        }
+      : {
+          bg: '#faf4d3',
+          water: '#6bc1e3',
+          waterLine: '#1d6fa5',
+          park: '#a8db95',
+          boundary: '#8e5572',
+          rail: '#3d3d3d',
+          transit: '#003049',
+          roadMinor: '#ffffff',
+          roadMinorCasing: '#8c8570',
+          roadMajor: '#f4a261',
+          roadMajorCasing: '#7d400c',
+          highway: '#d62828',
+          highwayCasing: '#003049',
+          label: '#111111',
+          subLabel: '#3b372c',
+          labelHalo: '#faf4d3',
+          routeLine: '#003049',
+          routeCasing: '#ffffff',
+        };
+  }
+
+  // 1986 8-Bit Home Computer Desktop Atlas (16-color MOS VIC-II palette)
+  if (preset === 'atlas86') {
+    return {
+      bg: '#352879',
+      water: '#43398f',
+      waterLine: '#70a4b2',
+      park: '#588d43',
+      boundary: '#9a6759',
+      rail: '#68372b',
+      transit: '#9ad284',
+      roadMinor: '#6c5eb5',
+      roadMajor: '#70a4b2',
+      highway: '#b8c76f',
+      highwayCasing: '#68372b',
+      label: '#ffffff',
+      subLabel: '#b8c76f',
+      labelHalo: '#352879',
+      routeLine: '#9ad284',
+      routeCasing: '#000000',
+    };
+  }
+
+  // 1999 In-Dash Automotive Transflective TFT LCD GPS Navigator
+  if (preset === 'indash99') {
+    return isDark
+      ? {
+          bg: '#08181b',
+          water: '#0e3a5c',
+          waterLine: '#39a0ca',
+          park: '#113325',
+          boundary: '#4d737a',
+          rail: '#6c878c',
+          transit: '#c5e84c',
+          roadMinor: '#2d5c66',
+          roadMinorCasing: '#030b0d',
+          roadMajor: '#f2c14e',
+          roadMajorCasing: '#3b2c07',
+          highway: '#ff6b35',
+          highwayCasing: '#000000',
+          label: '#e2f5c8',
+          subLabel: '#99c7b5',
+          labelHalo: '#051012',
+          routeLine: '#ff2a9d',
+          routeCasing: '#000000',
+        }
+      : {
+          bg: '#d6dec2',
+          water: '#356899',
+          waterLine: '#1b3f63',
+          park: '#8eb57b',
+          boundary: '#5c6354',
+          rail: '#3d4238',
+          transit: '#1b3f63',
+          roadMinor: '#ffffff',
+          roadMinorCasing: '#6e7564',
+          roadMajor: '#f2a900',
+          roadMajorCasing: '#2b2d28',
+          highway: '#ff5400',
+          highwayCasing: '#1a1c18',
+          label: '#12170e',
+          subLabel: '#2f3829',
+          labelHalo: '#e4ebd4',
+          routeLine: '#e01a8c',
+          routeCasing: '#1a1c18',
+        };
+  }
+
+  // Traditional Hand-Drawn #1: 17th-Century Quill Pen, Iron-Gall Ink & Antiquarian Parchment
+  if (preset === 'parchment') {
+    return isDark
+      ? {
+          bg: '#211911',
+          water: '#172121',
+          waterLine: '#8c7355',
+          park: '#29281c',
+          boundary: '#9b482c',
+          rail: '#756046',
+          transit: '#c84b31',
+          roadMinor: '#634f3a',
+          roadMinorCasing: '#16100a',
+          roadMajor: '#b07d4f',
+          roadMajorCasing: '#120c07',
+          highway: '#c84b31',
+          highwayCasing: '#120c07',
+          label: '#ead7b7',
+          subLabel: '#bfa682',
+          labelHalo: '#1b140d',
+          routeLine: '#c84b31',
+          routeCasing: '#ead7b7',
+        }
+      : {
+          bg: '#ebdcb9',
+          water: '#cad0be',
+          waterLine: '#4a3728',
+          park: '#c8cca8',
+          boundary: '#8c3b2b',
+          rail: '#4a3728',
+          transit: '#8c2d19',
+          roadMinor: '#f5ebd1',
+          roadMinorCasing: '#7a6248',
+          roadMajor: '#c99b66',
+          roadMajorCasing: '#3b2618',
+          highway: '#9b2915',
+          highwayCasing: '#3b2618',
+          label: '#2c1b0e',
+          subLabel: '#543b26',
+          labelHalo: '#f3e7c9',
+          routeLine: '#8c2d19',
+          routeCasing: '#f3e7c9',
+        };
+  }
+
+  // Traditional Hand-Drawn #2: Fountain-Pen Ink & Cold-Press Watercolor Field Sketchbook
+  if (preset === 'watercolor') {
+    return isDark
+      ? {
+          bg: '#191d24',
+          water: '#1f3b54',
+          waterLine: '#d8d2c5',
+          park: '#233b2e',
+          boundary: '#8d99ae',
+          rail: '#a8a296',
+          transit: '#72b5d8',
+          roadMinor: '#333a47',
+          roadMinorCasing: '#0f1217',
+          roadMajor: '#e9c46a',
+          roadMajorCasing: '#111317',
+          highway: '#e76f51',
+          highwayCasing: '#111317',
+          label: '#f2efe9',
+          subLabel: '#c4bfb4',
+          labelHalo: '#14171d',
+          routeLine: '#56ab91',
+          routeCasing: '#111317',
+        }
+      : {
+          bg: '#f7f4eb',
+          water: '#90bed6',
+          waterLine: '#2c2a29',
+          park: '#b5d6a7',
+          boundary: '#6b645c',
+          rail: '#3d3a37',
+          transit: '#285e7a',
+          roadMinor: '#ffffff',
+          roadMinorCasing: '#5c5852',
+          roadMajor: '#efb960',
+          roadMajorCasing: '#2c2a29',
+          highway: '#e07a5f',
+          highwayCasing: '#2c2a29',
+          label: '#23201e',
+          subLabel: '#4a4540',
+          labelHalo: '#faf8f2',
+          routeLine: '#2d6a4f',
+          routeCasing: '#2c2a29',
+        };
   }
 
   // Harvard SYMAP / BASIC Dot-Matrix Line Printer source luminance bands
@@ -446,11 +654,8 @@ export function resolveMapStyle(
   const isWireframePlot =
     preset === 'arcinfo' || displayMode === 'mono' || displayMode === 'cga';
   const isTiger = preset === 'tiger';
-  // Encarta 98 was literally "Encarta 98 Virtual Globe"; all other modes lock flat Mercator
-  const projectionType =
-    preset === 'encarta98' && (displayMode === 'vga' || displayMode === 'svga')
-      ? 'globe'
-      : 'mercator';
+  // Flat 2D Mercator across all vintage cartography & hand-drawn modes (zero globe curvature)
+  const projectionType = 'mercator' as const;
 
   const layers: LayerSpecification[] = [
     {
@@ -474,23 +679,65 @@ export function resolveMapStyle(
       },
     });
   } else {
-    layers.push(
-      {
-        id: 'water-fill',
-        type: 'fill',
-        source: 'openmaptiles',
-        'source-layer': 'water',
-        paint: { 'fill-color': p.water, 'fill-antialias': false },
-      },
-      {
-        id: 'water-outline',
+    layers.push({
+      id: 'water-fill',
+      type: 'fill',
+      source: 'openmaptiles',
+      'source-layer': 'water',
+      paint: { 'fill-color': p.water, 'fill-antialias': false },
+    });
+
+    // Hand-drawn concentric copperplate/quill coastal water-lining ripples for Quill & Parchment
+    if (preset === 'parchment' && !isHardwareIndexed) {
+      layers.push(
+        {
+          id: 'water-lining-outer',
+          type: 'line',
+          source: 'openmaptiles',
+          'source-layer': 'water',
+          layout: sharpLineLayout,
+          paint: {
+            'line-color': scheme === 'dark' ? '#5c4b37' : '#857056',
+            'line-width': pxW(5.2),
+          },
+        },
+        {
+          id: 'water-lining-gap',
+          type: 'line',
+          source: 'openmaptiles',
+          'source-layer': 'water',
+          layout: sharpLineLayout,
+          paint: {
+            'line-color': p.water,
+            'line-width': pxW(3.3),
+          },
+        }
+      );
+    }
+
+    // Hand-drawn wet-on-wet watercolor pigment pooling along shorelines for Ink & Watercolor
+    if (preset === 'watercolor' && !isHardwareIndexed) {
+      layers.push({
+        id: 'water-pigment-edge',
         type: 'line',
         source: 'openmaptiles',
         'source-layer': 'water',
         layout: sharpLineLayout,
-        paint: { 'line-color': p.waterLine, 'line-width': pxW(1.08) },
-      }
-    );
+        paint: {
+          'line-color': scheme === 'dark' ? '#2d597d' : '#659db8',
+          'line-width': pxW(3.8),
+        },
+      });
+    }
+
+    layers.push({
+      id: 'water-outline',
+      type: 'line',
+      source: 'openmaptiles',
+      'source-layer': 'water',
+      layout: sharpLineLayout,
+      paint: { 'line-color': p.waterLine, 'line-width': pxW(1.08) },
+    });
   }
 
   layers.push({
@@ -534,6 +781,42 @@ export function resolveMapStyle(
         'fill-antialias': false,
       },
     });
+    if ((preset === 'parchment' || preset === 'watercolor') && !isHardwareIndexed) {
+      if (preset === 'watercolor') {
+        layers.push({
+          id: 'parks-pigment-edge',
+          type: 'line',
+          source: 'openmaptiles',
+          'source-layer': 'park',
+          minzoom: 10,
+          layout: sharpLineLayout,
+          paint: {
+            'line-color': scheme === 'dark' ? '#335742' : '#8cb87c',
+            'line-width': pxW(2.8),
+          },
+        });
+      }
+      layers.push({
+        id: 'parks-hand-outline',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'park',
+        minzoom: 10,
+        layout: sharpLineLayout,
+        paint: {
+          'line-color':
+            preset === 'parchment'
+              ? scheme === 'dark'
+                ? '#6e6547'
+                : '#5e563b'
+              : scheme === 'dark'
+                ? '#98b8a4'
+                : '#3b4f37',
+          'line-width': pxW(1.08),
+          'line-dasharray': [4, 2],
+        },
+      });
+    }
   }
 
   // Political & Census boundaries
@@ -585,7 +868,13 @@ export function resolveMapStyle(
   }
 
   // Local streets: scale minzoom with CRT resolution lodBias so 320x200 stays sparse and 1024x768 resolves fine detail
-  const baseMinorMinzoom = isTiger ? 11 : preset === 'webmaps2005' ? 12 : 13;
+  const isCasedAtlas =
+    preset === 'webmaps2005' ||
+    preset === 'streetatlas' ||
+    preset === 'indash99' ||
+    preset === 'parchment' ||
+    preset === 'watercolor';
+  const baseMinorMinzoom = isTiger ? 11 : isCasedAtlas ? 12 : 13;
   layers.push({
     id: 'roads-minor',
     type: 'line',
@@ -598,7 +887,7 @@ export function resolveMapStyle(
       'line-color': p.roadMinor,
       'line-width': isHardwareIndexed
         ? pxW(1.08)
-        : ['interpolate', ['linear'], ['zoom'], 11, pxW(1.08), 16, pxW(preset === 'webmaps2005' ? 2.1 : 1.18)],
+        : ['interpolate', ['linear'], ['zoom'], 11, pxW(1.08), 16, pxW(isCasedAtlas ? 2.1 : 1.18)],
     },
   });
 
@@ -630,7 +919,7 @@ export function resolveMapStyle(
       'line-color': p.roadMajor,
       'line-width': isHardwareIndexed
         ? pxW(1.08)
-        : ['interpolate', ['linear'], ['zoom'], 9, pxW(1.08), 15, pxW(preset === 'webmaps2005' ? 2.2 : 1.65)],
+        : ['interpolate', ['linear'], ['zoom'], 9, pxW(1.08), 15, pxW(isCasedAtlas ? 2.2 : 1.65)],
     },
   });
 
@@ -662,7 +951,7 @@ export function resolveMapStyle(
       'line-color': p.highway,
       'line-width': isHardwareIndexed
         ? pxW(2.05)
-        : ['interpolate', ['linear'], ['zoom'], 5, pxW(1.15), 12, pxW(2.05), 15, pxW(preset === 'webmaps2005' ? 3.1 : 2.15)],
+        : ['interpolate', ['linear'], ['zoom'], 5, pxW(1.15), 12, pxW(2.05), 15, pxW(isCasedAtlas ? 3.1 : 2.15)],
     },
   });
 

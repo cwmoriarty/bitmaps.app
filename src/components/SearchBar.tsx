@@ -41,6 +41,11 @@ const MODE_PLACEHOLDERS: Partial<Record<MapStylePreset, string>> = {
   encarta98: 'Encarta 98: Find place in World Atlas...',
   arcinfo: 'Arcplot: LOCATE <place or station>',
   webmaps2005: 'Search Web Maps (e.g. Boston, MA)',
+  streetatlas: 'CD-ROM Atlas 95: Find city, ZIP, or street...',
+  atlas86: 'LOAD "ATLAS86",8,1 — FIND PLACE:',
+  indash99: 'GPS NAV 99: Enter waypoint or address...',
+  parchment: 'Tabula Geographica: Inquire place or port...',
+  watercolor: 'Field Sketchbook: Find town, trail, or harbor...',
   basic: '10 INPUT "PLACE OR STATION"; Q$',
 };
 

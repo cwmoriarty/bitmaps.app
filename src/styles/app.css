@@ -127,7 +127,7 @@ body,
 .app-shell[data-display='cga'] *,
 .app-shell[data-display='ega'] *,
 .app-shell[data-display='vga'] *,
-.app-shell[data-display='svga']:not([data-mode='webmaps2005']):not([data-mode='encarta98']) * {
+.app-shell[data-display='svga']:not([data-mode='webmaps2005']):not([data-mode='encarta98']):not([data-mode='streetatlas']):not([data-mode='parchment']):not([data-mode='watercolor']) * {
   font-weight: 400 !important;
   letter-spacing: 0px !important;
 }
@@ -592,6 +592,107 @@ body,
   --text-muted: #33bb33;
 }
 
+/* 7. STREET ATLAS 95 (1995 CD-ROM Multimedia Road Atlas — Classic Navy Titlebar & 3D Silver Chrome) */
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='streetatlas'] {
+  --accent: #000080;
+  --accent-hover: #1034a6;
+  --accent-tint: #dcd8c8;
+  --on-accent: #ffffff;
+  --surface: #c0c0c0;
+  --surface-solid: #b4b4b4;
+  --surface-muted: #ffffff;
+  --bevel-light: #ffffff;
+  --bevel-dark: #404040;
+  --bevel-mid: #808080;
+  --border: #000000;
+  --text: #000000;
+  --text-muted: #333333;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='streetatlas'] .mode-tab.active {
+  background: #a61c1c;
+  color: #ffffff;
+}
+
+/* 8. 8-BIT ATLAS 86 (1986 8-Bit Home Computer VIC-II Indigo & Periwinkle GIS) */
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='atlas86'] {
+  --accent: #6c5eb5;
+  --accent-hover: #70a4b2;
+  --accent-tint: #43398f;
+  --on-accent: #ffffff;
+  --surface: #352879;
+  --surface-solid: #2b2063;
+  --surface-muted: #241a54;
+  --bevel-light: #9ad284;
+  --bevel-dark: #19123b;
+  --bevel-mid: #6c5eb5;
+  --border: #70a4b2;
+  --text: #ffffff;
+  --text-muted: #b8c76f;
+  --shadow: calc(var(--px) * 2) calc(var(--px) * 2) 0 #19123b;
+}
+
+/* 9. IN-DASH GPS 99 (1999 Automotive Graphite Bezel & Backlit Transflective LCD) */
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='indash99'] {
+  --accent: #b7dc3c;
+  --accent-hover: #cbe864;
+  --accent-tint: #2b3424;
+  --on-accent: #101608;
+  --surface: #1f2426;
+  --surface-solid: #171b1d;
+  --surface-muted: #111516;
+  --bevel-light: #485256;
+  --bevel-dark: #090b0c;
+  --bevel-mid: #31383b;
+  --border: #485256;
+  --text: #d8ecc0;
+  --text-muted: #98ad8c;
+}
+
+/* 10. QUILL & PARCHMENT (Traditional Hand-Drawn Vellum, Iron-Gall Ink & Vermilion Seal) */
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='parchment'] {
+  --accent: light-dark(#8c2d19, #c84b31);
+  --accent-hover: light-dark(#6e2212, #d95d43);
+  --accent-tint: light-dark(#e3d1aa, #2e2217);
+  --on-accent: light-dark(#fbf5e6, #140c07);
+  --surface: light-dark(#efe2c4, #241b12);
+  --surface-solid: light-dark(#e5d4b0, #1b140d);
+  --surface-muted: light-dark(#f7eed8, #140f0a);
+  --bevel-light: light-dark(#3b2618, #8c7355);
+  --bevel-dark: light-dark(#3b2618, #8c7355);
+  --bevel-mid: light-dark(#857056, #5c4b37);
+  --border: light-dark(#3b2618, #8c7355);
+  --text: light-dark(#2c1b0e, #ead7b7);
+  --text-muted: light-dark(#5c4430, #bfa682);
+  --shadow: calc(var(--px) * 2) calc(var(--px) * 2) 0 light-dark(rgba(44, 27, 14, 0.28), rgba(0, 0, 0, 0.55));
+}
+
+.app-shell[data-display='svga'][data-mode='parchment'] {
+  font-family: Georgia, 'Palatino Linotype', 'Book Antiqua', serif;
+}
+
+/* 11. INK & WATERCOLOR (Traditional Hand-Drawn Cold-Press Sketchbook & Fountain Pen) */
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='watercolor'] {
+  --accent: light-dark(#2f6f8f, #68a6c4);
+  --accent-hover: light-dark(#245770, #80b8d4);
+  --accent-tint: light-dark(#dfecee, #233240);
+  --on-accent: light-dark(#ffffff, #0e171f);
+  --surface: light-dark(#f7f4eb, #1c2129);
+  --surface-solid: light-dark(#ede8dc, #151920);
+  --surface-muted: light-dark(#ffffff, #101318);
+  --bevel-light: light-dark(#2c2a29, #a8a296);
+  --bevel-dark: light-dark(#2c2a29, #a8a296);
+  --bevel-mid: light-dark(#7a746c, #565c68);
+  --border: light-dark(#2c2a29, #a8a296);
+  --text: light-dark(#23201e, #f2efe9);
+  --text-muted: light-dark(#59534d, #bab4a8);
+  --shadow: calc(var(--px) * 2) calc(var(--px) * 2) 0 light-dark(rgba(44, 42, 41, 0.2), rgba(0, 0, 0, 0.5));
+}
+
+.app-shell[data-display='svga'][data-mode='watercolor'] {
+  font-family: 'Trebuchet MS', Georgia, serif;
+}
+
 .app-shell[data-display='ega'] {
   font-family: 'IBM EGA 8x14', ui-monospace, monospace;
   --ui-font-size: 14px;
@@ -805,7 +906,7 @@ body,
   right: 8px !important;
 }
 
-/* Bottom-right unified pixel-grid controls (Compass Rose + Zoom +/-) */
+/* Bottom-right unified pixel-grid controls (Expandable Compass Rose + Zoom +/-) */
 .bottom-right-controls {
   position: fixed;
   right: 12px;
@@ -817,9 +918,16 @@ body,
   gap: 8px;
 }
 
+.compass-slot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .compass-rose-btn {
-  width: 40px;
-  height: 40px;
+  min-inline-size: 40px;
+  min-block-size: 40px;
   padding: 0;
   display: flex;
   align-items: center;
@@ -834,22 +942,216 @@ body,
   cursor: pointer;
 }
 
-.compass-rose-btn:hover,
-.pixel-zoom-btn:hover {
+.compass-rose-btn[aria-expanded='true'] {
   background: var(--accent-tint);
-  color: var(--accent);
+  border-color: var(--accent);
+}
+
+@media (hover: hover) {
+  .compass-rose-btn:hover,
+  .pixel-zoom-btn:hover,
+  .compass-cardinal-btn:hover,
+  .compass-action-btn:hover,
+  .compass-close-btn:hover {
+    background: var(--accent-tint);
+    color: var(--accent);
+  }
 }
 
 .compass-rose-btn:active,
-.pixel-zoom-btn:active {
+.pixel-zoom-btn:active,
+.compass-cardinal-btn:active,
+.compass-action-btn:active,
+.compass-close-btn:active {
   border-top-color: var(--bevel-dark);
   border-left-color: var(--bevel-dark);
   border-right-color: var(--bevel-light);
   border-bottom-color: var(--bevel-light);
 }
 
+.compass-rose-btn:focus-visible,
+.pixel-zoom-btn:focus-visible,
+.compass-cardinal-btn:focus-visible,
+.compass-action-btn:focus-visible,
+.compass-close-btn:focus-visible,
+.compass-dial-interactive:focus-visible {
+  outline: var(--px) solid var(--accent);
+  outline-offset: 2px;
+}
+
 .compass-rose-btn.is-angled {
   border-color: var(--accent);
+}
+
+.compass-expanded-panel {
+  position: absolute;
+  right: calc(100% + 10px);
+  bottom: 0;
+  width: max-content;
+  min-inline-size: 212px;
+  max-inline-size: calc(100vw - 72px);
+  background: var(--surface);
+  color: var(--text);
+  border-top: var(--px) solid var(--bevel-light);
+  border-left: var(--px) solid var(--bevel-light);
+  border-right: var(--px) solid var(--bevel-dark);
+  border-bottom: var(--px) solid var(--bevel-dark);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  z-index: 25;
+}
+
+.compass-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  background: var(--accent);
+  color: var(--on-accent);
+  border-bottom: var(--px) solid var(--bevel-dark);
+}
+
+.compass-hdg-readout {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.compass-close-btn {
+  min-inline-size: 26px;
+  min-block-size: 26px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  color: var(--text);
+  border-top: var(--px) solid var(--bevel-light);
+  border-left: var(--px) solid var(--bevel-light);
+  border-right: var(--px) solid var(--bevel-dark);
+  border-bottom: var(--px) solid var(--bevel-dark);
+  cursor: pointer;
+}
+
+.compass-wheel-stage {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  grid-template-rows: auto auto auto;
+  align-items: center;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px;
+  background: var(--surface-muted);
+}
+
+.compass-cardinal-btn {
+  min-inline-size: 28px;
+  min-block-size: 26px;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  color: var(--text);
+  border-top: var(--px) solid var(--bevel-light);
+  border-left: var(--px) solid var(--bevel-light);
+  border-right: var(--px) solid var(--bevel-dark);
+  border-bottom: var(--px) solid var(--bevel-dark);
+  font-family: inherit;
+  font-size: var(--ui-font-size);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.compass-cardinal-btn.north {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--danger);
+}
+
+.compass-cardinal-btn.west {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.compass-cardinal-btn.east {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.compass-cardinal-btn.south {
+  grid-column: 2;
+  grid-row: 3;
+}
+
+.compass-dial-interactive {
+  grid-column: 2;
+  grid-row: 2;
+  min-inline-size: 80px;
+  min-block-size: 80px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  border: var(--px) solid var(--bevel-mid);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.compass-dial-interactive:active {
+  cursor: grabbing;
+}
+
+.compass-action-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 6px;
+  border-top: var(--px) solid var(--bevel-mid);
+  background: var(--surface);
+}
+
+.compass-action-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.compass-toolbar-sep {
+  inline-size: 0;
+  block-size: 22px;
+  border-inline-start: var(--px) solid var(--bevel-mid);
+}
+
+.compass-action-btn {
+  min-inline-size: 32px;
+  min-block-size: 28px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  color: var(--text);
+  border-top: var(--px) solid var(--bevel-light);
+  border-left: var(--px) solid var(--bevel-light);
+  border-right: var(--px) solid var(--bevel-dark);
+  border-bottom: var(--px) solid var(--bevel-dark);
+  font-family: inherit;
+  font-size: var(--ui-font-size);
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.compass-action-btn[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--bevel-dark);
+  outline: var(--px) solid var(--accent);
+  outline-offset: -2px;
 }
 
 .pixel-zoom-group {
@@ -859,8 +1161,8 @@ body,
 }
 
 .pixel-zoom-btn {
-  width: 40px;
-  height: 36px;
+  min-inline-size: 40px;
+  min-block-size: 36px;
   padding: 0;
   display: flex;
   align-items: center;
@@ -872,6 +1174,21 @@ body,
   border-right: var(--px) solid var(--bevel-dark);
   border-bottom: var(--px) solid var(--bevel-dark);
   cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .compass-rose-btn,
+  .pixel-zoom-btn {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+
+  .compass-cardinal-btn,
+  .compass-action-btn,
+  .compass-close-btn {
+    min-inline-size: 36px;
+    min-block-size: 34px;
+  }
 }
 
 .compass-rose-dial {

@@ -55,6 +55,11 @@ const SUITE_TITLES: Record<MapStylePreset, string> = {
   encarta98: 'ENCARTA 98 ATLAS',
   arcinfo: 'ARC/INFO X11',
   webmaps2005: 'WEB MAPS 2005',
+  streetatlas: 'CD-ROM ATLAS 95',
+  atlas86: '8-BIT HOME ATLAS 86',
+  indash99: 'IN-DASH GPS 99',
+  parchment: 'TABULA // PARCHMENT',
+  watercolor: 'INK & WATERCOLOR',
   basic: 'BASIC // LPT1:',
   flightsim: 'MS FLIGHT SIM 4.0',
   battlehawks: 'BATTLEHAWKS 1942',
@@ -165,6 +170,9 @@ export function SavedDrawer({
                   ['encarta98', 'ENCARTA 98'],
                   ['arcinfo', 'ARC/INFO'],
                   ['webmaps2005', 'WEB MAPS 05'],
+                  ['streetatlas', 'STREET ATLAS 95'],
+                  ['atlas86', '8-BIT ATLAS 86'],
+                  ['indash99', 'IN-DASH GPS 99'],
                   ['basic', 'BASIC PRINT'],
                   ['flightsim', 'MS FLIGHT SIM'],
                   ['battlehawks', 'BATTLEHAWKS 42'],
@@ -181,6 +189,27 @@ export function SavedDrawer({
                   onClick={() => onChangeStylePreset(preset)}
                 >
                   {isBasic ? `${(idx + 1) * 10} ${label}` : label}
+                </button>
+              ))}
+            </div>
+
+            <p className="section-label" style={{ marginTop: 12 }}>
+              Traditional Hand-Drawn
+            </p>
+            <div className="pill-group">
+              {(
+                [
+                  ['parchment', 'QUILL & PARCHMENT'],
+                  ['watercolor', 'INK & WATERCOLOR'],
+                ] as const
+              ).map(([preset, label], idx) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
+                  onClick={() => onChangeStylePreset(preset)}
+                >
+                  {isBasic ? `${150 + idx * 10} ${label}` : label}
                 </button>
               ))}
             </div>
