@@ -11,7 +11,14 @@ import { PixelIcon } from './components/PixelIcon';
 import { PlaceSheet } from './components/PlaceSheet';
 import { SavedDrawer } from './components/SavedDrawer';
 import { SearchBar } from './components/SearchBar';
-import { fetchRoute, formatDistance, haversineMeters, reverseGeocode, searchPlaces } from './lib/api';
+import {
+  fetchIpGeolocation,
+  fetchRoute,
+  formatDistance,
+  haversineMeters,
+  reverseGeocode,
+  searchPlaces,
+} from './lib/api';
 import {
   deleteSavedPlaceFromFirestore,
   recordRecentSearch,
@@ -221,6 +228,10 @@ export function App() {
   const [locatingGps, setLocatingGps] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [hasInteracted, setHasInteracted] = useState(false);
+  const hasInteractedRef = useRef(false);
+  const selectedPlaceRef = useRef<Place | null>(initialUrl.initialPlace);
+  hasInteractedRef.current = hasInteracted;
+  selectedPlaceRef.current = selectedPlace;
 
   const markInteracted = useCallback(() => {
     setHasInteracted(true);
@@ -267,10 +278,94 @@ export function App() {
           setSelectedPlace(items[0]);
           setMapCenter(items[0].coords);
           setMapZoom(14);
+          mapRef.current?.jumpTo({
+            center: [items[0].coords.lng, items[0].coords.lat],
+            zoom: 14,
+          });
         }
       })
       .catch(() => {});
     return () => controller.abort();
+  }, [initialUrl]);
+
+  // Starting point when no coordinates/query are in URL:
+  // - If browser geolocation permission is already 'granted', silently use exact GPS without prompting.
+  // - Otherwise (permission is 'prompt', 'denied', or unsupported), center via first-party IP geolocation.
+  useEffect(() => {
+    const isFlightSim =
+      initialUrl.preset === 'flightsim' ||
+      initialUrl.preset === 'battlehawks' ||
+      initialUrl.preset === 'f15' ||
+      initialUrl.preset === 'falcon4' ||
+      initialUrl.preset === 'owlfly2';
+
+    if (initialUrl.hasCoords || initialUrl.query || isFlightSim) return;
+
+    let cancelled = false;
+    const controller = new AbortController();
+
+    const applyStartingCenter = (coords: LngLat, zoomLevel: number, isExactGps: boolean) => {
+      if (cancelled || hasInteractedRef.current || selectedPlaceRef.current) return;
+      if (isExactGps) {
+        setUserLocation(coords);
+      }
+      setMapCenter(coords);
+      setMapZoom(zoomLevel);
+      const jump = () => {
+        if (cancelled || hasInteractedRef.current || selectedPlaceRef.current) return;
+        if (mapRef.current) {
+          mapRef.current.jumpTo({
+            center: [coords.lng, coords.lat],
+            zoom: zoomLevel,
+          });
+        } else {
+          window.requestAnimationFrame(jump);
+        }
+      };
+      jump();
+    };
+
+    const resolveStartingLocation = async () => {
+      let permissionGranted = false;
+      if ('permissions' in navigator && typeof navigator.permissions?.query === 'function') {
+        try {
+          const status = await navigator.permissions.query({ name: 'geolocation' });
+          permissionGranted = status.state === 'granted';
+        } catch {
+          permissionGranted = false;
+        }
+      }
+
+      if (cancelled) return;
+
+      if (permissionGranted && 'geolocation' in navigator) {
+        const gpsCoords = await new Promise<LngLat | null>((resolve) => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+            () => resolve(null),
+            { enableHighAccuracy: false, timeout: 4500, maximumAge: 120000 }
+          );
+        });
+        if (gpsCoords) {
+          applyStartingCenter(gpsCoords, 14, true);
+          return;
+        }
+      }
+
+      if (cancelled) return;
+
+      const ipCoords = await fetchIpGeolocation(controller.signal);
+      if (ipCoords) {
+        applyStartingCenter(ipCoords, 12, false);
+      }
+    };
+
+    void resolveStartingLocation();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [initialUrl]);
 
   const activeTargetPlace = directionsOpen && destination ? destination : selectedPlace;

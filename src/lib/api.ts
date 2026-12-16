@@ -1,5 +1,6 @@
 import type { LngLat, Place, RouteManeuver, RouteResult, TravelMode } from '../types/map';
 
+const DEFAULT_WORKER_PROXY = 'https://bitmaps-api-proxy.cwm-853.workers.dev';
 const PROXY_BASE = (import.meta.env.VITE_API_PROXY_URL as string | undefined)?.replace(/\/+$/, '') || '';
 const DIRECT_PHOTON = 'https://photon.komoot.io';
 const DIRECT_OSRM = 'https://router.project-osrm.org';
@@ -41,6 +42,26 @@ function photonToPlace(feature: PhotonFeature, index: number): Place {
     coords: { lng, lat },
     category: p.osm_value,
   };
+}
+
+export async function fetchIpGeolocation(signal?: AbortSignal): Promise<LngLat | null> {
+  const base = PROXY_BASE || DEFAULT_WORKER_PROXY;
+  try {
+    const res = await fetch(`${base}/api/ip-geo`, {
+      signal,
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { lat?: unknown; lng?: unknown };
+    const lat = typeof data.lat === 'number' ? data.lat : Number.parseFloat(String(data.lat ?? ''));
+    const lng = typeof data.lng === 'number' ? data.lng : Number.parseFloat(String(data.lng ?? ''));
+    if (Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lng) && Math.abs(lng) <= 180) {
+      return { lat, lng };
+    }
+  } catch {
+    // Ignore network or abort failures; fall back to default starting coordinates.
+  }
+  return null;
 }
 
 export async function searchPlaces(

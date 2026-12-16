@@ -144,6 +144,42 @@ export default {
       });
     }
 
+    if (url.pathname === '/api/ip-geo') {
+      const cf = request.cf;
+      const rawLat = Number.parseFloat(String(cf?.latitude ?? ''));
+      const rawLng = Number.parseFloat(String(cf?.longitude ?? ''));
+      const valid =
+        Number.isFinite(rawLat) &&
+        Math.abs(rawLat) <= 90 &&
+        Number.isFinite(rawLng) &&
+        Math.abs(rawLng) <= 180;
+
+      if (!valid) {
+        return new Response(JSON.stringify({ error: 'IP geolocation unavailable' }), {
+          status: 404,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'private, no-store',
+            ...corsHeaders,
+          },
+        });
+      }
+
+      // Return coarse 2-decimal (~1.1 km) city-level coordinates only (no IP or postal PII)
+      const body = JSON.stringify({
+        lat: Number(rawLat.toFixed(2)),
+        lng: Number(rawLng.toFixed(2)),
+      });
+      return new Response(body, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'private, no-store',
+          ...corsHeaders,
+        },
+      });
+    }
+
     if (url.pathname.startsWith('/tiles/')) {
       const key = url.pathname.slice('/tiles/'.length);
       return handleR2Tile(request, key, env, corsHeaders);
