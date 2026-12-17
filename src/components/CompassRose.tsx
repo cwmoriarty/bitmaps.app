@@ -74,6 +74,7 @@ export function CompassRose({
     pointerId: number;
     startAngleRad: number;
     startBearing: number;
+    lastBearing: number;
   } | null>(null);
 
   useEffect(() => {
@@ -185,10 +186,12 @@ export function CompassRose({
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
     const startAngleRad = Math.atan2(e.clientY - cy, e.clientX - cx);
+    const startBearing = map.getBearing();
     dragStateRef.current = {
       pointerId: e.pointerId,
       startAngleRad,
-      startBearing: map.getBearing(),
+      startBearing,
+      lastBearing: normalizeBearing(Math.round(startBearing)),
     };
     el.setPointerCapture(e.pointerId);
   };
@@ -205,7 +208,10 @@ export function CompassRose({
     const angleNow = Math.atan2(e.clientY - cy, e.clientX - cx);
     const deltaDeg = ((angleNow - drag.startAngleRad) * 180) / Math.PI;
     // Dragging clockwise on screen (+deltaDeg) rotates map clockwise (bearing decreases)
-    map.jumpTo({ bearing: normalizeBearing(Math.round(drag.startBearing - deltaDeg)) });
+    const nextBearing = normalizeBearing(Math.round(drag.startBearing - deltaDeg));
+    if (nextBearing === drag.lastBearing) return;
+    drag.lastBearing = nextBearing;
+    map.jumpTo({ bearing: nextBearing }, { continuous: true });
   };
 
   const handleDialPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {

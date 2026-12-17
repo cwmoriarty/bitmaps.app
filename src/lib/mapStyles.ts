@@ -1322,7 +1322,7 @@ export function resolveMapStyle(
  * - 720x348: 2x3 CSS pixels (Hercules HGC rectangular monochrome CRT)
  * - 640x480: 2x2 CSS pixels (VGA Mode 12h)
  * - 800x600: 1x1 CSS pixels (SVGA)
- * - 1024x768: 1x1 CSS pixels (or 1:1 physical Retina device pixels on HiDPI screens)
+ * - 1024x768: 1x1 CSS pixels (XGA / SVGA high-res aligned 1:1 with the UI pixel grid)
  */
 export function getPixelGrid(
   _displayMode: DisplayMode,
@@ -1381,10 +1381,6 @@ export function getTargetPixelRatio(
   resolutionMode: ResolutionMode,
   preset?: MapStylePreset
 ): number {
-  if (resolutionMode === '1024x768') {
-    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    return dpr >= 2 ? 2 : 1;
-  }
   const grid = getPixelGrid(displayMode, resolutionMode, preset);
   return 1 / grid.x;
 }

@@ -135,10 +135,10 @@ export function FlightSimHUD({ mapRef, variant, onExit }: FlightSimHUDProps) {
     stateRef.current.heading = ((map.getBearing() % 360) + 360) % 360;
     setHeading(Math.round(stateRef.current.heading) || 360);
 
-    map.easeTo({ pitch: 75, zoom: 13.8, duration: 450 });
+    map.jumpTo({ pitch: 75, zoom: 13.8 });
 
     return () => {
-      map.easeTo({ pitch: 0, bearing: 0, duration: 350 });
+      map.jumpTo({ pitch: 0, bearing: 0 });
     };
   }, [mapRef]);
 
@@ -171,6 +171,9 @@ export function FlightSimHUD({ mapRef, variant, onExit }: FlightSimHUDProps) {
     let rafId = 0;
     let lastTime = performance.now();
     let uiTick = 0;
+    let camTick = 0;
+    let pendingDLat = 0;
+    let pendingDLng = 0;
 
     const step = (now: number) => {
       const dt = Math.min(0.05, (now - lastTime) / 1000);
@@ -226,21 +229,35 @@ export function FlightSimHUD({ mapRef, variant, onExit }: FlightSimHUDProps) {
         const c = map.getCenter();
         const rad = (s.heading * Math.PI) / 180;
         const degPerSec = (s.airspeed / 150) * 0.00105;
-        const dLat = Math.cos(rad) * degPerSec * dt;
-        const dLng = (Math.sin(rad) * degPerSec * dt) / Math.max(0.2, Math.cos((c.lat * Math.PI) / 180));
-        const zoom = Math.max(10.2, Math.min(15.6, 15.3 - (s.altitude / curSpec.maxAlt) * 4.4));
-        const camPitch = Math.max(58, Math.min(82, 74 + s.pitchAngle * 0.45));
+        pendingDLat += Math.cos(rad) * degPerSec * dt;
+        pendingDLng += (Math.sin(rad) * degPerSec * dt) / Math.max(0.2, Math.cos((c.lat * Math.PI) / 180));
 
-        map.jumpTo({
-          center: [c.lng + dLng, c.lat + dLat],
-          bearing: s.heading,
-          pitch: camPitch,
-          zoom,
-        });
+        // Step WebGL camera at ~24 FPS synced with the quantized framebuffer (avoids 60fps wasted GPU frames)
+        camTick += dt;
+        if (camTick >= 0.042) {
+          camTick = 0;
+          const nextLng = c.lng + pendingDLng;
+          const nextLat = c.lat + pendingDLat;
+          pendingDLat = 0;
+          pendingDLng = 0;
+          const zoom = Math.max(10.2, Math.min(15.6, 15.3 - (s.altitude / curSpec.maxAlt) * 4.4));
+          const camPitch = Math.max(58, Math.min(82, 74 + s.pitchAngle * 0.45));
+
+          map.jumpTo(
+            {
+              center: [nextLng, nextLat],
+              bearing: s.heading,
+              pitch: camPitch,
+              zoom,
+            },
+            { continuous: true }
+          );
+        }
 
         uiTick += dt;
         if (uiTick > 0.08) {
           uiTick = 0;
+          const curCenter = map.getCenter();
           const g = 1 / Math.max(0.35, Math.cos((s.bank * Math.PI) / 180)) + (pullUp ? 1.2 : 0);
           setHeading(Math.round(s.heading) || 360);
           setAirspeed(Math.round(s.airspeed));
@@ -250,7 +267,7 @@ export function FlightSimHUD({ mapRef, variant, onExit }: FlightSimHUDProps) {
           setBank(Math.round(s.bank));
           setPitchAngle(Math.round(s.pitchAngle));
           setGLoad(Number(g.toFixed(1)));
-          setCoords({ lat: c.lat + dLat, lng: c.lng + dLng });
+          setCoords({ lat: curCenter.lat, lng: curCenter.lng });
         }
       }
 

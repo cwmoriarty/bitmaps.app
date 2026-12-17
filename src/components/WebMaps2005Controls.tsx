@@ -48,13 +48,31 @@ export function WebMaps2005NavWidget({
   const [zoom, setZoom] = useState(12);
 
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    setZoom(map.getZoom());
-    const onZoom = () => setZoom(map.getZoom());
-    map.on('zoom', onZoom);
+    let attachedMap: MapLibreMap | null = null;
+    let pollTimer = 0;
+
+    const onZoom = () => {
+      if (attachedMap) setZoom(attachedMap.getZoom());
+    };
+
+    const attach = () => {
+      const map = mapRef.current;
+      if (!map) {
+        pollTimer = window.setTimeout(attach, 120);
+        return;
+      }
+      attachedMap = map;
+      setZoom(map.getZoom());
+      map.on('zoom', onZoom);
+    };
+
+    attach();
+
     return () => {
-      map.off('zoom', onZoom);
+      window.clearTimeout(pollTimer);
+      if (attachedMap) {
+        attachedMap.off('zoom', onZoom);
+      }
     };
   }, [mapRef]);
 

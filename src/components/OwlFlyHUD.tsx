@@ -44,9 +44,9 @@ export function OwlFlyHUD({ mapRef, onExit }: OwlFlyHUDProps) {
     const c = map.getCenter();
     setCoords({ lat: c.lat, lng: c.lng });
     stateRef.current.heading = ((map.getBearing() % 360) + 360) % 360;
-    map.easeTo({ pitch: 76, zoom: 14.2, duration: 450 });
+    map.jumpTo({ pitch: 76, zoom: 14.2 });
     return () => {
-      map.easeTo({ pitch: 0, bearing: 0, duration: 350 });
+      map.jumpTo({ pitch: 0, bearing: 0 });
     };
   }, [mapRef]);
 
@@ -104,6 +104,9 @@ export function OwlFlyHUD({ mapRef, onExit }: OwlFlyHUDProps) {
     let rafId = 0;
     let last = performance.now();
     let uiTick = 0;
+    let camTick = 0;
+    let pendingDLat = 0;
+    let pendingDLng = 0;
 
     const tick = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
@@ -155,20 +158,34 @@ export function OwlFlyHUD({ mapRef, onExit }: OwlFlyHUDProps) {
         const c = map.getCenter();
         const rad = (s.heading * Math.PI) / 180;
         const degPerSec = (s.speed / 280) * 0.00135;
-        const dLat = Math.cos(rad) * degPerSec * dt;
-        const dLng = (Math.sin(rad) * degPerSec * dt) / Math.max(0.2, Math.cos((c.lat * Math.PI) / 180));
-        const zoom = Math.max(11, Math.min(16, 15.5 - (s.altitude / 14000) * 4.5));
+        pendingDLat += Math.cos(rad) * degPerSec * dt;
+        pendingDLng += (Math.sin(rad) * degPerSec * dt) / Math.max(0.2, Math.cos((c.lat * Math.PI) / 180));
 
-        map.jumpTo({
-          center: [c.lng + dLng, c.lat + dLat],
-          bearing: s.heading,
-          pitch: 76,
-          zoom,
-        });
+        // Step WebGL camera at ~24 FPS synced with the quantized framebuffer
+        camTick += dt;
+        if (camTick >= 0.042) {
+          camTick = 0;
+          const nextLng = c.lng + pendingDLng;
+          const nextLat = c.lat + pendingDLat;
+          pendingDLat = 0;
+          pendingDLng = 0;
+          const zoom = Math.max(11, Math.min(16, 15.5 - (s.altitude / 14000) * 4.5));
+
+          map.jumpTo(
+            {
+              center: [nextLng, nextLat],
+              bearing: s.heading,
+              pitch: 76,
+              zoom,
+            },
+            { continuous: true }
+          );
+        }
 
         uiTick += dt;
         if (uiTick > 0.08) {
           uiTick = 0;
+          const curCenter = map.getCenter();
           setHeading(Math.round(s.heading));
           setSpeed(Math.round(s.speed));
           setAltitude(Math.round(s.altitude));
@@ -177,7 +194,7 @@ export function OwlFlyHUD({ mapRef, onExit }: OwlFlyHUDProps) {
           setBank(Math.round(s.bank));
           setPitchAngle(Math.round(s.pitchAngle));
           setRadarAngle((a) => (a + 18) % 360);
-          setCoords({ lat: c.lat + dLat, lng: c.lng + dLng });
+          setCoords({ lat: curCenter.lat, lng: curCenter.lng });
         }
       }
 

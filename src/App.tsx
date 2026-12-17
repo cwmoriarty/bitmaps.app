@@ -370,33 +370,60 @@ export function App() {
 
   const activeTargetPlace = directionsOpen && destination ? destination : selectedPlace;
   const activeTargetLabel = formatPlaceUrlLabel(activeTargetPlace);
+  const lastUrlRef = useRef('');
+  const lastUrlModeSigRef = useRef('');
+
+  const handleMapViewChange = useCallback(({ lng, lat, zoom }: { lng: number; lat: number; zoom: number }) => {
+    setMapCenter({ lng, lat });
+    setMapZoom(zoom);
+  }, []);
 
   // Sync visual params + target address (q) + LAT/LON/zoom to URL query string
+  // Debounces rapid camera updates (250ms) so browser history.replaceState never hits Safari's 100/30s limit
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    params.delete('lng');
-    params.delete('zoom');
-    params.delete('address');
-    params.set('mode', stylePreset);
-    params.set('display', displayMode);
-    params.set('res', resolutionMode);
-    if (ansiMode) params.set('ansi', '1');
-    else params.delete('ansi');
-    if (!showTrainStations) params.set('trains', '0');
-    else params.delete('trains');
+    const modeSig = `${stylePreset}|${displayMode}|${resolutionMode}|${ansiMode}|${showTrainStations}|${activeTargetLabel ?? ''}`;
+    const isModeChange = modeSig !== lastUrlModeSigRef.current;
+    lastUrlModeSigRef.current = modeSig;
 
-    if (activeTargetLabel) {
-      params.set('q', activeTargetLabel);
-    } else {
-      params.delete('q');
+    const commitUrl = () => {
+      const params = new URLSearchParams(window.location.search);
+      params.delete('lng');
+      params.delete('zoom');
+      params.delete('address');
+      params.set('mode', stylePreset);
+      params.set('display', displayMode);
+      params.set('res', resolutionMode);
+      if (ansiMode) params.set('ansi', '1');
+      else params.delete('ansi');
+      if (!showTrainStations) params.set('trains', '0');
+      else params.delete('trains');
+
+      if (activeTargetLabel) {
+        params.set('q', activeTargetLabel);
+      } else {
+        params.delete('q');
+      }
+
+      params.set('lat', mapCenter.lat.toFixed(5));
+      params.set('lon', mapCenter.lng.toFixed(5));
+      params.set('z', String(Number(mapZoom.toFixed(2))));
+
+      const nextUrl = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
+      if (nextUrl === lastUrlRef.current) return;
+      lastUrlRef.current = nextUrl;
+      try {
+        window.history.replaceState(null, '', nextUrl);
+      } catch {
+        // Ignore SecurityError if browser history rate limit is ever hit
+      }
+    };
+
+    if (isModeChange) {
+      commitUrl();
+      return;
     }
-
-    params.set('lat', mapCenter.lat.toFixed(5));
-    params.set('lon', mapCenter.lng.toFixed(5));
-    params.set('z', String(Number(mapZoom.toFixed(2))));
-
-    const nextUrl = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
-    window.history.replaceState(null, '', nextUrl);
+    const timer = window.setTimeout(commitUrl, 250);
+    return () => window.clearTimeout(timer);
   }, [
     stylePreset,
     displayMode,
@@ -668,11 +695,7 @@ export function App() {
         userHeading={userHeading}
         isNavigating={isNavigating}
         onMapClick={handleMapClick}
-        onMapCenterChange={setMapCenter}
-        onMapViewChange={({ lng, lat, zoom }) => {
-          setMapCenter({ lng, lat });
-          setMapZoom(zoom);
-        }}
+        onMapViewChange={handleMapViewChange}
         onUserInteract={markInteracted}
         onSelectSavedPlace={(place) => {
           markInteracted();

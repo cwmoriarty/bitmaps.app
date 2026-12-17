@@ -257,11 +257,13 @@ export function buildAnsiPaletteQuantizer(
           const db = b - pb;
           const dist = dr * dr + dg * dg + db * db;
           if (dist < d1) {
-            d2 = d1;
-            best2 = best1;
+            if (abgr[i] !== abgr[best1]) {
+              d2 = d1;
+              best2 = best1;
+            }
             d1 = dist;
             best1 = i;
-          } else if (dist < d2) {
+          } else if (dist < d2 && abgr[i] !== abgr[best1]) {
             d2 = dist;
             best2 = i;
           }
@@ -288,6 +290,22 @@ export function quantizeRgbToAnsiAbgr(
 
 const scratchRawRows = new Uint8Array(16);
 const scratchRows16 = new Uint8Array(16);
+
+// Precomputed 64x64 seamless periodic wave field for fast ANSI polygon fill textures (0 trig ops per pixel)
+const WAVE_64X64 = new Float32Array(64 * 64);
+{
+  const k1x = (3 * Math.PI * 2) / 64;
+  const k1y = (2 * Math.PI * 2) / 64;
+  const k2x = (2 * Math.PI * 2) / 64;
+  const k2y = (4 * Math.PI * 2) / 64;
+  for (let y = 0; y < 64; y++) {
+    const rowOff = y << 6;
+    for (let x = 0; x < 64; x++) {
+      WAVE_64X64[rowOff + x] =
+        0.15 * Math.sin(x * k1x + y * k1y) + 0.11 * Math.cos(x * k2x - y * k2y);
+    }
+  }
+}
 
 export function convertRgbaToCp437Grid(
   rgba: Uint8ClampedArray,
@@ -454,12 +472,13 @@ export function convertRgbaToCp437Grid(
 
       for (let dy = 0; dy < 16; dy++) {
         const py = py0 + dy;
+        const waveRow = (py & 63) << 6;
+        const bayerRow = ((py + cx * 3) & 7) << 3;
         let rowByte = 0;
         for (let dx = 0; dx < 8; dx++) {
           const px = px0 + dx;
-          const wave =
-            0.15 * Math.sin(px * 0.31 + py * 0.23) + 0.11 * Math.cos(px * 0.19 - py * 0.37);
-          const bayer = BAYER_8X8[((py + cx * 3) & 7) * 8 + ((px + cy * 5) & 7)];
+          const wave = WAVE_64X64[waveRow | (px & 63)];
+          const bayer = BAYER_8X8[bayerRow | ((px + cy * 5) & 7)];
           if (baseDensity + wave > bayer) {
             rowByte |= 0x80 >> dx;
             targetOnes++;

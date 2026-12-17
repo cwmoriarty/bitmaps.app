@@ -14,6 +14,7 @@ import {
   quantizeRgbToAnsiAbgr,
   rasterizeCp437BufferToAbgr,
   stampCp437Label,
+  type AnsiPaletteQuantizer,
 } from '../lib/cp437';
 import {
   getEmulatorPalette,
@@ -278,53 +279,229 @@ function buildZxIndexTables() {
   return { indexLut, abgr, pairDist };
 }
 
-function buildVga256Palette(): Array<[number, number, number, string]> {
-  const pal: Array<[number, number, number, string]> = [...EGA_PALETTE_RGB];
-  // 16-step IBM VGA 6-bit DAC grayscale ramp (registers 16..31)
-  const grays = [0, 20, 28, 36, 44, 52, 60, 68, 76, 88, 100, 116, 136, 160, 192, 252];
-  for (const g of grays) {
-    pal.push([g, g, g, '#000000']);
+// 16-step IBM VGA 6-bit DAC grayscale ramp (registers 16..31) + 6x6x6 color cube (registers 32..247)
+const VGA_GRAY_STEPS = [0, 20, 28, 36, 44, 52, 60, 68, 76, 88, 100, 116, 136, 160, 192, 252] as const;
+const VGA_CUBE_STEPS = [0, 52, 100, 152, 204, 252] as const;
+
+function nearestTwoCubeIndices(v: number): [number, number] {
+  let i0 = 0;
+  let d0 = Math.abs(v - VGA_CUBE_STEPS[0]);
+  for (let i = 1; i < 6; i++) {
+    const d = Math.abs(v - VGA_CUBE_STEPS[i]);
+    if (d < d0) {
+      d0 = d;
+      i0 = i;
+    }
   }
-  // 6x6x6 6-bit VGA DAC color cube (registers 32..247, 6-bit stepped values)
-  const steps = [0, 52, 100, 152, 204, 252];
-  for (const r of steps) {
-    for (const g of steps) {
-      for (const b of steps) {
-        pal.push([r, g, b, '#000000']);
+  const prev = i0 > 0 ? i0 - 1 : -1;
+  const next = i0 < 5 ? i0 + 1 : -1;
+  if (prev < 0) return [i0, next];
+  if (next < 0) return [i0, prev];
+  return Math.abs(v - VGA_CUBE_STEPS[prev]) <= Math.abs(v - VGA_CUBE_STEPS[next])
+    ? [i0, prev]
+    : [i0, next];
+}
+
+// Analytical exact nearest-neighbor builder for the 248-color VGA DAC (~7.5x faster than brute-forcing 248 entries)
+function buildVga256Lut(): Uint32Array {
+  const lut = new Uint32Array(32768);
+  const baseColors: Array<readonly [number, number, number]> = [
+    ...EGA_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const),
+    ...VGA_GRAY_STEPS.map((g) => [g, g, g] as const),
+  ];
+  const baseAbgr = baseColors.map(([r, g, b]) => ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0);
+
+  for (let r5 = 0; r5 < 32; r5++) {
+    const r = (r5 << 3) | (r5 >> 2);
+    const [r0] = nearestTwoCubeIndices(r);
+    const cr = VGA_CUBE_STEPS[r0];
+    const drC = r - cr;
+    const drC2 = drC * drC;
+    for (let g5 = 0; g5 < 32; g5++) {
+      const g = (g5 << 3) | (g5 >> 2);
+      const [g0] = nearestTwoCubeIndices(g);
+      const cg = VGA_CUBE_STEPS[g0];
+      const dgC = g - cg;
+      const dgC2 = dgC * dgC;
+      for (let b5 = 0; b5 < 32; b5++) {
+        const b = (b5 << 3) | (b5 >> 2);
+        const [b0] = nearestTwoCubeIndices(b);
+        const cb = VGA_CUBE_STEPS[b0];
+        const dbC = b - cb;
+        let bestDist = drC2 + dgC2 + dbC * dbC;
+        let bestAbgr = ((255 << 24) | (cb << 16) | (cg << 8) | cr) >>> 0;
+
+        for (let i = 0; i < baseColors.length; i++) {
+          const [pr, pg, pb] = baseColors[i];
+          const dr = r - pr;
+          const dg = g - pg;
+          const db = b - pb;
+          const d = dr * dr + dg * dg + db * db;
+          if (d < bestDist) {
+            bestDist = d;
+            bestAbgr = baseAbgr[i];
+          }
+        }
+        lut[(r5 << 10) | (g5 << 5) | b5] = bestAbgr;
       }
     }
   }
-  return pal;
+  return lut;
 }
 
-const VGA_256_PALETTE = buildVga256Palette();
-const MONO_LUT = buildFourToneLumaLut([
-  [0, 0, 0],
-  [24, 120, 24],
-  [54, 212, 54],
-  [125, 255, 125],
-]);
-const AMBER_LUT = buildFourToneLumaLut([
-  [8, 4, 0],
-  [74, 41, 0],
-  [184, 107, 0],
-  [255, 176, 0],
-]);
-const PLASMA_LUT = buildFourToneLumaLut([
-  [20, 4, 1],
-  [92, 25, 3],
-  [184, 55, 8],
-  [255, 90, 20],
-]);
-const STN_LCD_LUT = buildRgb555Lut(STN_LCD_PALETTE_RGB);
-const CGA_LUT = buildRgb555Lut(CGA_PALETTE_RGB);
-const CGARG_LUT = buildRgb555Lut(CGARG_PALETTE_RGB);
-const EGA_LUT = buildRgb555Lut(EGA_PALETTE_RGB);
-const OCS_12BIT_LUT = buildOcs12BitLut();
-const VFD_LUT = buildVfdDualLut();
-const XYVECTOR_LUT = buildRgb555Lut(XYVECTOR_PALETTE_RGB);
-const VGA_256_LUT = buildRgb555Lut(VGA_256_PALETTE);
-const ZX_TABLES = buildZxIndexTables();
+// Analytical exact nearest + distinct second-nearest builder for the 248-color VGA/SVGA ANSI quantizer
+function buildVga256AnsiQuantizer(): AnsiPaletteQuantizer {
+  const palette: Array<readonly [number, number, number]> = [
+    ...EGA_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const),
+    ...VGA_GRAY_STEPS.map((g) => [g, g, g] as const),
+  ];
+  for (const r of VGA_CUBE_STEPS) {
+    for (const g of VGA_CUBE_STEPS) {
+      for (const b of VGA_CUBE_STEPS) {
+        palette.push([r, g, b]);
+      }
+    }
+  }
+  const n = palette.length;
+  const abgr = new Uint32Array(n);
+  for (let i = 0; i < n; i++) {
+    const [r, g, b] = palette[i];
+    abgr[i] = ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+  }
+
+  const primaryLut = new Uint16Array(32768);
+  const secondaryLut = new Uint16Array(32768);
+  const baseCount = EGA_PALETTE_RGB.length + VGA_GRAY_STEPS.length;
+
+  for (let r5 = 0; r5 < 32; r5++) {
+    const r = (r5 << 3) | (r5 >> 2);
+    const [r0, r1] = nearestTwoCubeIndices(r);
+    for (let g5 = 0; g5 < 32; g5++) {
+      const g = (g5 << 3) | (g5 >> 2);
+      const [g0, g1] = nearestTwoCubeIndices(g);
+      for (let b5 = 0; b5 < 32; b5++) {
+        const b = (b5 << 3) | (b5 >> 2);
+        const [b0, b1] = nearestTwoCubeIndices(b);
+
+        let best1 = 0;
+        let best2 = 1;
+        let d1 = Infinity;
+        let d2 = Infinity;
+
+        const testCandidate = (idx: number) => {
+          const [pr, pg, pb] = palette[idx];
+          const dr = r - pr;
+          const dg = g - pg;
+          const db = b - pb;
+          const dist = dr * dr + dg * dg + db * db;
+          if (dist < d1) {
+            if (abgr[idx] !== abgr[best1]) {
+              d2 = d1;
+              best2 = best1;
+            }
+            d1 = dist;
+            best1 = idx;
+          } else if (dist < d2 && abgr[idx] !== abgr[best1]) {
+            d2 = dist;
+            best2 = idx;
+          }
+        };
+
+        for (let i = 0; i < baseCount; i++) {
+          testCandidate(i);
+        }
+        // Only the nearest 6x6x6 cube vertex and its 3 single-axis neighbors can be 1st or 2nd nearest in the cube
+        testCandidate(baseCount + r0 * 36 + g0 * 6 + b0);
+        testCandidate(baseCount + r1 * 36 + g0 * 6 + b0);
+        testCandidate(baseCount + r0 * 36 + g1 * 6 + b0);
+        testCandidate(baseCount + r0 * 36 + g0 * 6 + b1);
+
+        const key = (r5 << 10) | (g5 << 5) | b5;
+        primaryLut[key] = best1;
+        secondaryLut[key] = best2;
+      }
+    }
+  }
+
+  return { abgr, primaryLut, secondaryLut };
+}
+
+// Lazy cached display LUTs (zero synchronous module-load startup cost)
+const displayLutCache = new Map<DisplayMode, Uint32Array>();
+let cachedZxTables: ReturnType<typeof buildZxIndexTables> | null = null;
+
+function getDisplayLut(mode: DisplayMode): Uint32Array | null {
+  if (mode === 'svga' || mode === 'mac1bit' || mode === 'zxclash') return null;
+  const cached = displayLutCache.get(mode);
+  if (cached) return cached;
+
+  let built: Uint32Array;
+  switch (mode) {
+    case 'mono':
+      built = buildFourToneLumaLut([
+        [0, 0, 0],
+        [24, 120, 24],
+        [54, 212, 54],
+        [125, 255, 125],
+      ]);
+      break;
+    case 'amber':
+      built = buildFourToneLumaLut([
+        [8, 4, 0],
+        [74, 41, 0],
+        [184, 107, 0],
+        [255, 176, 0],
+      ]);
+      break;
+    case 'plasma':
+      built = buildFourToneLumaLut([
+        [20, 4, 1],
+        [92, 25, 3],
+        [184, 55, 8],
+        [255, 90, 20],
+      ]);
+      break;
+    case 'stnlcd':
+      built = buildRgb555Lut(STN_LCD_PALETTE_RGB);
+      break;
+    case 'cga':
+      built = buildRgb555Lut(CGA_PALETTE_RGB);
+      break;
+    case 'cgarg':
+      built = buildRgb555Lut(CGARG_PALETTE_RGB);
+      break;
+    case 'ega':
+      built = buildRgb555Lut(EGA_PALETTE_RGB);
+      break;
+    case 'ocs12':
+      built = buildOcs12BitLut();
+      break;
+    case 'vfd':
+      built = buildVfdDualLut();
+      break;
+    case 'xyvector':
+      built = buildRgb555Lut(XYVECTOR_PALETTE_RGB);
+      break;
+    case 'vga':
+      built = buildVga256Lut();
+      break;
+  }
+  displayLutCache.set(mode, built);
+  return built;
+}
+
+function getZxTables() {
+  if (!cachedZxTables) {
+    cachedZxTables = buildZxIndexTables();
+  }
+  return cachedZxTables;
+}
+
+// Reusable scratch buffers for pixel passes (zero per-frame megabyte GC churn)
+let sharedAtkinsonLuma = new Int16Array(0);
+let sharedZxIndices = new Uint8Array(0);
+const sharedZxHist = new Uint8Array(15);
+let sharedXyLit = new Uint8Array(0);
 
 // 1984 Bill Atkinson 1-bit error-diffusion ditherer (retains 6/8 of quantization error for crisp edges + halftone fills)
 function applyAtkinson1BitDither(
@@ -334,7 +511,10 @@ function applyAtkinson1BitDither(
   rows: number
 ): void {
   const len = cols * rows;
-  const luma = new Int16Array(len);
+  if (sharedAtkinsonLuma.length < len) {
+    sharedAtkinsonLuma = new Int16Array(len);
+  }
+  const luma = sharedAtkinsonLuma;
   for (let i = 0; i < len; i++) {
     const off = i << 2;
     luma[i] = (rgba[off] * 77 + rgba[off + 1] * 150 + rgba[off + 2] * 29) >> 8;
@@ -371,15 +551,19 @@ function applyZxAttributeClash(
   cols: number,
   rows: number
 ): void {
-  const { indexLut, abgr, pairDist } = ZX_TABLES;
-  const indices = new Uint8Array(cols * rows);
-  for (let i = 0, len = indices.length; i < len; i++) {
+  const { indexLut, abgr, pairDist } = getZxTables();
+  const len = cols * rows;
+  if (sharedZxIndices.length < len) {
+    sharedZxIndices = new Uint8Array(len);
+  }
+  const indices = sharedZxIndices;
+  for (let i = 0; i < len; i++) {
     const off = i << 2;
     const key = ((rgba[off] >> 3) << 10) | ((rgba[off + 1] >> 3) << 5) | (rgba[off + 2] >> 3);
     indices[i] = indexLut[key];
   }
 
-  const hist = new Uint8Array(15);
+  const hist = sharedZxHist;
   for (let by = 0; by < rows; by += 8) {
     const yEnd = Math.min(rows, by + 8);
     for (let bx = 0; bx < cols; bx += 8) {
@@ -430,13 +614,18 @@ function applyZxAttributeClash(
 }
 
 // Calligraphic XY Storage-Tube / Quadrascan beam-dwell bloom at road intersections and vertices
+const XY_BG_ABGR = hexToAbgr32('#020706');
+const XY_HALO_ABGR = hexToAbgr32('#7dffe8');
+const XY_CORE_ABGR = hexToAbgr32('#eafffb');
+
 function applyXyVectorBeamBloom(u32: Uint32Array, cols: number, rows: number): void {
-  const BG = hexToAbgr32('#020706');
-  const HALO = hexToAbgr32('#7dffe8');
-  const CORE = hexToAbgr32('#eafffb');
-  const lit = new Uint8Array(cols * rows);
-  for (let i = 0, len = u32.length; i < len; i++) {
-    if (u32[i] !== BG) lit[i] = 1;
+  const len = cols * rows;
+  if (sharedXyLit.length < len) {
+    sharedXyLit = new Uint8Array(len);
+  }
+  const lit = sharedXyLit;
+  for (let i = 0; i < len; i++) {
+    lit[i] = u32[i] !== XY_BG_ABGR ? 1 : 0;
   }
   for (let y = 1; y < rows - 1; y++) {
     const ro = y * cols;
@@ -453,62 +642,90 @@ function applyXyVectorBeamBloom(u32: Uint32Array, cols: number, rows: number): v
         lit[idx + cols] +
         lit[idx + cols + 1];
       if (neighbors >= 4) {
-        u32[idx] = CORE;
-        if (!lit[idx - 1]) u32[idx - 1] = HALO;
-        if (!lit[idx + 1]) u32[idx + 1] = HALO;
-        if (!lit[idx - cols]) u32[idx - cols] = HALO;
-        if (!lit[idx + cols]) u32[idx + cols] = HALO;
+        u32[idx] = XY_CORE_ABGR;
+        if (!lit[idx - 1]) u32[idx - 1] = XY_HALO_ABGR;
+        if (!lit[idx + 1]) u32[idx + 1] = XY_HALO_ABGR;
+        if (!lit[idx - cols]) u32[idx - cols] = XY_HALO_ABGR;
+        if (!lit[idx + cols]) u32[idx + cols] = XY_HALO_ABGR;
       }
     }
   }
 }
 
-const MONO_ANSI_QUANTIZER = buildAnsiPaletteQuantizer([
-  [0, 0, 0],
-  [24, 120, 24],
-  [54, 212, 54],
-  [125, 255, 125],
-]);
-const AMBER_ANSI_QUANTIZER = buildAnsiPaletteQuantizer([
-  [8, 4, 0],
-  [74, 41, 0],
-  [184, 107, 0],
-  [255, 176, 0],
-]);
-const PLASMA_ANSI_QUANTIZER = buildAnsiPaletteQuantizer([
-  [20, 4, 1],
-  [92, 25, 3],
-  [184, 55, 8],
-  [255, 90, 20],
-]);
-const MAC1BIT_ANSI_QUANTIZER = buildAnsiPaletteQuantizer([
-  [0, 0, 0],
-  [255, 255, 255],
-]);
-const STN_LCD_ANSI_QUANTIZER = buildAnsiPaletteQuantizer(
-  STN_LCD_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const)
-);
-const CGA_ANSI_QUANTIZER = buildAnsiPaletteQuantizer(
-  CGA_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const)
-);
-const CGARG_ANSI_QUANTIZER = buildAnsiPaletteQuantizer(
-  CGARG_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const)
-);
-const ZX_ANSI_QUANTIZER = buildAnsiPaletteQuantizer(
-  ZX_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const)
-);
-const EGA_ANSI_QUANTIZER = buildAnsiPaletteQuantizer(
-  EGA_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const)
-);
-const VFD_ANSI_QUANTIZER = buildAnsiPaletteQuantizer(
-  VFD_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const)
-);
-const XYVECTOR_ANSI_QUANTIZER = buildAnsiPaletteQuantizer(
-  XYVECTOR_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const)
-);
-const SVGA_ANSI_QUANTIZER = buildAnsiPaletteQuantizer(
-  VGA_256_PALETTE.map(([r, g, b]) => [r, g, b] as const)
-);
+// Lazy cached ANSI palette quantizers (built on demand only when ANSI ART is enabled)
+const ansiQuantizerCache = new Map<string, AnsiPaletteQuantizer>();
+
+function getAnsiQuantizer(mode: DisplayMode): AnsiPaletteQuantizer {
+  const key =
+    mode === 'svga' || mode === 'ocs12'
+      ? 'svga'
+      : mode === 'vga' || mode === 'ega'
+        ? 'ega'
+        : mode;
+  const cached = ansiQuantizerCache.get(key);
+  if (cached) return cached;
+
+  let built: AnsiPaletteQuantizer;
+  switch (key) {
+    case 'mono':
+      built = buildAnsiPaletteQuantizer([
+        [0, 0, 0],
+        [24, 120, 24],
+        [54, 212, 54],
+        [125, 255, 125],
+      ]);
+      break;
+    case 'amber':
+      built = buildAnsiPaletteQuantizer([
+        [8, 4, 0],
+        [74, 41, 0],
+        [184, 107, 0],
+        [255, 176, 0],
+      ]);
+      break;
+    case 'plasma':
+      built = buildAnsiPaletteQuantizer([
+        [20, 4, 1],
+        [92, 25, 3],
+        [184, 55, 8],
+        [255, 90, 20],
+      ]);
+      break;
+    case 'mac1bit':
+      built = buildAnsiPaletteQuantizer([
+        [0, 0, 0],
+        [255, 255, 255],
+      ]);
+      break;
+    case 'stnlcd':
+      built = buildAnsiPaletteQuantizer(STN_LCD_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const));
+      break;
+    case 'cga':
+      built = buildAnsiPaletteQuantizer(CGA_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const));
+      break;
+    case 'cgarg':
+      built = buildAnsiPaletteQuantizer(CGARG_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const));
+      break;
+    case 'zxclash':
+      built = buildAnsiPaletteQuantizer(ZX_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const));
+      break;
+    case 'vfd':
+      built = buildAnsiPaletteQuantizer(VFD_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const));
+      break;
+    case 'xyvector':
+      built = buildAnsiPaletteQuantizer(XYVECTOR_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const));
+      break;
+    case 'svga':
+      built = buildVga256AnsiQuantizer();
+      break;
+    default:
+      built = buildAnsiPaletteQuantizer(EGA_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const));
+      break;
+  }
+
+  ansiQuantizerCache.set(key, built);
+  return built;
+}
 
 function parseHexRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
@@ -555,6 +772,9 @@ function compactStreetName(raw: string): string {
   return out;
 }
 
+// Zero-allocation Liang-Barsky clip returning packed [t0, t1] via shared scratch tuple
+const clipOut: [number, number] = [0, 0];
+
 function clipSegmentToBox(
   x0: number,
   y0: number,
@@ -564,32 +784,60 @@ function clipSegmentToBox(
   minY: number,
   maxX: number,
   maxY: number
-): [number, number] | null {
+): boolean {
   const dx = x1 - x0;
   const dy = y1 - y0;
   let t0 = 0;
   let t1 = 1;
-  const checks: Array<[number, number]> = [
-    [-dx, x0 - minX],
-    [dx, maxX - x0],
-    [-dy, y0 - minY],
-    [dy, maxY - y0],
-  ];
-  for (const [p, q] of checks) {
-    if (Math.abs(p) < 1e-9) {
-      if (q < 0) return null;
+
+  // Left: -dx, x0 - minX
+  if (Math.abs(dx) < 1e-9) {
+    if (x0 < minX || x0 > maxX) return false;
+  } else {
+    const rL = (x0 - minX) / -dx;
+    if (-dx < 0) {
+      if (rL > t1) return false;
+      if (rL > t0) t0 = rL;
     } else {
-      const r = q / p;
-      if (p < 0) {
-        if (r > t1) return null;
-        if (r > t0) t0 = r;
-      } else {
-        if (r < t0) return null;
-        if (r < t1) t1 = r;
-      }
+      if (rL < t0) return false;
+      if (rL < t1) t1 = rL;
+    }
+    const rR = (maxX - x0) / dx;
+    if (dx < 0) {
+      if (rR > t1) return false;
+      if (rR > t0) t0 = rR;
+    } else {
+      if (rR < t0) return false;
+      if (rR < t1) t1 = rR;
     }
   }
-  return t0 < t1 ? [t0, t1] : null;
+
+  // Top & Bottom
+  if (Math.abs(dy) < 1e-9) {
+    if (y0 < minY || y0 > maxY) return false;
+  } else {
+    const rT = (y0 - minY) / -dy;
+    if (-dy < 0) {
+      if (rT > t1) return false;
+      if (rT > t0) t0 = rT;
+    } else {
+      if (rT < t0) return false;
+      if (rT < t1) t1 = rT;
+    }
+    const rB = (maxY - y0) / dy;
+    if (dy < 0) {
+      if (rB > t1) return false;
+      if (rB > t0) t0 = rB;
+    } else {
+      if (rB < t0) return false;
+      if (rB < t1) t1 = rB;
+    }
+  }
+
+  if (t0 >= t1) return false;
+  clipOut[0] = t0;
+  clipOut[1] = t1;
+  return true;
 }
 
 function findVisibleStreetMidpoint(
@@ -648,7 +896,8 @@ function findVisibleStreetMidpoint(
       );
 
       if (clipped) {
-        const [t0, t1] = clipped;
+        const t0 = clipOut[0];
+        const t1 = clipOut[1];
         const fullLen = Math.hypot(nextPt.x - prevPt.x, nextPt.y - prevPt.y);
         const segLen = (t1 - t0) * fullLen;
         if (segLen > 0.5) {
@@ -754,10 +1003,13 @@ function isCoordInCameraFrustum(
   map: MapLibreMap,
   coords: [number, number],
   viewW: number,
-  viewH: number
+  viewH: number,
+  pitch: number
 ): boolean {
   const pt = map.project(coords);
   if (pt.x < 16 || pt.x > viewW - 16 || pt.y < 16 || pt.y > viewH - 16) return false;
+  // Flat 2D Mercator (pitch <= 1) has no behind-camera horizon wrap; skip costly unproject()
+  if (pitch <= 1) return true;
   const back = map.unproject(pt);
   if (Math.abs(back.lat - coords[1]) > 8) return false;
   const dLng = Math.abs(((((back.lng - coords[0]) % 360) + 540) % 360) - 180);
@@ -776,6 +1028,7 @@ function collectProgressiveMapLabels(
   const viewW = canvasEl.clientWidth || 1024;
   const viewH = canvasEl.clientHeight || 768;
   const zoom = map.getZoom() + lodBias;
+  const pitch = map.getPitch();
   const items: ProgressiveLabelItem[] = [];
   const format = (raw: string) => (isMixedCase ? raw.trim() : normalizeAsciiUpper(raw.trim()));
 
@@ -784,7 +1037,7 @@ function collectProgressiveMapLabels(
   for (const f of placeFeatures) {
     if (f.geometry.type !== 'Point') continue;
     const coords = f.geometry.coordinates as [number, number];
-    if (!isCoordInCameraFrustum(map, coords, viewW, viewH)) continue;
+    if (!isCoordInCameraFrustum(map, coords, viewW, viewH, pitch)) continue;
     const rawName = String(f.properties?.name_en || f.properties?.name || '');
     if (!rawName) continue;
     const cls = String(f.properties?.class || '');
@@ -840,7 +1093,7 @@ function collectProgressiveMapLabels(
     for (const f of airports) {
       if (f.geometry.type !== 'Point') continue;
       const coords = f.geometry.coordinates as [number, number];
-      if (!isCoordInCameraFrustum(map, coords, viewW, viewH)) continue;
+      if (!isCoordInCameraFrustum(map, coords, viewW, viewH, pitch)) continue;
       const iata = String(f.properties?.iata || '').trim();
       const rawName = String(f.properties?.name_en || f.properties?.name || '').trim();
       if (!iata && !rawName) continue;
@@ -862,7 +1115,7 @@ function collectProgressiveMapLabels(
     for (const f of pois) {
       if (f.geometry.type !== 'Point') continue;
       const coords = f.geometry.coordinates as [number, number];
-      if (!isCoordInCameraFrustum(map, coords, viewW, viewH)) continue;
+      if (!isCoordInCameraFrustum(map, coords, viewW, viewH, pitch)) continue;
       const rawName = String(f.properties?.name_en || f.properties?.name || '').trim();
       if (!rawName) continue;
       const cls = String(f.properties?.class || '');
@@ -1093,15 +1346,11 @@ export function MapView({
   const savedPlacesRef = useRef(savedPlaces);
   const suppressClickUntilRef = useRef(0);
   const pendingScanPlotRef = useRef(false);
+  const styleInitializedRef = useRef(false);
+  const lastFittedRouteRef = useRef<RouteResult | null>(null);
+  const lastJumpedPlaceIdRef = useRef<string | null>(null);
   const drawLabelsNowRef = useRef<(() => void) | null>(null);
   const clearLabelsNowRef = useRef<(() => void) | null>(null);
-
-  onMapClickRef.current = onMapClick;
-  onMapCenterChangeRef.current = onMapCenterChange;
-  onMapViewChangeRef.current = onMapViewChange;
-  onUserInteractRef.current = onUserInteract;
-  onSelectSavedPlaceRef.current = onSelectSavedPlace;
-  savedPlacesRef.current = savedPlaces;
 
   const isFlightSimPreset =
     stylePreset === 'flightsim' ||
@@ -1109,6 +1358,15 @@ export function MapView({
     stylePreset === 'f15' ||
     stylePreset === 'falcon4' ||
     stylePreset === 'owlfly2';
+  const isFlightSimRef = useRef(isFlightSimPreset);
+  isFlightSimRef.current = isFlightSimPreset;
+
+  onMapClickRef.current = onMapClick;
+  onMapCenterChangeRef.current = onMapCenterChange;
+  onMapViewChangeRef.current = onMapViewChange;
+  onUserInteractRef.current = onUserInteract;
+  onSelectSavedPlaceRef.current = onSelectSavedPlace;
+  savedPlacesRef.current = savedPlaces;
 
   // Initialize MapLibre once with smooth pan/zoom inertia disabled (vintage discrete steps + VRAM BitBlt)
   useEffect(() => {
@@ -1133,6 +1391,13 @@ export function MapView({
     });
 
     installPixelVectorShaders(map);
+
+    const enforceMercator = () => {
+      if (map.isStyleLoaded()) {
+        map.setProjection({ type: 'mercator' });
+      }
+    };
+    map.on('style.load', enforceMercator);
 
     map.on('movestart', (e) => {
       if (e.originalEvent) onUserInteractRef.current?.();
@@ -1160,45 +1425,78 @@ export function MapView({
       map.easeTo({ zoom: nextZoom, around: e.lngLat, duration: 0 });
     });
 
-    map.on('moveend', () => {
+    let lastReportedLng = initialCenter.lng;
+    let lastReportedLat = initialCenter.lat;
+    let lastReportedZoom = initialZoom;
+    let lastReportAt = 0;
+    let viewReportTimer = 0;
+
+    const emitViewChange = () => {
       const c = map.getCenter();
-      onMapCenterChangeRef.current?.({ lng: c.lng, lat: c.lat });
-      onMapViewChangeRef.current?.({ lng: c.lng, lat: c.lat, zoom: map.getZoom() });
+      const z = map.getZoom();
+      if (
+        Math.abs(c.lng - lastReportedLng) < 1e-5 &&
+        Math.abs(c.lat - lastReportedLat) < 1e-5 &&
+        Math.abs(z - lastReportedZoom) < 0.01
+      ) {
+        return;
+      }
+      lastReportedLng = c.lng;
+      lastReportedLat = c.lat;
+      lastReportedZoom = z;
+      lastReportAt = performance.now();
+      if (onMapViewChangeRef.current) {
+        onMapViewChangeRef.current({ lng: c.lng, lat: c.lat, zoom: z });
+      } else {
+        onMapCenterChangeRef.current?.({ lng: c.lng, lat: c.lat });
+      }
+    };
+
+    map.on('moveend', (e: { continuous?: boolean }) => {
+      if (e?.continuous || isFlightSimRef.current) {
+        const elapsed = performance.now() - lastReportAt;
+        if (elapsed >= 600) {
+          window.clearTimeout(viewReportTimer);
+          viewReportTimer = 0;
+          emitViewChange();
+        } else if (!viewReportTimer) {
+          viewReportTimer = window.setTimeout(() => {
+            viewReportTimer = 0;
+            emitViewChange();
+          }, 600 - elapsed);
+        }
+        return;
+      }
+      window.clearTimeout(viewReportTimer);
+      viewReportTimer = 0;
+      emitViewChange();
     });
 
     mapRef.current = map;
     mapRefOut.current = map;
 
     return () => {
+      window.clearTimeout(viewReportTimer);
+      map.off('style.load', enforceMercator);
       map.remove();
       mapRef.current = null;
       mapRefOut.current = null;
+      styleInitializedRef.current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Update map style when preset, displayMode, resolutionMode, scheme, or PMTiles URL changes
+  // Update pixel ratio + map style together when mode/display/resolution/scheme/PMTiles changes (skip redundant mount pass)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const applyProj = () => {
-      if (map.isStyleLoaded()) {
-        map.setProjection({ type: 'mercator' });
-      }
-    };
-    map.setStyle(resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl, resolutionMode));
-    map.once('style.load', applyProj);
-    return () => {
-      map.off('style.load', applyProj);
-    };
-  }, [stylePreset, displayMode, resolutionMode, colorScheme, pmtilesUrl]);
-
-  // Update pixel ratio when displayMode, resolutionMode, or stylePreset changes
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
+    if (!styleInitializedRef.current) {
+      styleInitializedRef.current = true;
+      return;
+    }
     map.setPixelRatio(getTargetPixelRatio(displayMode, resolutionMode, stylePreset));
-  }, [displayMode, resolutionMode, stylePreset]);
+    map.setStyle(resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl, resolutionMode));
+  }, [stylePreset, displayMode, resolutionMode, colorScheme, pmtilesUrl]);
 
   // Vintage Computer Input Controller:
   // 1. VRAM BitBlt integer-grid drag (zero subpixel shimmer, zero inertial coasting)
@@ -1391,67 +1689,96 @@ export function MapView({
     const hwCanvas = hwCanvasRef.current;
     if (!map || !hwCanvas || !useUnifiedFramebuffer) return;
 
-    const ctx = hwCanvas.getContext('2d', { willReadFrequently: true });
+    const ctx = hwCanvas.getContext('2d', { alpha: false });
     if (!ctx) return;
 
-    const lut =
-      displayMode === 'mono'
-        ? MONO_LUT
-        : displayMode === 'amber'
-          ? AMBER_LUT
-          : displayMode === 'plasma'
-            ? PLASMA_LUT
-            : displayMode === 'stnlcd'
-              ? STN_LCD_LUT
-              : displayMode === 'cga'
-                ? CGA_LUT
-                : displayMode === 'cgarg'
-                  ? CGARG_LUT
-                  : displayMode === 'ega'
-                    ? EGA_LUT
-                    : displayMode === 'ocs12'
-                      ? OCS_12BIT_LUT
-                      : displayMode === 'vfd'
-                        ? VFD_LUT
-                        : displayMode === 'xyvector'
-                          ? XYVECTOR_LUT
-                          : displayMode === 'vga'
-                            ? VGA_256_LUT
-                            : null; // SVGA = 24-bit VESA TrueColor; mac1bit & zxclash run custom passes
+    const lut = getDisplayLut(displayMode);
+    const isHandDrawn = stylePreset === 'parchment' || stylePreset === 'watercolor';
+    // Zero-copy GPU blit path for 24-bit SVGA when no per-pixel shader or paper-grain pass is needed
+    const useGpuFastPath = displayMode === 'svga' && !isHandDrawn;
+
     const activePal = getEmulatorPalette(stylePreset, displayMode, colorScheme);
-    const scanBeamAbgr = hexToAbgr32(activePal.roadMajor);
-    const gridTickAbgr =
+    const quantizeAbgrHex = (hex: string): number => {
+      if (lut) {
+        const [r, g, b] = parseHexRgb(hex);
+        return lut[((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)];
+      }
+      return hexToAbgr32(hex);
+    };
+
+    const scanBeamHex = activePal.roadMajor;
+    const scanBeamAbgr = quantizeAbgrHex(scanBeamHex);
+    const gridTickHex =
       displayMode === 'mono'
-        ? hexToAbgr32('#187818')
+        ? '#187818'
         : displayMode === 'amber'
-          ? hexToAbgr32('#4a2900')
+          ? '#4a2900'
           : displayMode === 'plasma'
-            ? hexToAbgr32('#5c1903')
+            ? '#5c1903'
             : displayMode === 'mac1bit'
-              ? hexToAbgr32('#000000')
+              ? '#000000'
               : displayMode === 'stnlcd'
-                ? hexToAbgr32('#306230')
+                ? '#306230'
                 : displayMode === 'cga'
-                  ? hexToAbgr32('#55ffff')
+                  ? '#55ffff'
                   : displayMode === 'cgarg'
-                    ? hexToAbgr32('#55ff55')
+                    ? '#55ff55'
                     : displayMode === 'zxclash'
-                      ? hexToAbgr32('#00d7d7')
+                      ? '#00d7d7'
                       : displayMode === 'vfd'
-                        ? hexToAbgr32('#0a3831')
+                        ? '#0a3831'
                         : displayMode === 'xyvector'
-                          ? hexToAbgr32('#199e78')
+                          ? '#199e78'
                           : displayMode === 'ega'
-                            ? hexToAbgr32('#00aaaa')
-                            : hexToAbgr32(colorScheme === 'dark' ? '#1e382b' : '#c9d4ce');
+                            ? '#00aaaa'
+                            : colorScheme === 'dark'
+                              ? '#1e382b'
+                              : '#c9d4ce';
+    const gridTickAbgr = quantizeAbgrHex(gridTickHex);
+
+    const handDrawnInkAbgr =
+      displayMode === 'mac1bit' ? 0xff000000 : quantizeAbgrHex(activePal.waterLine);
+    const handDrawnFleckHex =
+      displayMode === 'mac1bit'
+        ? '#000000'
+        : stylePreset === 'parchment'
+          ? colorScheme === 'dark'
+            ? '#332619'
+            : '#d6c39b'
+          : colorScheme === 'dark'
+            ? '#242a34'
+            : '#e6e0d2';
+    const handDrawnFleckAbgr =
+      displayMode === 'mac1bit' ? 0xff000000 : quantizeAbgrHex(handDrawnFleckHex);
+    const handDrawnBgRefAbgr =
+      displayMode === 'mac1bit' ? 0xffffffff : quantizeAbgrHex(activePal.bg);
 
     let rafId = 0;
     let scanRafId = 0;
     let lastLivePlotAt = 0;
-    const scratch = document.createElement('canvas');
-    const sctx = scratch.getContext('2d', { willReadFrequently: true });
+    let lastDirtyPlotAt = 0;
+    let lastFlightLabelsAt = 0;
+    let dirtyFrame = true;
+    let pendingIdleRefresh = false;
 
-    const captureQuantizedFrame = (): { img: ImageData; cols: number; rows: number } | null => {
+    const scratch = document.createElement('canvas');
+    const sctx = scratch.getContext('2d', { willReadFrequently: !useGpuFastPath, alpha: false });
+    let cachedBeamImg: ImageData | null = null;
+    let cachedBeamW = 0;
+
+    const syncLabels = (force: boolean) => {
+      if (!isFlightSimPreset || force) {
+        drawLabelsNowRef.current?.();
+        return;
+      }
+      const now = performance.now();
+      if (now - lastFlightLabelsAt >= 250) {
+        lastFlightLabelsAt = now;
+        drawLabelsNowRef.current?.();
+      }
+    };
+
+    const prepareViewportFrame = (): { cols: number; rows: number; curGrid: { x: number; y: number } } | null => {
       const src = map.getCanvas();
       const host = containerRef.current;
       const w = host?.clientWidth ?? hwCanvas.clientWidth;
@@ -1459,18 +1786,11 @@ export function MapView({
       if (!w || !h || !src.width || !src.height || !sctx) return null;
 
       const curGrid = getPixelGrid(displayMode, resolutionMode, stylePreset);
-      const targetRatio = getTargetPixelRatio(displayMode, resolutionMode, stylePreset);
-      const isHiDpi = targetRatio > 1;
-      const cols = isHiDpi
-        ? Math.min(src.width, Math.round(w * targetRatio))
-        : Math.max(32, Math.floor(w / curGrid.x));
-      const rows = isHiDpi
-        ? Math.min(src.height, Math.round(h * targetRatio))
-        : Math.max(24, Math.floor(h / curGrid.y));
+      const cols = Math.max(32, Math.ceil(w / curGrid.x));
+      const rows = Math.max(24, Math.ceil(h / curGrid.y));
 
-      hwCanvas.style.width = isHiDpi ? `${w}px` : `${cols * curGrid.x}px`;
-      hwCanvas.style.height = isHiDpi ? `${h}px` : `${rows * curGrid.y}px`;
-
+      hwCanvas.style.width = `${cols * curGrid.x}px`;
+      hwCanvas.style.height = `${rows * curGrid.y}px`;
       if (hwCanvas.width !== cols || hwCanvas.height !== rows) {
         hwCanvas.width = cols;
         hwCanvas.height = rows;
@@ -1480,18 +1800,36 @@ export function MapView({
         scratch.width = cols;
         scratch.height = rows;
       }
-      sctx.imageSmoothingEnabled = false;
-      sctx.clearRect(0, 0, cols, rows);
 
-      if (curGrid.x !== curGrid.y && !isHiDpi) {
-        // Rectangular CRT pixels (e.g. Hercules 720x348 2x3 aspect): nearest-neighbor vertical step
-        const copyW = Math.min(cols, src.width);
-        const srcH = Math.min(src.height, Math.round((rows * curGrid.y) / curGrid.x));
-        sctx.drawImage(src, 0, 0, copyW, srcH, 0, 0, copyW, rows);
-      } else {
-        const copyW = Math.min(cols, src.width);
-        const copyH = Math.min(rows, src.height);
-        sctx.drawImage(src, 0, 0, copyW, copyH, 0, 0, copyW, copyH);
+      sctx.imageSmoothingEnabled = false;
+      const drawW = w / curGrid.x;
+      const drawH = h / curGrid.y;
+      sctx.fillStyle = activePal.bg;
+      sctx.fillRect(0, 0, cols, rows);
+      // Always map the full WebGL viewport (0..src.width, 0..src.height) to (0..drawW, 0..drawH)
+      // so resolution changes never crop to the top-left quadrant or shrink into a corner.
+      sctx.drawImage(src, 0, 0, src.width, src.height, 0, 0, drawW, drawH);
+      return { cols, rows, curGrid };
+    };
+
+    const captureQuantizedFrame = (): { img: ImageData | null; cols: number; rows: number } | null => {
+      const prep = prepareViewportFrame();
+      if (!prep || !sctx) return null;
+      const { cols, rows, curGrid } = prep;
+
+      // Fast zero-copy GPU path for SVGA non-hand-drawn modes (0 getImageData / 0 putImageData)
+      if (useGpuFastPath) {
+        if (stylePreset !== 'webmaps2005') {
+          const tickX = Math.max(8, Math.round(64 / curGrid.x));
+          const tickY = Math.max(8, Math.round(64 / curGrid.y));
+          sctx.fillStyle = gridTickHex;
+          for (let gy = tickY; gy < rows; gy += tickY) {
+            for (let gx = tickX; gx < cols; gx += tickX) {
+              sctx.fillRect(gx, gy, 1, 1);
+            }
+          }
+        }
+        return { img: null, cols, rows };
       }
 
       const img = sctx.getImageData(0, 0, cols, rows);
@@ -1513,23 +1851,17 @@ export function MapView({
         }
       }
 
-      const isHandDrawn = stylePreset === 'parchment' || stylePreset === 'watercolor';
-
       if (isHandDrawn) {
-        // Subtle 1-bit rag/cotton paper fiber stipple + hand-ruled cartographic neatline border
-        const inkAbgr = hexToAbgr32(activePal.waterLine);
-        const fleckAbgr =
-          stylePreset === 'parchment'
-            ? hexToAbgr32(colorScheme === 'dark' ? '#332619' : '#d6c39b')
-            : hexToAbgr32(colorScheme === 'dark' ? '#242a34' : '#e6e0d2');
-        const bgRefAbgr = hexToAbgr32(activePal.bg);
-
-        for (let gy = 0; gy < rows; gy++) {
-          const rowOff = gy * cols;
-          for (let gx = 0; gx < cols; gx++) {
-            if (u32[rowOff + gx] === bgRefAbgr) {
-              const h = (((gx * 73856093) ^ (gy * 19349663)) >>> 0) & 127;
-              if (h === 0) u32[rowOff + gx] = fleckAbgr;
+        // Subtle 1-bit rag/cotton paper fiber stipple (using quantized palette colors so it works on all adapters)
+        if (handDrawnFleckAbgr !== handDrawnBgRefAbgr) {
+          const mask = displayMode === 'mac1bit' ? 255 : 127;
+          for (let gy = 0; gy < rows; gy++) {
+            const rowOff = gy * cols;
+            for (let gx = 0; gx < cols; gx++) {
+              if (u32[rowOff + gx] === handDrawnBgRefAbgr) {
+                const h = (((gx * 73856093) ^ (gy * 19349663)) >>> 0) & mask;
+                if (h === 0) u32[rowOff + gx] = handDrawnFleckAbgr;
+              }
             }
           }
         }
@@ -1539,30 +1871,30 @@ export function MapView({
           const m1 = 3;
           const m2 = 6;
           for (let x = m1; x < cols - m1; x++) {
-            u32[m1 * cols + x] = inkAbgr;
-            u32[(rows - 1 - m1) * cols + x] = inkAbgr;
+            u32[m1 * cols + x] = handDrawnInkAbgr;
+            u32[(rows - 1 - m1) * cols + x] = handDrawnInkAbgr;
           }
           for (let x = m2; x < cols - m2; x++) {
-            u32[m2 * cols + x] = inkAbgr;
-            u32[(rows - 1 - m2) * cols + x] = inkAbgr;
+            u32[m2 * cols + x] = handDrawnInkAbgr;
+            u32[(rows - 1 - m2) * cols + x] = handDrawnInkAbgr;
             if (((x >> 4) & 1) === 0) {
               for (let d = m1 + 1; d < m2; d++) {
-                u32[d * cols + x] = inkAbgr;
-                u32[(rows - 1 - d) * cols + x] = inkAbgr;
+                u32[d * cols + x] = handDrawnInkAbgr;
+                u32[(rows - 1 - d) * cols + x] = handDrawnInkAbgr;
               }
             }
           }
           for (let y = m1; y < rows - m1; y++) {
-            u32[y * cols + m1] = inkAbgr;
-            u32[y * cols + (cols - 1 - m1)] = inkAbgr;
+            u32[y * cols + m1] = handDrawnInkAbgr;
+            u32[y * cols + (cols - 1 - m1)] = handDrawnInkAbgr;
           }
           for (let y = m2; y < rows - m2; y++) {
-            u32[y * cols + m2] = inkAbgr;
-            u32[y * cols + (cols - 1 - m2)] = inkAbgr;
+            u32[y * cols + m2] = handDrawnInkAbgr;
+            u32[y * cols + (cols - 1 - m2)] = handDrawnInkAbgr;
             if (((y >> 4) & 1) === 0) {
               for (let d = m1 + 1; d < m2; d++) {
-                u32[y * cols + d] = inkAbgr;
-                u32[y * cols + (cols - 1 - d)] = inkAbgr;
+                u32[y * cols + d] = handDrawnInkAbgr;
+                u32[y * cols + (cols - 1 - d)] = handDrawnInkAbgr;
               }
             }
           }
@@ -1571,20 +1903,20 @@ export function MapView({
           const m = 5;
           for (let x = 2; x < cols - 2; x++) {
             if (x % 37 !== 19) {
-              u32[m * cols + x] = inkAbgr;
-              u32[(rows - 1 - m) * cols + x] = inkAbgr;
+              u32[m * cols + x] = handDrawnInkAbgr;
+              u32[(rows - 1 - m) * cols + x] = handDrawnInkAbgr;
             }
           }
           for (let y = 2; y < rows - 2; y++) {
             if (y % 31 !== 14) {
-              u32[y * cols + m] = inkAbgr;
-              u32[y * cols + (cols - 1 - m)] = inkAbgr;
+              u32[y * cols + m] = handDrawnInkAbgr;
+              u32[y * cols + (cols - 1 - m)] = handDrawnInkAbgr;
             }
           }
         }
       } else if (stylePreset !== 'webmaps2005') {
-        const tickX = isHiDpi ? Math.round(64 * targetRatio) : Math.max(8, Math.round(64 / curGrid.x));
-        const tickY = isHiDpi ? Math.round(64 * targetRatio) : Math.max(8, Math.round(64 / curGrid.y));
+        const tickX = Math.max(8, Math.round(64 / curGrid.x));
+        const tickY = Math.max(8, Math.round(64 / curGrid.y));
         for (let gy = tickY; gy < rows; gy += tickY) {
           const rowOff = gy * cols;
           for (let gx = tickX; gx < cols; gx += tickX) {
@@ -1596,8 +1928,9 @@ export function MapView({
       return { img, cols, rows };
     };
 
-    const runPlot = (animateScan: boolean) => {
+    const runPlot = (animateScan: boolean, forceLabels = false) => {
       window.cancelAnimationFrame(scanRafId);
+      scanRafId = 0;
       const captured = captureQuantizedFrame();
       if (!captured) return;
       const { img, cols, rows } = captured;
@@ -1607,12 +1940,13 @@ export function MapView({
       }
 
       if (!animateScan || isFlightSimPreset) {
-        ctx.putImageData(img, 0, 0);
-        if (!isFlightSimPreset) {
-          drawLabelsNowRef.current?.();
+        if (img) {
+          ctx.putImageData(img, 0, 0);
         } else {
-          drawLabelsNowRef.current?.();
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(scratch, 0, 0);
         }
+        syncLabels(forceLabels);
         return;
       }
 
@@ -1623,10 +1957,16 @@ export function MapView({
       let band = 0;
 
       const stepBand = () => {
+        scanRafId = 0;
         const y0 = band * bandRows;
         const y1 = Math.min(rows, y0 + bandRows);
         if (y1 > y0) {
-          ctx.putImageData(img, 0, 0, 0, y0, cols, y1 - y0);
+          if (img) {
+            ctx.putImageData(img, 0, 0, 0, y0, cols, y1 - y0);
+          } else {
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(scratch, 0, y0, cols, y1 - y0, 0, y0, cols, y1 - y0);
+          }
         }
         band += 1;
         if (band < totalBands) {
@@ -1637,80 +1977,134 @@ export function MapView({
             stylePreset !== 'parchment' &&
             stylePreset !== 'watercolor'
           ) {
-            const beamImg = ctx.createImageData(cols, 1);
-            new Uint32Array(beamImg.data.buffer).fill(scanBeamAbgr);
-            ctx.putImageData(beamImg, 0, y1);
+            if (img) {
+              if (!cachedBeamImg || cachedBeamW !== cols) {
+                cachedBeamImg = ctx.createImageData(cols, 1);
+                cachedBeamW = cols;
+                new Uint32Array(cachedBeamImg.data.buffer).fill(scanBeamAbgr);
+              }
+              ctx.putImageData(cachedBeamImg, 0, y1);
+            } else {
+              ctx.fillStyle = scanBeamHex;
+              ctx.fillRect(0, y1, cols, 1);
+            }
           }
           scanRafId = window.requestAnimationFrame(stepBand);
         } else {
           drawLabelsNowRef.current?.();
+          if (pendingIdleRefresh) {
+            pendingIdleRefresh = false;
+            rafId = window.requestAnimationFrame(() => {
+              rafId = 0;
+              runPlot(false, true);
+            });
+          }
         }
       };
 
       stepBand();
     };
 
+    const schedulePlot = (animate: boolean, forceLabels = false) => {
+      if (animate) {
+        window.cancelAnimationFrame(rafId);
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0;
+          runPlot(true, true);
+        });
+      } else if (!rafId) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0;
+          runPlot(false, forceLabels);
+        });
+      }
+    };
+
+    const onStyleLoad = () => {
+      dirtyFrame = true;
+      lastDirtyPlotAt = 0;
+    };
+
+    const onSourceData = () => {
+      dirtyFrame = true;
+    };
+
     const onRender = () => {
-      // During flight sim or right-click dragRotate, step at a steady 15 FPS DOS workstation clock
+      // During flight sim or right-click dragRotate, step at a crisp ~24 FPS workstation clock
       if (isFlightSimPreset || map.isMoving()) {
         const now = performance.now();
-        if (now - lastLivePlotAt < 66) return;
+        if (now - lastLivePlotAt < 42) return;
         lastLivePlotAt = now;
-        if (!rafId) {
-          rafId = window.requestAnimationFrame(() => {
-            rafId = 0;
-            runPlot(false);
-          });
-        }
+        schedulePlot(false, false);
         return;
       }
 
       if (pendingScanPlotRef.current) {
         pendingScanPlotRef.current = false;
-        window.cancelAnimationFrame(rafId);
-        rafId = window.requestAnimationFrame(() => {
-          rafId = 0;
-          runPlot(true);
-        });
+        dirtyFrame = false;
+        schedulePlot(true, true);
+        return;
+      }
+
+      // Progressive tile/style repaint so mode switches and newly streamed tiles appear immediately
+      if (dirtyFrame && !scanRafId) {
+        const now = performance.now();
+        if (now - lastDirtyPlotAt < 95) return;
+        lastDirtyPlotAt = now;
+        dirtyFrame = false;
+        schedulePlot(false, true);
       }
     };
 
-    const onMoveEnd = () => {
-      if (!isFlightSimPreset) {
-        pendingScanPlotRef.current = true;
-        window.cancelAnimationFrame(rafId);
-        rafId = window.requestAnimationFrame(() => {
-          rafId = 0;
-          pendingScanPlotRef.current = false;
-          runPlot(true);
-        });
+    const onMoveEnd = (e: { continuous?: boolean }) => {
+      if (isFlightSimPreset) return;
+      // Continuous compass dial rotation: crisp instant repaint without scanband flicker or label clearing
+      if (e?.continuous) {
+        const now = performance.now();
+        if (now - lastLivePlotAt < 33) return;
+        lastLivePlotAt = now;
+        pendingScanPlotRef.current = false;
+        schedulePlot(false, true);
+        return;
       }
+      pendingScanPlotRef.current = false;
+      schedulePlot(true, true);
     };
 
     const onIdle = () => {
-      // Refresh cleanly in place once network vector tiles settle
-      if (!rafId && !scanRafId) {
-        rafId = window.requestAnimationFrame(() => {
-          rafId = 0;
-          runPlot(false);
-        });
+      dirtyFrame = false;
+      if (scanRafId) {
+        pendingIdleRefresh = true;
+        return;
       }
+      schedulePlot(false, true);
     };
 
-    const onResize = () => runPlot(false);
+    const onResize = () => {
+      dirtyFrame = true;
+      runPlot(false, true);
+    };
 
-    runPlot(false);
+    if (map.isStyleLoaded()) {
+      runPlot(false, true);
+    }
+    map.on('style.load', onStyleLoad);
+    map.on('sourcedata', onSourceData);
     map.on('render', onRender);
     map.on('moveend', onMoveEnd);
     map.on('idle', onIdle);
+    map.on('resize', onResize);
     window.addEventListener('resize', onResize);
 
     return () => {
       window.cancelAnimationFrame(rafId);
       window.cancelAnimationFrame(scanRafId);
+      map.off('style.load', onStyleLoad);
+      map.off('sourcedata', onSourceData);
       map.off('render', onRender);
       map.off('moveend', onMoveEnd);
       map.off('idle', onIdle);
+      map.off('resize', onResize);
       window.removeEventListener('resize', onResize);
     };
   }, [useUnifiedFramebuffer, displayMode, resolutionMode, stylePreset, colorScheme, isFlightSimPreset]);
@@ -1825,9 +2219,18 @@ export function MapView({
       }
 
       octx.putImageData(outImg, 0, 0);
+      if (stampCache.size >= 300) {
+        const oldestKey = stampCache.keys().next().value;
+        if (oldestKey !== undefined) stampCache.delete(oldestKey);
+      }
       stampCache.set(cacheKey, out);
       return out;
     };
+
+    let cachedLowResImg: ImageData | null = null;
+    let cachedLowResU32: Uint32Array | null = null;
+    let cachedLowResCols = 0;
+    let cachedLowResRows = 0;
 
     const drawLabels = () => {
       const host = containerRef.current;
@@ -1839,8 +2242,8 @@ export function MapView({
       const stepX = curGrid.x;
       const stepY = curGrid.y;
       const isLowResGrid = stepX > 1 || stepY > 1;
-      const cols = Math.max(32, Math.floor(w / stepX));
-      const rows = Math.max(24, Math.floor(h / stepY));
+      const cols = Math.max(32, Math.ceil(w / stepX));
+      const rows = Math.max(24, Math.ceil(h / stepY));
 
       canvas.style.width = `${cols * stepX}px`;
       canvas.style.height = `${rows * stepY}px`;
@@ -1871,8 +2274,16 @@ export function MapView({
       // When stepX > 1 or stepY > 1 (320x200, 640x350, 720x348, 640x480), plot directly into cols x rows
       // so every glyph dot, halo dot, and crosshair shares the exact CRT pixel lattice!
       if (isLowResGrid) {
-        const img = ctx.createImageData(cols, rows);
-        const u32 = new Uint32Array(img.data.buffer);
+        if (!cachedLowResImg || !cachedLowResU32 || cachedLowResCols !== cols || cachedLowResRows !== rows) {
+          cachedLowResImg = ctx.createImageData(cols, rows);
+          cachedLowResU32 = new Uint32Array(cachedLowResImg.data.buffer);
+          cachedLowResCols = cols;
+          cachedLowResRows = rows;
+        } else {
+          cachedLowResU32.fill(0);
+        }
+        const img = cachedLowResImg;
+        const u32 = cachedLowResU32;
         const haloAbgr = hexToAbgr32(haloColor);
 
         for (const item of sorted) {
@@ -2042,15 +2453,24 @@ export function MapView({
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     };
 
+    let disposed = false;
     drawLabelsNowRef.current = drawLabels;
     clearLabelsNowRef.current = clearLabels;
 
     if (document.fonts?.ready) {
-      document.fonts.ready.then(drawLabels).catch(() => {});
+      document.fonts.ready
+        .then(() => {
+          if (disposed) return;
+          // Clear any pre-font-load fallback stamps so IBM ROM glyphs render crisply
+          stampCache.clear();
+          drawLabels();
+        })
+        .catch(() => {});
     }
     drawLabels();
 
     return () => {
+      disposed = true;
       if (drawLabelsNowRef.current === drawLabels) drawLabelsNowRef.current = null;
       if (clearLabelsNowRef.current === clearLabels) clearLabelsNowRef.current = null;
     };
@@ -2074,34 +2494,11 @@ export function MapView({
     if (!map || !outCanvas || !ansiMode) return;
 
     const sampleCanvas = document.createElement('canvas');
-    const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
-    const outCtx = outCanvas.getContext('2d');
+    const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true, alpha: false });
+    const outCtx = outCanvas.getContext('2d', { alpha: false });
     if (!sampleCtx || !outCtx) return;
 
-    const quantizer =
-      displayMode === 'mono'
-        ? MONO_ANSI_QUANTIZER
-        : displayMode === 'amber'
-          ? AMBER_ANSI_QUANTIZER
-          : displayMode === 'plasma'
-            ? PLASMA_ANSI_QUANTIZER
-            : displayMode === 'mac1bit'
-              ? MAC1BIT_ANSI_QUANTIZER
-              : displayMode === 'stnlcd'
-                ? STN_LCD_ANSI_QUANTIZER
-                : displayMode === 'cga'
-                  ? CGA_ANSI_QUANTIZER
-                  : displayMode === 'cgarg'
-                    ? CGARG_ANSI_QUANTIZER
-                    : displayMode === 'zxclash'
-                      ? ZX_ANSI_QUANTIZER
-                      : displayMode === 'vfd'
-                        ? VFD_ANSI_QUANTIZER
-                        : displayMode === 'xyvector'
-                          ? XYVECTOR_ANSI_QUANTIZER
-                          : displayMode === 'svga' || displayMode === 'ocs12'
-                            ? SVGA_ANSI_QUANTIZER
-                            : EGA_ANSI_QUANTIZER;
+    const quantizer = getAnsiQuantizer(displayMode);
 
     const activePal = getEmulatorPalette(stylePreset, displayMode, colorScheme);
     const baseBgRgb = parseHexRgb(activePal.bg);
@@ -2128,10 +2525,19 @@ export function MapView({
     let fgBuf = new Uint32Array(0);
     let bgBuf = new Uint32Array(0);
     let occupiedBuf = new Uint8Array(0);
+    let cachedOutImg: ImageData | null = null;
+    let cachedOutU32: Uint32Array | null = null;
+    let cachedOutW = 0;
+    let cachedOutH = 0;
+    let cachedAnsiBeamImg: ImageData | null = null;
+    let cachedAnsiBeamW = 0;
 
     let rafId = 0;
     let scanRafId = 0;
     let lastLivePlotAt = 0;
+    let lastDirtyPlotAt = 0;
+    let dirtyFrame = true;
+    let pendingIdleRefresh = false;
 
     const captureAnsiFrame = (): { img: ImageData; pw: number; ph: number; rows: number } | null => {
       const host = containerRef.current;
@@ -2171,7 +2577,7 @@ export function MapView({
       sampleCtx.fillRect(0, 0, pw, ph);
       const drawW = Math.round((w / (cols * cellCssW)) * pw);
       const drawH = Math.round((h / (rows * cellCssH)) * ph);
-      sampleCtx.drawImage(src, 0, 0, drawW, drawH);
+      sampleCtx.drawImage(src, 0, 0, src.width, src.height, 0, 0, drawW, drawH);
       const { data } = sampleCtx.getImageData(0, 0, pw, ph);
 
       const cellCount = cols * rows;
@@ -2318,14 +2724,19 @@ export function MapView({
         }
       }
 
-      const img = outCtx.createImageData(pw, ph);
-      const outU32 = new Uint32Array(img.data.buffer);
-      rasterizeCp437BufferToAbgr(charBuf, fgBuf, bgBuf, cols, rows, outU32);
-      return { img, pw, ph, rows };
+      if (!cachedOutImg || !cachedOutU32 || cachedOutW !== pw || cachedOutH !== ph) {
+        cachedOutImg = outCtx.createImageData(pw, ph);
+        cachedOutU32 = new Uint32Array(cachedOutImg.data.buffer);
+        cachedOutW = pw;
+        cachedOutH = ph;
+      }
+      rasterizeCp437BufferToAbgr(charBuf, fgBuf, bgBuf, cols, rows, cachedOutU32);
+      return { img: cachedOutImg, pw, ph, rows };
     };
 
     const runAnsiPlot = (animateScan: boolean) => {
       window.cancelAnimationFrame(scanRafId);
+      scanRafId = 0;
       const captured = captureAnsiFrame();
       if (!captured) return;
       const { img, pw, ph, rows } = captured;
@@ -2345,6 +2756,7 @@ export function MapView({
       let band = 0;
 
       const stepBand = () => {
+        scanRafId = 0;
         const y0 = band * bandCharRows * 16;
         const y1 = Math.min(ph, (band + 1) * bandCharRows * 16);
         if (y1 > y0) {
@@ -2352,54 +2764,33 @@ export function MapView({
         }
         band += 1;
         if (band < totalBands && y1 < ph) {
-          const beamImg = outCtx.createImageData(pw, 1);
-          new Uint32Array(beamImg.data.buffer).fill(scanBeamAbgr);
-          outCtx.putImageData(beamImg, 0, y1);
+          if (!cachedAnsiBeamImg || cachedAnsiBeamW !== pw) {
+            cachedAnsiBeamImg = outCtx.createImageData(pw, 1);
+            cachedAnsiBeamW = pw;
+            new Uint32Array(cachedAnsiBeamImg.data.buffer).fill(scanBeamAbgr);
+          }
+          outCtx.putImageData(cachedAnsiBeamImg, 0, y1);
           scanRafId = window.requestAnimationFrame(stepBand);
+        } else if (pendingIdleRefresh) {
+          pendingIdleRefresh = false;
+          rafId = window.requestAnimationFrame(() => {
+            rafId = 0;
+            runAnsiPlot(false);
+          });
         }
       };
 
       stepBand();
     };
 
-    const onRender = () => {
-      if (isFlightSimPreset || map.isMoving()) {
-        const now = performance.now();
-        if (now - lastLivePlotAt < 66) return;
-        lastLivePlotAt = now;
-        if (!rafId) {
-          rafId = window.requestAnimationFrame(() => {
-            rafId = 0;
-            runAnsiPlot(false);
-          });
-        }
-        return;
-      }
-
-      if (pendingScanPlotRef.current) {
-        pendingScanPlotRef.current = false;
+    const scheduleAnsiPlot = (animate: boolean) => {
+      if (animate) {
         window.cancelAnimationFrame(rafId);
         rafId = window.requestAnimationFrame(() => {
           rafId = 0;
           runAnsiPlot(true);
         });
-      }
-    };
-
-    const onMoveEnd = () => {
-      if (!isFlightSimPreset) {
-        pendingScanPlotRef.current = true;
-        window.cancelAnimationFrame(rafId);
-        rafId = window.requestAnimationFrame(() => {
-          rafId = 0;
-          pendingScanPlotRef.current = false;
-          runAnsiPlot(true);
-        });
-      }
-    };
-
-    const onIdle = () => {
-      if (!rafId && !scanRafId) {
+      } else if (!rafId) {
         rafId = window.requestAnimationFrame(() => {
           rafId = 0;
           runAnsiPlot(false);
@@ -2407,20 +2798,88 @@ export function MapView({
       }
     };
 
-    const onResize = () => runAnsiPlot(false);
+    const onStyleLoad = () => {
+      dirtyFrame = true;
+      lastDirtyPlotAt = 0;
+    };
 
-    runAnsiPlot(false);
+    const onSourceData = () => {
+      dirtyFrame = true;
+    };
+
+    const onRender = () => {
+      if (isFlightSimPreset || map.isMoving()) {
+        const now = performance.now();
+        if (now - lastLivePlotAt < 110) return;
+        lastLivePlotAt = now;
+        scheduleAnsiPlot(false);
+        return;
+      }
+
+      if (pendingScanPlotRef.current) {
+        pendingScanPlotRef.current = false;
+        dirtyFrame = false;
+        scheduleAnsiPlot(true);
+        return;
+      }
+
+      if (dirtyFrame && !scanRafId) {
+        const now = performance.now();
+        if (now - lastDirtyPlotAt < 140) return;
+        lastDirtyPlotAt = now;
+        dirtyFrame = false;
+        scheduleAnsiPlot(false);
+      }
+    };
+
+    const onMoveEnd = (e: { continuous?: boolean }) => {
+      if (isFlightSimPreset) return;
+      if (e?.continuous) {
+        const now = performance.now();
+        if (now - lastLivePlotAt < 110) return;
+        lastLivePlotAt = now;
+        pendingScanPlotRef.current = false;
+        scheduleAnsiPlot(false);
+        return;
+      }
+      pendingScanPlotRef.current = false;
+      scheduleAnsiPlot(true);
+    };
+
+    const onIdle = () => {
+      dirtyFrame = false;
+      if (scanRafId) {
+        pendingIdleRefresh = true;
+        return;
+      }
+      scheduleAnsiPlot(false);
+    };
+
+    const onResize = () => {
+      dirtyFrame = true;
+      runAnsiPlot(false);
+    };
+
+    if (map.isStyleLoaded()) {
+      runAnsiPlot(false);
+    }
+    map.on('style.load', onStyleLoad);
+    map.on('sourcedata', onSourceData);
     map.on('render', onRender);
     map.on('moveend', onMoveEnd);
     map.on('idle', onIdle);
+    map.on('resize', onResize);
     window.addEventListener('resize', onResize);
 
     return () => {
       window.cancelAnimationFrame(rafId);
       window.cancelAnimationFrame(scanRafId);
+      map.off('style.load', onStyleLoad);
+      map.off('sourcedata', onSourceData);
       map.off('render', onRender);
       map.off('moveend', onMoveEnd);
       map.off('idle', onIdle);
+      map.off('resize', onResize);
       window.removeEventListener('resize', onResize);
     };
   }, [
@@ -2443,20 +2902,30 @@ export function MapView({
     if (!map || !outCanvas || stylePreset !== 'basic' || ansiMode) return;
 
     const sampleCanvas = document.createElement('canvas');
-    const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
-    const outCtx = outCanvas.getContext('2d');
+    const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true, alpha: false });
+    const outCtx = outCanvas.getContext('2d', { alpha: false });
     if (!sampleCtx || !outCtx) return;
 
     let timerId = 0;
     let lines: string[] = [];
     let currentRow = 0;
+    let lastPrintKey = '';
 
-    const startPrintJob = () => {
-      window.clearInterval(timerId);
+    const startPrintJob = (force = false) => {
       const src = map.getCanvas();
       const w = outCanvas.clientWidth;
       const h = outCanvas.clientHeight;
       if (!w || !h || !src.width || !src.height) return;
+
+      const c = map.getCenter();
+      const printKey = `${c.lng.toFixed(5)},${c.lat.toFixed(5)},${map.getZoom().toFixed(2)},${map.getBearing().toFixed(1)},${w}x${h},${map.areTilesLoaded() ? 1 : 0}`;
+      if (!force && printKey === lastPrintKey) return;
+      lastPrintKey = printKey;
+
+      window.clearInterval(timerId);
+      if (vramStageRef.current) {
+        vramStageRef.current.style.transform = 'translate3d(0, 0, 0)';
+      }
 
       const dpr = window.devicePixelRatio || 1;
       outCanvas.width = Math.round(w * dpr);
@@ -2508,7 +2977,7 @@ export function MapView({
 
       sampleCanvas.width = cols;
       sampleCanvas.height = rows;
-      sampleCtx.drawImage(src, 0, 0, cols, rows);
+      sampleCtx.drawImage(src, 0, 0, src.width, src.height, 0, 0, cols, rows);
       const { data } = sampleCtx.getImageData(0, 0, cols, rows);
 
       const grid: string[][] = [];
@@ -2582,19 +3051,22 @@ export function MapView({
       }, 65);
     };
 
-    const onIdle = () => startPrintJob();
+    const onIdle = () => startPrintJob(false);
+    const onForcePrint = () => startPrintJob(true);
     map.on('idle', onIdle);
-    window.addEventListener('resize', onIdle);
-    if (map.loaded()) {
-      startPrintJob();
+    map.on('resize', onForcePrint);
+    window.addEventListener('resize', onForcePrint);
+    if (map.isStyleLoaded()) {
+      startPrintJob(true);
     }
 
     return () => {
       window.clearInterval(timerId);
       map.off('idle', onIdle);
-      window.removeEventListener('resize', onIdle);
+      map.off('resize', onForcePrint);
+      window.removeEventListener('resize', onForcePrint);
     };
-  }, [stylePreset, showTrainStations]);
+  }, [stylePreset, ansiMode, colorScheme, showTrainStations]);
 
   // Render route polyline using palette-accurate colors & square/miter vector joins
   useEffect(() => {
@@ -2673,7 +3145,8 @@ export function MapView({
     syncRoute();
     map.on('style.load', syncRoute);
 
-    if (route && !isNavigating) {
+    if (route && route !== lastFittedRouteRef.current && !isNavigating) {
+      lastFittedRouteRef.current = route;
       const bounds = new maplibregl.LngLatBounds();
       for (const [lng, lat] of route.geometry.coordinates) {
         bounds.extend([lng, lat]);
@@ -2684,6 +3157,8 @@ export function MapView({
         maxZoom: 16,
         duration: 0,
       });
+    } else if (!route) {
+      lastFittedRouteRef.current = null;
     }
 
     return () => {
@@ -2691,16 +3166,29 @@ export function MapView({
     };
   }, [route, stylePreset, displayMode, resolutionMode, colorScheme, isNavigating]);
 
-  // Selected place camera jump (discrete non-jitter jump + CRT scanband plot; crosshairs plot directly on pixel grid)
+  // Selected place camera jump (only when selectedPlace changes, never on mode/display switches)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !selectedPlace || stylePreset === 'basic' || route) return;
+    if (!selectedPlace) {
+      lastJumpedPlaceIdRef.current = null;
+      return;
+    }
+    if (
+      !map ||
+      stylePreset === 'basic' ||
+      isFlightSimPreset ||
+      route ||
+      selectedPlace.id === lastJumpedPlaceIdRef.current
+    ) {
+      return;
+    }
+    lastJumpedPlaceIdRef.current = selectedPlace.id;
     pendingScanPlotRef.current = true;
     map.jumpTo({
       center: [selectedPlace.coords.lng, selectedPlace.coords.lat],
       zoom: Math.max(map.getZoom(), 14),
     });
-  }, [selectedPlace, stylePreset, route]);
+  }, [selectedPlace, stylePreset, isFlightSimPreset, route]);
 
   // Active turn-by-turn navigation camera follow (discrete stepped updates, zero rubbery subpixel tweening)
   useEffect(() => {
@@ -2724,37 +3212,34 @@ export function MapView({
   return (
     <div ref={wrapperRef} className={`map-container ${isPanning ? 'is-panning' : ''}`}>
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
-      {(stylePreset !== 'basic' || ansiMode) && (
-        <>
-          <div className="vram-backdrop" style={{ background: activeBg }} aria-hidden="true" />
-          <div ref={vramStageRef} className="vram-stage" aria-hidden="true">
-            {useUnifiedFramebuffer && (
-              <>
-                <canvas ref={hwCanvasRef} className="hw-quantizer-overlay" />
-                {showCellMatrix && (
-                  <div
-                    className={`hw-cell-matrix hw-cell-${displayMode}`}
-                    style={
-                      {
-                        '--cell-x': `${activeGrid.x}px`,
-                        '--cell-y': `${activeGrid.y}px`,
-                      } as React.CSSProperties
-                    }
-                  />
-                )}
-                <canvas ref={labelsCanvasRef} className="crisp-labels-overlay" />
-              </>
+      <div
+        className="vram-backdrop"
+        style={{ background: stylePreset === 'basic' && !ansiMode ? '#1b1f1d' : activeBg }}
+        aria-hidden="true"
+      />
+      <div ref={vramStageRef} className="vram-stage" aria-hidden="true">
+        {useUnifiedFramebuffer && (
+          <>
+            <canvas ref={hwCanvasRef} className="hw-quantizer-overlay" />
+            {showCellMatrix && (
+              <div
+                className={`hw-cell-matrix hw-cell-${displayMode}`}
+                style={
+                  {
+                    '--cell-x': `${activeGrid.x}px`,
+                    '--cell-y': `${activeGrid.y}px`,
+                  } as React.CSSProperties
+                }
+              />
             )}
-            {ansiMode && <canvas ref={ansiCanvasRef} className="ansi-overlay" />}
-          </div>
-        </>
-      )}
-      {stylePreset === 'basic' && !ansiMode && (
-        <>
-          <canvas ref={labelsCanvasRef} className="crisp-labels-overlay" aria-hidden="true" />
-          <canvas ref={basicCanvasRef} className="basic-printer-overlay" aria-hidden="true" />
-        </>
-      )}
+            <canvas ref={labelsCanvasRef} className="crisp-labels-overlay" />
+          </>
+        )}
+        {ansiMode && <canvas ref={ansiCanvasRef} className="ansi-overlay" />}
+        {stylePreset === 'basic' && !ansiMode && (
+          <canvas ref={basicCanvasRef} className="basic-printer-overlay" />
+        )}
+      </div>
       {stylePreset === 'arcinfo' && !ansiMode && (
         <div className="arcinfo-chrome" aria-hidden="true">
           <span className="arc-tic tl">⊞</span>
