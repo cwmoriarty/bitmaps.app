@@ -249,19 +249,26 @@ export function SavedDrawer({
             </div>
 
             <p className="section-label" style={{ marginTop: 12 }}>
-              CRT Resolution
+              Display Resolution
             </p>
             <div className="pill-group">
-              {CRT_RESOLUTIONS.map((res) => (
-                <button
-                  key={res.id}
-                  type="button"
-                  className={`mode-tab ${resolutionMode === res.id ? 'active' : ''}`}
-                  onClick={() => onChangeResolutionMode(res.id)}
-                >
-                  {res.label}
-                </button>
-              ))}
+              {CRT_RESOLUTIONS.map((res) => {
+                const nativeTitle =
+                  res.id === 'native' && typeof window !== 'undefined'
+                    ? `Native 1:1 display pixels (${Math.round(window.innerWidth * (window.devicePixelRatio || 1))}×${Math.round(window.innerHeight * (window.devicePixelRatio || 1))} @ ${Number((window.devicePixelRatio || 1).toFixed(2))}x)`
+                    : undefined;
+                return (
+                  <button
+                    key={res.id}
+                    type="button"
+                    className={`mode-tab ${resolutionMode === res.id ? 'active' : ''}`}
+                    onClick={() => onChangeResolutionMode(res.id)}
+                    title={nativeTitle}
+                  >
+                    {res.label}
+                  </button>
+                );
+              })}
             </div>
 
             <p className="section-label" style={{ marginTop: 12 }}>

@@ -1323,7 +1323,13 @@ export function resolveMapStyle(
  * - 640x480: 2x2 CSS pixels (VGA Mode 12h)
  * - 800x600: 1x1 CSS pixels (SVGA)
  * - 1024x768: 1x1 CSS pixels (XGA / SVGA high-res aligned 1:1 with the UI pixel grid)
+ * - native: 1:1 physical device pixels (full Retina / HiDPI resolution)
  */
+export function getNativePixelRatio(): number {
+  if (typeof window === 'undefined') return 1;
+  return Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+}
+
 export function getPixelGrid(
   _displayMode: DisplayMode,
   resolutionMode: ResolutionMode,
@@ -1345,6 +1351,7 @@ export function getPixelGrid(
       return { x: 2, y: 2 };
     case '800x600':
     case '1024x768':
+    case 'native':
       return { x: 1, y: 1 };
   }
 }
@@ -1373,6 +1380,8 @@ export function getResolutionLodBias(resolutionMode: ResolutionMode): number {
       return 0.3;
     case '1024x768':
       return 0.7;
+    case 'native':
+      return 1.0;
   }
 }
 
@@ -1381,6 +1390,9 @@ export function getTargetPixelRatio(
   resolutionMode: ResolutionMode,
   preset?: MapStylePreset
 ): number {
+  if (resolutionMode === 'native') {
+    return getNativePixelRatio();
+  }
   const grid = getPixelGrid(displayMode, resolutionMode, preset);
   return 1 / grid.x;
 }

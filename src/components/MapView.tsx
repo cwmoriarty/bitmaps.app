@@ -19,6 +19,7 @@ import {
 import {
   getEmulatorPalette,
   getLabelColors,
+  getNativePixelRatio,
   getPixelGrid,
   getResolutionLodBias,
   getTargetPixelRatio,
@@ -1778,7 +1779,13 @@ export function MapView({
       }
     };
 
-    const prepareViewportFrame = (): { cols: number; rows: number; curGrid: { x: number; y: number } } | null => {
+    const prepareViewportFrame = (): {
+      cols: number;
+      rows: number;
+      curGrid: { x: number; y: number };
+      isNativeRes: boolean;
+      nativeDpr: number;
+    } | null => {
       const src = map.getCanvas();
       const host = containerRef.current;
       const w = host?.clientWidth ?? hwCanvas.clientWidth;
@@ -1786,11 +1793,17 @@ export function MapView({
       if (!w || !h || !src.width || !src.height || !sctx) return null;
 
       const curGrid = getPixelGrid(displayMode, resolutionMode, stylePreset);
-      const cols = Math.max(32, Math.ceil(w / curGrid.x));
-      const rows = Math.max(24, Math.ceil(h / curGrid.y));
+      const isNativeRes = resolutionMode === 'native';
+      const nativeDpr = isNativeRes ? getNativePixelRatio() : 1;
+      const cols = isNativeRes
+        ? Math.max(32, Math.round(w * nativeDpr))
+        : Math.max(32, Math.ceil(w / curGrid.x));
+      const rows = isNativeRes
+        ? Math.max(24, Math.round(h * nativeDpr))
+        : Math.max(24, Math.ceil(h / curGrid.y));
 
-      hwCanvas.style.width = `${cols * curGrid.x}px`;
-      hwCanvas.style.height = `${rows * curGrid.y}px`;
+      hwCanvas.style.width = isNativeRes ? `${w}px` : `${cols * curGrid.x}px`;
+      hwCanvas.style.height = isNativeRes ? `${h}px` : `${rows * curGrid.y}px`;
       if (hwCanvas.width !== cols || hwCanvas.height !== rows) {
         hwCanvas.width = cols;
         hwCanvas.height = rows;
@@ -1802,26 +1815,30 @@ export function MapView({
       }
 
       sctx.imageSmoothingEnabled = false;
-      const drawW = w / curGrid.x;
-      const drawH = h / curGrid.y;
+      const drawW = isNativeRes ? cols : w / curGrid.x;
+      const drawH = isNativeRes ? rows : h / curGrid.y;
       sctx.fillStyle = activePal.bg;
       sctx.fillRect(0, 0, cols, rows);
       // Always map the full WebGL viewport (0..src.width, 0..src.height) to (0..drawW, 0..drawH)
       // so resolution changes never crop to the top-left quadrant or shrink into a corner.
       sctx.drawImage(src, 0, 0, src.width, src.height, 0, 0, drawW, drawH);
-      return { cols, rows, curGrid };
+      return { cols, rows, curGrid, isNativeRes, nativeDpr };
     };
 
     const captureQuantizedFrame = (): { img: ImageData | null; cols: number; rows: number } | null => {
       const prep = prepareViewportFrame();
       if (!prep || !sctx) return null;
-      const { cols, rows, curGrid } = prep;
+      const { cols, rows, curGrid, isNativeRes, nativeDpr } = prep;
 
       // Fast zero-copy GPU path for SVGA non-hand-drawn modes (0 getImageData / 0 putImageData)
       if (useGpuFastPath) {
         if (stylePreset !== 'webmaps2005') {
-          const tickX = Math.max(8, Math.round(64 / curGrid.x));
-          const tickY = Math.max(8, Math.round(64 / curGrid.y));
+          const tickX = isNativeRes
+            ? Math.round(64 * nativeDpr)
+            : Math.max(8, Math.round(64 / curGrid.x));
+          const tickY = isNativeRes
+            ? Math.round(64 * nativeDpr)
+            : Math.max(8, Math.round(64 / curGrid.y));
           sctx.fillStyle = gridTickHex;
           for (let gy = tickY; gy < rows; gy += tickY) {
             for (let gx = tickX; gx < cols; gx += tickX) {
@@ -1866,10 +1883,12 @@ export function MapView({
           }
         }
 
-        if (stylePreset === 'parchment' && cols > 24 && rows > 24) {
+        const borderScale = isNativeRes ? Math.round(nativeDpr) : 1;
+        if (stylePreset === 'parchment' && cols > 24 * borderScale && rows > 24 * borderScale) {
           // Double-ruled antiquarian neatline frame with alternating 16-cell degree scale bars
-          const m1 = 3;
-          const m2 = 6;
+          const m1 = 3 * borderScale;
+          const m2 = 6 * borderScale;
+          const barShift = borderScale >= 2 ? 5 : 4;
           for (let x = m1; x < cols - m1; x++) {
             u32[m1 * cols + x] = handDrawnInkAbgr;
             u32[(rows - 1 - m1) * cols + x] = handDrawnInkAbgr;
@@ -1877,7 +1896,7 @@ export function MapView({
           for (let x = m2; x < cols - m2; x++) {
             u32[m2 * cols + x] = handDrawnInkAbgr;
             u32[(rows - 1 - m2) * cols + x] = handDrawnInkAbgr;
-            if (((x >> 4) & 1) === 0) {
+            if (((x >> barShift) & 1) === 0) {
               for (let d = m1 + 1; d < m2; d++) {
                 u32[d * cols + x] = handDrawnInkAbgr;
                 u32[(rows - 1 - d) * cols + x] = handDrawnInkAbgr;
@@ -1891,32 +1910,37 @@ export function MapView({
           for (let y = m2; y < rows - m2; y++) {
             u32[y * cols + m2] = handDrawnInkAbgr;
             u32[y * cols + (cols - 1 - m2)] = handDrawnInkAbgr;
-            if (((y >> 4) & 1) === 0) {
+            if (((y >> barShift) & 1) === 0) {
               for (let d = m1 + 1; d < m2; d++) {
                 u32[y * cols + d] = handDrawnInkAbgr;
                 u32[y * cols + (cols - 1 - d)] = handDrawnInkAbgr;
               }
             }
           }
-        } else if (stylePreset === 'watercolor' && cols > 20 && rows > 20) {
+        } else if (stylePreset === 'watercolor' && cols > 20 * borderScale && rows > 20 * borderScale) {
           // Hand-ruled fountain-pen sketchbook border with architectural overshot corner cross-ticks
-          const m = 5;
-          for (let x = 2; x < cols - 2; x++) {
-            if (x % 37 !== 19) {
+          const m = 5 * borderScale;
+          const pad = 2 * borderScale;
+          for (let x = pad; x < cols - pad; x++) {
+            if (x % (37 * borderScale) !== 19 * borderScale) {
               u32[m * cols + x] = handDrawnInkAbgr;
               u32[(rows - 1 - m) * cols + x] = handDrawnInkAbgr;
             }
           }
-          for (let y = 2; y < rows - 2; y++) {
-            if (y % 31 !== 14) {
+          for (let y = pad; y < rows - pad; y++) {
+            if (y % (31 * borderScale) !== 14 * borderScale) {
               u32[y * cols + m] = handDrawnInkAbgr;
               u32[y * cols + (cols - 1 - m)] = handDrawnInkAbgr;
             }
           }
         }
       } else if (stylePreset !== 'webmaps2005') {
-        const tickX = Math.max(8, Math.round(64 / curGrid.x));
-        const tickY = Math.max(8, Math.round(64 / curGrid.y));
+        const tickX = isNativeRes
+          ? Math.round(64 * nativeDpr)
+          : Math.max(8, Math.round(64 / curGrid.x));
+        const tickY = isNativeRes
+          ? Math.round(64 * nativeDpr)
+          : Math.max(8, Math.round(64 / curGrid.y));
         for (let gy = tickY; gy < rows; gy += tickY) {
           const rowOff = gy * cols;
           for (let gx = tickX; gx < cols; gx += tickX) {
@@ -2081,6 +2105,12 @@ export function MapView({
     };
 
     const onResize = () => {
+      if (resolutionMode === 'native') {
+        const nextRatio = getTargetPixelRatio(displayMode, resolutionMode, stylePreset);
+        if (Math.abs(map.getPixelRatio() - nextRatio) > 0.01) {
+          map.setPixelRatio(nextRatio);
+        }
+      }
       dirtyFrame = true;
       runPlot(false, true);
     };
@@ -2157,26 +2187,30 @@ export function MapView({
     const scratch = document.createElement('canvas');
     const scratchCtx = scratch.getContext('2d', { willReadFrequently: true });
 
-    const get1BitStamp = (text: string, fgHex: string): HTMLCanvasElement | null => {
-      const cacheKey = `${fgHex}:${text}`;
+    const get1BitStamp = (text: string, fgHex: string, stampScale: number): HTMLCanvasElement | null => {
+      const cacheKey = `${stampScale}:${fgHex}:${text}`;
       const cached = stampCache.get(cacheKey);
       if (cached) return cached;
       if (!scratchCtx) return null;
       const [lr, lg, lb] = parseHexRgb(fgHex);
 
+      scratchCtx.setTransform(1, 0, 0, 1, 0, 0);
       scratchCtx.font = fontSpec;
       const m = scratchCtx.measureText(text);
-      const sw = Math.max(8, Math.ceil(m.width) + 6);
-      const sh = 24;
+      const logicalW = Math.max(8, Math.ceil(m.width) + 6);
+      const logicalH = 24;
+      const sw = Math.max(8, Math.round(logicalW * stampScale));
+      const sh = Math.max(16, Math.round(logicalH * stampScale));
       scratch.width = sw;
       scratch.height = sh;
 
-      scratchCtx.clearRect(0, 0, sw, sh);
+      scratchCtx.setTransform(stampScale, 0, 0, stampScale, 0, 0);
+      scratchCtx.clearRect(0, 0, logicalW, logicalH);
       scratchCtx.font = fontSpec;
       scratchCtx.textAlign = 'center';
       scratchCtx.textBaseline = 'middle';
       scratchCtx.fillStyle = '#ffffff';
-      scratchCtx.fillText(text, Math.floor(sw / 2), Math.floor(sh / 2));
+      scratchCtx.fillText(text, logicalW / 2, logicalH / 2);
 
       const mask = scratchCtx.getImageData(0, 0, sw, sh);
       const md = mask.data;
@@ -2189,17 +2223,27 @@ export function MapView({
       const outImg = octx.createImageData(sw, sh);
       const od = outImg.data;
 
-      // Pass 1: 1px 8-neighbor hard 1-bit halo
-      for (let y = 1; y < sh - 1; y++) {
-        for (let x = 1; x < sw - 1; x++) {
+      // Pass 1: hard 1-bit halo (1px at 1x, 2px physical = 1 CSS px at native HiDPI)
+      const haloR = stampScale >= 1.5 ? 2 : 1;
+      for (let y = haloR; y < sh - haloR; y++) {
+        for (let x = haloR; x < sw - haloR; x++) {
           const i = (y * sw + x) * 4;
           if (md[i + 3] >= 112) continue;
-          if (
+          const hit =
             md[i - 4 + 3] >= 112 ||
             md[i + 4 + 3] >= 112 ||
             md[i - sw * 4 + 3] >= 112 ||
-            md[i + sw * 4 + 3] >= 112
-          ) {
+            md[i + sw * 4 + 3] >= 112 ||
+            (haloR > 1 &&
+              (md[i - 8 + 3] >= 112 ||
+                md[i + 8 + 3] >= 112 ||
+                md[i - sw * 8 + 3] >= 112 ||
+                md[i + sw * 8 + 3] >= 112 ||
+                md[i - sw * 4 - 4 + 3] >= 112 ||
+                md[i - sw * 4 + 4 + 3] >= 112 ||
+                md[i + sw * 4 - 4 + 3] >= 112 ||
+                md[i + sw * 4 + 4 + 3] >= 112));
+          if (hit) {
             od[i] = hr;
             od[i + 1] = hg;
             od[i + 2] = hb;
@@ -2242,11 +2286,17 @@ export function MapView({
       const stepX = curGrid.x;
       const stepY = curGrid.y;
       const isLowResGrid = stepX > 1 || stepY > 1;
-      const cols = Math.max(32, Math.ceil(w / stepX));
-      const rows = Math.max(24, Math.ceil(h / stepY));
+      const isNativeRes = resolutionMode === 'native';
+      const stampScale = isNativeRes ? getNativePixelRatio() : 1;
+      const cols = isNativeRes
+        ? Math.max(32, Math.round(w * stampScale))
+        : Math.max(32, Math.ceil(w / stepX));
+      const rows = isNativeRes
+        ? Math.max(24, Math.round(h * stampScale))
+        : Math.max(24, Math.ceil(h / stepY));
 
-      canvas.style.width = `${cols * stepX}px`;
-      canvas.style.height = `${rows * stepY}px`;
+      canvas.style.width = isNativeRes ? `${w}px` : `${cols * stepX}px`;
+      canvas.style.height = isNativeRes ? `${h}px` : `${rows * stepY}px`;
       if (canvas.width !== cols || canvas.height !== rows) {
         canvas.width = cols;
         canvas.height = rows;
@@ -2410,6 +2460,7 @@ export function MapView({
         placed.push(box);
         if (item.kind === 'station') {
           placedStations.push({ x: pt.x, y: pt.y });
+          ctx.setTransform(stampScale, 0, 0, stampScale, 0, 0);
           ctx.fillStyle = haloColor;
           ctx.fillRect(snapX - 3, snapY - 3, 6, 6);
           ctx.fillStyle = transitColor;
@@ -2423,17 +2474,19 @@ export function MapView({
               ? subLabelColor
               : labelColor;
 
-        const stamp = get1BitStamp(item.name, fgHex);
+        const stamp = get1BitStamp(item.name, fgHex, stampScale);
         if (stamp) {
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
           ctx.drawImage(
             stamp,
-            Math.round(snapX - stamp.width / 2),
-            Math.round(labelY - stamp.height / 2)
+            Math.round(snapX * stampScale - stamp.width / 2),
+            Math.round(labelY * stampScale - stamp.height / 2)
           );
         }
       }
 
-      // Plot grid-locked 1-bit crosshairs in HD SCALED (1x1 pixel grid)
+      // Plot grid-locked 1-bit crosshairs in 1x1 / native pixel grid
+      ctx.setTransform(stampScale, 0, 0, stampScale, 0, 0);
       const pal = getEmulatorPalette(stylePreset, displayMode, colorScheme);
       for (const sp of savedPlaces) {
         const pt = map.project([sp.coords.lng, sp.coords.lat]);
@@ -2450,6 +2503,7 @@ export function MapView({
     };
 
     const clearLabels = () => {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     };
 
@@ -2546,13 +2600,15 @@ export function MapView({
       const h = host?.clientHeight ?? outCanvas.clientHeight;
       if (!w || !h || !src.width || !src.height) return null;
 
+      const isHighResAnsi =
+        resolutionMode === '800x600' || resolutionMode === '1024x768' || resolutionMode === 'native';
       const scaleX =
         resolutionMode === '256x192' || resolutionMode === '320x200'
           ? 4
-          : resolutionMode === '800x600' || resolutionMode === '1024x768'
+          : isHighResAnsi
             ? 1
             : 2;
-      const scaleY = resolutionMode === '800x600' || resolutionMode === '1024x768' ? 1 : 2;
+      const scaleY = isHighResAnsi ? 1 : 2;
       const cellCssW = 8 * scaleX;
       const cellCssH = 16 * scaleY;
       const cols = Math.max(20, Math.ceil(w / cellCssW));

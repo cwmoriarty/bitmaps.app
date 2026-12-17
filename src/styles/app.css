@@ -90,7 +90,7 @@ body,
 
 /* Unified CRT / LCD Resolution Pixel Grid Unit:
    - 256x192 .. 640x512: 2px UI border/icon grid + 2x2-pixel DOS bitmap font
-   - 800x600 / 1024x768: 1px hairline workstation grid + 1:1 native ROM / SVGA fonts */
+   - 800x600 / 1024x768 / native: 1px hairline workstation grid + 1:1 native ROM / SVGA fonts */
 .app-shell[data-resolution='256x192'],
 .app-shell[data-resolution='320x200'],
 .app-shell[data-resolution='320x240'],
@@ -104,7 +104,8 @@ body,
 }
 
 .app-shell[data-resolution='800x600'],
-.app-shell[data-resolution='1024x768'] {
+.app-shell[data-resolution='1024x768'],
+.app-shell[data-resolution='native'] {
   --px: 1px;
 }
 
@@ -125,8 +126,8 @@ body,
   --ui-line-height: 20px;
 }
 
-/* VGA / hardware adapters at 800x600 & 1024x768 use 1:1 IBM BIOS bitmap font; SVGA unlocks TrueColor + proportional fonts */
-.app-shell:not([data-display='svga']):is([data-resolution='800x600'], [data-resolution='1024x768']):not([data-mode='basic']) {
+/* VGA / hardware adapters at 800x600, 1024x768 & native use 1:1 IBM BIOS bitmap font; SVGA unlocks TrueColor + proportional fonts */
+.app-shell:not([data-display='svga']):is([data-resolution='800x600'], [data-resolution='1024x768'], [data-resolution='native']):not([data-mode='basic']) {
   font-family: 'IBM VGA 8x16', ui-monospace, monospace;
   --ui-font-size: 16px;
   --ui-line-height: 20px;

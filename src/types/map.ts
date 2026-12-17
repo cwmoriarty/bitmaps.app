@@ -91,7 +91,8 @@ export type ResolutionMode =
   | '640x480'
   | '640x512'
   | '800x600'
-  | '1024x768';
+  | '1024x768'
+  | 'native';
 
 export const DISPLAY_MODES: readonly DisplayMode[] = [
   'mono',
@@ -139,6 +140,7 @@ export const CRT_RESOLUTIONS: ReadonlyArray<{ id: ResolutionMode; label: string 
   { id: '640x512', label: '640×512' },
   { id: '800x600', label: '800×600' },
   { id: '1024x768', label: '1024×768' },
+  { id: 'native', label: 'NATIVE' },
 ];
 
 // Highest native resolution historically supported by each graphics adapter
