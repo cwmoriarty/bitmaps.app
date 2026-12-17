@@ -1694,7 +1694,11 @@ export function MapView({
     if (!ctx) return;
 
     const lut = getDisplayLut(displayMode);
-    const isHandDrawn = stylePreset === 'parchment' || stylePreset === 'watercolor';
+    const isHandDrawn =
+      stylePreset === 'parchment' ||
+      stylePreset === 'watercolor' ||
+      stylePreset === 'blueprint' ||
+      stylePreset === 'woodcut';
     // Zero-copy GPU blit path for 24-bit SVGA when no per-pixel shader or paper-grain pass is needed
     const useGpuFastPath = displayMode === 'svga' && !isHandDrawn;
 
@@ -1746,13 +1750,37 @@ export function MapView({
           ? colorScheme === 'dark'
             ? '#332619'
             : '#d6c39b'
-          : colorScheme === 'dark'
-            ? '#242a34'
-            : '#e6e0d2';
+          : stylePreset === 'blueprint'
+            ? colorScheme === 'dark'
+              ? '#0e2c57'
+              : '#1a5194'
+            : stylePreset === 'woodcut'
+              ? colorScheme === 'dark'
+                ? '#26231f'
+                : '#d8d0bc'
+              : colorScheme === 'dark'
+                ? '#242a34'
+                : '#e6e0d2';
     const handDrawnFleckAbgr =
       displayMode === 'mac1bit' ? 0xff000000 : quantizeAbgrHex(handDrawnFleckHex);
     const handDrawnBgRefAbgr =
       displayMode === 'mac1bit' ? 0xffffffff : quantizeAbgrHex(activePal.bg);
+    const handDrawnWaterRefAbgr =
+      displayMode === 'mac1bit' ? 0 : quantizeAbgrHex(activePal.water);
+    const handDrawnParkRefAbgr =
+      displayMode === 'mac1bit' ? 0 : quantizeAbgrHex(activePal.park);
+    const blueprintGridAbgr =
+      displayMode === 'mac1bit'
+        ? 0xff000000
+        : quantizeAbgrHex(colorScheme === 'dark' ? '#10315e' : '#1e5aa3');
+    const blueprintHatchAbgr =
+      displayMode === 'mac1bit'
+        ? 0xff000000
+        : quantizeAbgrHex(colorScheme === 'dark' ? '#18447a' : '#2a6cb8');
+    const woodcutHatchAbgr =
+      displayMode === 'mac1bit'
+        ? 0xff000000
+        : quantizeAbgrHex(colorScheme === 'dark' ? '#6e685c' : '#575046');
 
     let rafId = 0;
     let scanRafId = 0;
@@ -1869,21 +1897,60 @@ export function MapView({
       }
 
       if (isHandDrawn) {
-        // Subtle 1-bit rag/cotton paper fiber stipple (using quantized palette colors so it works on all adapters)
-        if (handDrawnFleckAbgr !== handDrawnBgRefAbgr) {
-          const mask = displayMode === 'mac1bit' ? 255 : 127;
+        const borderScale = isNativeRes ? Math.round(nativeDpr) : 1;
+        const doBgGrain = handDrawnFleckAbgr !== handDrawnBgRefAbgr;
+        const doBlueprint =
+          stylePreset === 'blueprint' && displayMode !== 'mac1bit' && displayMode !== 'zxclash';
+        const doWoodcut =
+          stylePreset === 'woodcut' && displayMode !== 'mac1bit' && displayMode !== 'zxclash';
+
+        // Single-pass drafting paper texture, cyanotype drafting grid & 45° water hatch, or woodcut copperplate engraving
+        if (doBgGrain || doBlueprint || doWoodcut) {
+          const grainMask = displayMode === 'mac1bit' ? 255 : 127;
+          const bpGridStep = 32 * borderScale;
+          const bpHatchStep = 5 * borderScale;
+          const wcWaveStep = 3 * borderScale;
+          const wcStippleStep = 4 * borderScale;
+          const wcWaveShift = borderScale >= 2 ? 5 : 4;
+
           for (let gy = 0; gy < rows; gy++) {
             const rowOff = gy * cols;
+            const isBpRow = doBlueprint && gy % bpGridStep === 0;
+            const isWcParkRow = doWoodcut && gy % wcStippleStep === 0;
             for (let gx = 0; gx < cols; gx++) {
-              if (u32[rowOff + gx] === handDrawnBgRefAbgr) {
-                const h = (((gx * 73856093) ^ (gy * 19349663)) >>> 0) & mask;
-                if (h === 0) u32[rowOff + gx] = handDrawnFleckAbgr;
+              const px = u32[rowOff + gx];
+              if (px === handDrawnBgRefAbgr) {
+                if (doBlueprint && (isBpRow || gx % bpGridStep === 0)) {
+                  u32[rowOff + gx] = blueprintGridAbgr;
+                } else if (doBgGrain) {
+                  const h = (((gx * 73856093) ^ (gy * 19349663)) >>> 0) & grainMask;
+                  if (h === 0) u32[rowOff + gx] = handDrawnFleckAbgr;
+                }
+              } else if (doBlueprint && px === handDrawnWaterRefAbgr) {
+                if ((gx + gy) % bpHatchStep === 0) {
+                  u32[rowOff + gx] = blueprintHatchAbgr;
+                }
+              } else if (doWoodcut && px === handDrawnWaterRefAbgr) {
+                // Carved horizontal wavy copperplate water hatching
+                const wave = ((gx >> wcWaveShift) & 1) * borderScale;
+                if ((gy + wave) % wcWaveStep === 0) {
+                  u32[rowOff + gx] = woodcutHatchAbgr;
+                }
+              } else if (doWoodcut && px === handDrawnParkRefAbgr) {
+                // Engraved staggered woodblock stipple dots for parks
+                if (isWcParkRow && gx % wcStippleStep === 0) {
+                  u32[rowOff + gx] = woodcutHatchAbgr;
+                } else if (
+                  gy % wcStippleStep === (wcStippleStep >> 1) &&
+                  gx % wcStippleStep === (wcStippleStep >> 1)
+                ) {
+                  u32[rowOff + gx] = woodcutHatchAbgr;
+                }
               }
             }
           }
         }
 
-        const borderScale = isNativeRes ? Math.round(nativeDpr) : 1;
         if (stylePreset === 'parchment' && cols > 24 * borderScale && rows > 24 * borderScale) {
           // Double-ruled antiquarian neatline frame with alternating 16-cell degree scale bars
           const m1 = 3 * borderScale;
@@ -1931,6 +1998,83 @@ export function MapView({
             if (y % (31 * borderScale) !== 14 * borderScale) {
               u32[y * cols + m] = handDrawnInkAbgr;
               u32[y * cols + (cols - 1 - m)] = handDrawnInkAbgr;
+            }
+          }
+        } else if (stylePreset === 'blueprint' && cols > 28 * borderScale && rows > 28 * borderScale) {
+          // Double-ruled architectural cyanotype sheet frame with zone division margin ticks
+          const m1 = 4 * borderScale;
+          const m2 = 8 * borderScale;
+          const zoneStep = 48 * borderScale;
+          for (let x = m1; x < cols - m1; x++) {
+            u32[m1 * cols + x] = handDrawnInkAbgr;
+            u32[(rows - 1 - m1) * cols + x] = handDrawnInkAbgr;
+          }
+          for (let x = m2; x < cols - m2; x++) {
+            u32[m2 * cols + x] = handDrawnInkAbgr;
+            u32[(rows - 1 - m2) * cols + x] = handDrawnInkAbgr;
+            if (x % zoneStep === 0) {
+              for (let d = m1 + 1; d < m2; d++) {
+                u32[d * cols + x] = handDrawnInkAbgr;
+                u32[(rows - 1 - d) * cols + x] = handDrawnInkAbgr;
+              }
+            }
+          }
+          for (let y = m1; y < rows - m1; y++) {
+            u32[y * cols + m1] = handDrawnInkAbgr;
+            u32[y * cols + (cols - 1 - m1)] = handDrawnInkAbgr;
+          }
+          for (let y = m2; y < rows - m2; y++) {
+            u32[y * cols + m2] = handDrawnInkAbgr;
+            u32[y * cols + (cols - 1 - m2)] = handDrawnInkAbgr;
+            if (y % zoneStep === 0) {
+              for (let d = m1 + 1; d < m2; d++) {
+                u32[y * cols + d] = handDrawnInkAbgr;
+                u32[y * cols + (cols - 1 - d)] = handDrawnInkAbgr;
+              }
+            }
+          }
+        } else if (stylePreset === 'woodcut' && cols > 28 * borderScale && rows > 28 * borderScale) {
+          // Carved woodblock double-border frame with bold outer line & square corner rosettes
+          const m1 = 3 * borderScale;
+          const m2 = 7 * borderScale;
+          const thick = borderScale;
+          for (let x = m1; x < cols - m1; x++) {
+            for (let t = 0; t <= thick; t++) {
+              u32[(m1 + t) * cols + x] = handDrawnInkAbgr;
+              u32[(rows - 1 - m1 - t) * cols + x] = handDrawnInkAbgr;
+            }
+          }
+          for (let x = m2; x < cols - m2; x++) {
+            u32[m2 * cols + x] = handDrawnInkAbgr;
+            u32[(rows - 1 - m2) * cols + x] = handDrawnInkAbgr;
+          }
+          for (let y = m1; y < rows - m1; y++) {
+            for (let t = 0; t <= thick; t++) {
+              u32[y * cols + (m1 + t)] = handDrawnInkAbgr;
+              u32[y * cols + (cols - 1 - m1 - t)] = handDrawnInkAbgr;
+            }
+          }
+          for (let y = m2; y < rows - m2; y++) {
+            u32[y * cols + m2] = handDrawnInkAbgr;
+            u32[y * cols + (cols - 1 - m2)] = handDrawnInkAbgr;
+          }
+          // Corner carved rosettes in the 4 corners between m1 and m2
+          const cornerBoxes: Array<[number, number]> = [
+            [m1, m1],
+            [cols - 1 - m2, m1],
+            [m1, rows - 1 - m2],
+            [cols - 1 - m2, rows - 1 - m2],
+          ];
+          const span = m2 - m1;
+          for (const [cx, cy] of cornerBoxes) {
+            for (let dy = 0; dy <= span; dy++) {
+              for (let dx = 0; dx <= span; dx++) {
+                const isEdge = dx === 0 || dx === span || dy === 0 || dy === span;
+                const isCenter = dx === (span >> 1) && dy === (span >> 1);
+                if (isEdge || isCenter) {
+                  u32[(cy + dy) * cols + (cx + dx)] = handDrawnInkAbgr;
+                }
+              }
             }
           }
         }
@@ -1998,8 +2142,7 @@ export function MapView({
           if (
             y1 < rows &&
             stylePreset !== 'webmaps2005' &&
-            stylePreset !== 'parchment' &&
-            stylePreset !== 'watercolor'
+            !isHandDrawn
           ) {
             if (img) {
               if (!cachedBeamImg || cachedBeamW !== cols) {
@@ -2162,7 +2305,8 @@ export function MapView({
         stylePreset === 'encarta98' ||
         stylePreset === 'streetatlas' ||
         stylePreset === 'parchment' ||
-        stylePreset === 'watercolor');
+        stylePreset === 'watercolor' ||
+        stylePreset === 'woodcut');
 
     // Exact 1:1 native ROM bitmap sizes (16px for 8x16/9x16 fonts, 14px for EGA 8x14) — zero fractional scaling
     const fontSpec =
@@ -2176,11 +2320,16 @@ export function MapView({
           ? '14px "IBM EGA 8x14", monospace'
           : displayMode === 'svga' && (stylePreset === 'webmaps2005' || stylePreset === 'streetatlas')
             ? '700 16px Arial, Helvetica, sans-serif'
-            : displayMode === 'svga' && (stylePreset === 'encarta98' || stylePreset === 'parchment')
+            : displayMode === 'svga' &&
+                (stylePreset === 'encarta98' ||
+                  stylePreset === 'parchment' ||
+                  stylePreset === 'woodcut')
               ? '700 16px Georgia, "Palatino Linotype", "Times New Roman", serif'
               : displayMode === 'svga' && stylePreset === 'watercolor'
                 ? '700 16px "Trebuchet MS", Georgia, serif'
-                : '16px "IBM VGA 8x16", monospace';
+                : displayMode === 'svga' && stylePreset === 'blueprint'
+                  ? '700 15px "Courier New", Consolas, monospace'
+                  : '16px "IBM VGA 8x16", monospace';
 
     // Offscreen 1-bit glyph stamp cache so BIOS bitmap labels have ZERO grayscale anti-aliasing
     const stampCache = new Map<string, HTMLCanvasElement>();
@@ -2716,7 +2865,8 @@ export function MapView({
             stylePreset === 'encarta98' ||
             stylePreset === 'streetatlas' ||
             stylePreset === 'parchment' ||
-            stylePreset === 'watercolor');
+            stylePreset === 'watercolor' ||
+            stylePreset === 'woodcut');
         const lodBias = getResolutionLodBias(resolutionMode) - 0.2;
         const labels = collectProgressiveMapLabels(map, isModernMixedCase, showTrainStations, lodBias);
         const seen = new Set<string>();

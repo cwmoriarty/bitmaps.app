@@ -198,7 +198,8 @@ export function getEmulatorPalette(
       preset === 'webmaps2005' ||
       preset === 'streetatlas' ||
       preset === 'parchment' ||
-      preset === 'watercolor';
+      preset === 'watercolor' ||
+      preset === 'woodcut';
     return lightPaper
       ? {
           bg: '#d7d7d7',
@@ -286,7 +287,8 @@ export function getEmulatorPalette(
       preset === 'webmaps2005' ||
       preset === 'streetatlas' ||
       preset === 'parchment' ||
-      preset === 'watercolor'
+      preset === 'watercolor' ||
+      preset === 'woodcut'
     ) {
       return {
         bg: '#aaaaaa',
@@ -616,6 +618,93 @@ export function getEmulatorPalette(
         };
   }
 
+  // Drafting #3: Architectural Cyanotype Blueprint (Prussian blue sheet + chalk-white drafting ink)
+  if (preset === 'blueprint') {
+    return isDark
+      ? {
+          bg: '#061a36',
+          water: '#030f22',
+          waterLine: '#8cc9ff',
+          park: '#0b274d',
+          boundary: '#5ca4e6',
+          rail: '#8cc9ff',
+          transit: '#ffffff',
+          roadMinor: '#3d7ab8',
+          roadMajor: '#9ed3ff',
+          roadMajorCasing: '#030d1c',
+          highway: '#eef7ff',
+          highwayCasing: '#030d1c',
+          label: '#eef7ff',
+          subLabel: '#8cc9ff',
+          labelHalo: '#041226',
+          routeLine: '#ffdd66',
+          routeCasing: '#030d1c',
+        }
+      : {
+          bg: '#0f3d75',
+          water: '#0a2b57',
+          waterLine: '#c8e6ff',
+          park: '#154b8c',
+          boundary: '#85c1f5',
+          rail: '#b3dcff',
+          transit: '#ffffff',
+          roadMinor: '#66aee8',
+          roadMajor: '#c9e8ff',
+          roadMajorCasing: '#092447',
+          highway: '#ffffff',
+          highwayCasing: '#08203f',
+          label: '#ffffff',
+          subLabel: '#b8dfff',
+          labelHalo: '#0a2b57',
+          routeLine: '#ffea75',
+          routeCasing: '#08203f',
+        };
+  }
+
+  // Drafting #4: Carved Woodblock / Copperplate Engraving (lampblack ink on laid ivory rag paper)
+  if (preset === 'woodcut') {
+    return isDark
+      ? {
+          bg: '#141311',
+          water: '#24221e',
+          waterLine: '#ece6d8',
+          park: '#1d1b18',
+          boundary: '#b8b0a0',
+          rail: '#e2dbc9',
+          transit: '#f5efe1',
+          roadMinor: '#8f887a',
+          roadMajor: '#141311',
+          roadMajorCasing: '#ece6d8',
+          highway: '#141311',
+          highwayCasing: '#f7f2e6',
+          label: '#f5efe1',
+          subLabel: '#c4bcae',
+          labelHalo: '#141311',
+          routeLine: '#e0533c',
+          routeCasing: '#141311',
+        }
+      : {
+          bg: '#f2ede0',
+          water: '#dcd4c0',
+          waterLine: '#141210',
+          park: '#e5decb',
+          boundary: '#2a2622',
+          rail: '#141210',
+          transit: '#141210',
+          roadMinor: '#544e46',
+          roadMinorCasing: '#f2ede0',
+          roadMajor: '#f2ede0',
+          roadMajorCasing: '#141210',
+          highway: '#f2ede0',
+          highwayCasing: '#141210',
+          label: '#110f0d',
+          subLabel: '#36312b',
+          labelHalo: '#f2ede0',
+          routeLine: '#8f1d14',
+          routeCasing: '#f2ede0',
+        };
+  }
+
   // Harvard SYMAP / BASIC Dot-Matrix Line Printer source luminance bands
   if (preset === 'basic') {
     return {
@@ -940,6 +1029,50 @@ export function resolveMapStyle(
       });
     }
 
+    // Architectural blueprint double-offset dashed shoreline contour
+    if (preset === 'blueprint' && !isHardwareIndexed) {
+      layers.push({
+        id: 'water-blueprint-contour',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'water',
+        layout: sharpLineLayout,
+        paint: {
+          'line-color': scheme === 'dark' ? '#3d7ab8' : '#5aa6e6',
+          'line-width': pxW(3.4),
+          'line-dasharray': [3, 2],
+        },
+      });
+    }
+
+    // Woodcut / copperplate double engraved shoreline relief cut
+    if (preset === 'woodcut' && !isHardwareIndexed) {
+      layers.push(
+        {
+          id: 'water-woodcut-outer',
+          type: 'line',
+          source: 'openmaptiles',
+          'source-layer': 'water',
+          layout: sharpLineLayout,
+          paint: {
+            'line-color': p.waterLine,
+            'line-width': pxW(4.4),
+          },
+        },
+        {
+          id: 'water-woodcut-cut',
+          type: 'line',
+          source: 'openmaptiles',
+          'source-layer': 'water',
+          layout: sharpLineLayout,
+          paint: {
+            'line-color': p.bg,
+            'line-width': pxW(2.4),
+          },
+        }
+      );
+    }
+
     layers.push({
       id: 'water-outline',
       type: 'line',
@@ -997,7 +1130,13 @@ export function resolveMapStyle(
         'fill-antialias': false,
       },
     });
-    if ((preset === 'parchment' || preset === 'watercolor') && !isHardwareIndexed) {
+    if (
+      (preset === 'parchment' ||
+        preset === 'watercolor' ||
+        preset === 'blueprint' ||
+        preset === 'woodcut') &&
+      !isHardwareIndexed
+    ) {
       if (preset === 'watercolor') {
         layers.push({
           id: 'parks-pigment-edge',
@@ -1025,11 +1164,17 @@ export function resolveMapStyle(
               ? scheme === 'dark'
                 ? '#6e6547'
                 : '#5e563b'
-              : scheme === 'dark'
-                ? '#98b8a4'
-                : '#3b4f37',
+              : preset === 'blueprint'
+                ? scheme === 'dark'
+                  ? '#5ca4e6'
+                  : '#85c1f5'
+                : preset === 'woodcut'
+                  ? p.waterLine
+                  : scheme === 'dark'
+                    ? '#98b8a4'
+                    : '#3b4f37',
           'line-width': pxW(1.08),
-          'line-dasharray': [4, 2],
+          'line-dasharray': preset === 'woodcut' ? [2, 2] : [4, 2],
         },
       });
     }
@@ -1089,7 +1234,9 @@ export function resolveMapStyle(
     preset === 'streetatlas' ||
     preset === 'indash99' ||
     preset === 'parchment' ||
-    preset === 'watercolor';
+    preset === 'watercolor' ||
+    preset === 'blueprint' ||
+    preset === 'woodcut';
   const baseMinorMinzoom = isTiger ? 11 : isCasedAtlas ? 12 : 13;
   layers.push({
     id: 'roads-minor',

@@ -61,6 +61,8 @@ const SUITE_TITLES: Record<MapStylePreset, string> = {
   indash99: 'IN-DASH GPS 99',
   parchment: 'TABULA // PARCHMENT',
   watercolor: 'INK & WATERCOLOR',
+  blueprint: 'SHEET // BLUEPRINT',
+  woodcut: 'PLATE // WOODCUT',
   basic: 'BASIC // LPT1:',
   flightsim: 'MS FLIGHT SIM 4.0',
   battlehawks: 'BATTLEHAWKS 1942',
@@ -123,47 +125,44 @@ export function SavedDrawer({
         </div>
 
         <div className="drawer-body">
-          {/* Account */}
-          <div>
-            <p className="section-label">Account & Sync</p>
-            {!isFirebaseConfigured ? (
-              <div className="muted-text">
-                Firebase env keys not set. Saved places stay in local storage.
-              </div>
-            ) : user ? (
-              <div className="list-card">
-                <div className="list-row">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                    <PixelIcon name="user" size={16} color="var(--accent)" />
-                    <div style={{ minWidth: 0 }}>
-                      <div className="result-title" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {user.isAnonymous ? 'Guest session' : user.displayName || user.email || 'Signed in'}
+          {/* Account (only when Firebase auth is configured) */}
+          {isFirebaseConfigured && (
+            <div>
+              <p className="section-label">Account</p>
+              {user ? (
+                <div className="list-card">
+                  <div className="list-row">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                      <PixelIcon name="user" size={16} color="var(--accent)" />
+                      <div style={{ minWidth: 0 }}>
+                        <div className="result-title" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {user.isAnonymous ? 'Guest' : user.displayName || user.email || 'Signed in'}
+                        </div>
                       </div>
-                      <div className="result-sub">Synced to Firestore</div>
                     </div>
+                    <button type="button" className="btn btn-sm" onClick={onSignOut}>
+                      <PixelIcon name="logout" size={16} />
+                      Sign out
+                    </button>
                   </div>
-                  <button type="button" className="btn btn-sm" onClick={onSignOut}>
-                    <PixelIcon name="logout" size={16} />
-                    Sign out
+                </div>
+              ) : (
+                <div className="action-row">
+                  <button type="button" className="btn btn-primary btn-sm" onClick={onSignIn}>
+                    <PixelIcon name="login" size={16} />
+                    Sign in
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={onSignInGuest}>
+                    Guest
                   </button>
                 </div>
-              </div>
-            ) : (
-              <div className="action-row">
-                <button type="button" className="btn btn-primary btn-sm" onClick={onSignIn}>
-                  <PixelIcon name="login" size={16} />
-                  Account Sign-In
-                </button>
-                <button type="button" className="btn btn-sm" onClick={onSignInGuest}>
-                  Guest mode
-                </button>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
 
           {/* Emulator Mode & Display Hardware */}
           <div>
-            <p className="section-label">Cartography Emulator</p>
+            <p className="section-label">Cartography</p>
             <div className="pill-group">
               {(
                 [
@@ -195,13 +194,15 @@ export function SavedDrawer({
             </div>
 
             <p className="section-label" style={{ marginTop: 12 }}>
-              Traditional Hand-Drawn
+              Drafting
             </p>
             <div className="pill-group">
               {(
                 [
                   ['parchment', 'QUILL & PARCHMENT'],
                   ['watercolor', 'INK & WATERCOLOR'],
+                  ['blueprint', 'BLUEPRINT'],
+                  ['woodcut', 'WOODCUT'],
                 ] as const
               ).map(([preset, label], idx) => (
                 <button
@@ -225,14 +226,11 @@ export function SavedDrawer({
                   placeholder="https://tiles.bitmaps.app/planet.pmtiles"
                   aria-label="PMTiles URL"
                 />
-                <div className="muted-text" style={{ marginTop: 4 }}>
-                  Cloudflare R2 PMTiles archive URL.
-                </div>
               </div>
             )}
 
             <p className="section-label" style={{ marginTop: 12 }}>
-              Graphics Adapter (Colors)
+              Adapter
             </p>
             <div className="adapter-tabs">
               {DISPLAY_MODES.map((mode) => (
@@ -249,7 +247,7 @@ export function SavedDrawer({
             </div>
 
             <p className="section-label" style={{ marginTop: 12 }}>
-              Display Resolution
+              Resolution
             </p>
             <div className="pill-group">
               {CRT_RESOLUTIONS.map((res) => {
@@ -272,7 +270,7 @@ export function SavedDrawer({
             </div>
 
             <p className="section-label" style={{ marginTop: 12 }}>
-              Map Overlays &amp; Render
+              Render
             </p>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <button
@@ -281,7 +279,7 @@ export function SavedDrawer({
                 onClick={onToggleTrainStations}
                 title="Show or hide major intercity and commuter rail stations"
               >
-                MAJOR STATIONS: {showTrainStations ? 'ON' : 'OFF'}
+                STATIONS: {showTrainStations ? 'ON' : 'OFF'}
               </button>
               <button
                 type="button"
@@ -292,17 +290,15 @@ export function SavedDrawer({
               </button>
               <button type="button" className="btn btn-sm" onClick={onToggleColorScheme}>
                 <PixelIcon name={colorScheme === 'dark' ? 'sun' : 'moon'} size={16} />
-                {colorScheme === 'dark' ? 'Switch to Light' : 'Switch to Dark'}
+                {colorScheme === 'dark' ? 'Light' : 'Dark'}
               </button>
             </div>
           </div>
 
-          {/* Saved places */}
-          <div>
-            <p className="section-label">Saved Places ({savedPlaces.length})</p>
-            {savedPlaces.length === 0 ? (
-              <div className="muted-text">No saved places yet. Tap any place on the map to save it.</div>
-            ) : (
+          {/* Saved places (only when items exist) */}
+          {savedPlaces.length > 0 && (
+            <div>
+              <p className="section-label">Saved ({savedPlaces.length})</p>
               <div className="list-card">
                 {savedPlaces.map((place) => (
                   <div key={place.id} className="list-row">
@@ -332,15 +328,13 @@ export function SavedDrawer({
                   </div>
                 ))}
               </div>
-            )}
-          </div>
+            </div>
+          )}
 
-          {/* Recent searches */}
-          <div>
-            <p className="section-label">Recent Searches</p>
-            {recentSearches.length === 0 ? (
-              <div className="muted-text">Your recent searches will appear here.</div>
-            ) : (
+          {/* Recent searches (only when items exist) */}
+          {recentSearches.length > 0 && (
+            <div>
+              <p className="section-label">Recent</p>
               <div className="list-card">
                 {recentSearches.map((item) => (
                   <div key={item.id} className="list-row">
@@ -363,8 +357,8 @@ export function SavedDrawer({
                   </div>
                 ))}
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </aside>
     </>

@@ -135,7 +135,7 @@ body,
 
 /* Disable synthetic faux-bolding on 1-bit BIOS bitmap fonts so glyphs never double-stamp off-grid */
 .app-shell:not([data-display='svga']) *,
-.app-shell[data-display='svga']:not([data-mode='webmaps2005']):not([data-mode='encarta98']):not([data-mode='streetatlas']):not([data-mode='parchment']):not([data-mode='watercolor']) * {
+.app-shell[data-display='svga']:not([data-mode='webmaps2005']):not([data-mode='encarta98']):not([data-mode='streetatlas']):not([data-mode='parchment']):not([data-mode='watercolor']):not([data-mode='blueprint']):not([data-mode='woodcut']) * {
   font-weight: 400 !important;
   letter-spacing: 0px !important;
 }
@@ -699,6 +699,50 @@ body,
 
 .app-shell[data-display='svga'][data-mode='watercolor'] {
   font-family: 'Trebuchet MS', Georgia, serif;
+}
+
+/* 12. BLUEPRINT (Architectural Cyanotype Sheet & Technical Pen) */
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='blueprint'] {
+  --accent: light-dark(#eef7ff, #eef7ff);
+  --accent-hover: light-dark(#ffffff, #ffffff);
+  --accent-tint: light-dark(#184e8f, #0d2b54);
+  --on-accent: light-dark(#092447, #041226);
+  --surface: light-dark(#0d3566, #061830);
+  --surface-solid: light-dark(#0a2b57, #041226);
+  --surface-muted: light-dark(#082247, #030d1c);
+  --bevel-light: light-dark(#c8e6ff, #8cc9ff);
+  --bevel-dark: light-dark(#c8e6ff, #8cc9ff);
+  --bevel-mid: light-dark(#5aa6e6, #3d7ab8);
+  --border: light-dark(#c8e6ff, #8cc9ff);
+  --text: light-dark(#ffffff, #eef7ff);
+  --text-muted: light-dark(#a6d4fa, #7cb9f0);
+  --shadow: calc(var(--px) * 2) calc(var(--px) * 2) 0 rgba(3, 13, 28, 0.55);
+}
+
+.app-shell[data-display='svga'][data-mode='blueprint'] {
+  font-family: 'Courier New', Consolas, monospace;
+}
+
+/* 13. WOODCUT (Carved Woodblock / Copperplate Engraving) */
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='woodcut'] {
+  --accent: light-dark(#8f1d14, #e0533c);
+  --accent-hover: light-dark(#70150e, #ee6a54);
+  --accent-tint: light-dark(#e5decb, #24221e);
+  --on-accent: light-dark(#f2ede0, #141311);
+  --surface: light-dark(#f2ede0, #181714);
+  --surface-solid: light-dark(#e8e1cf, #12110f);
+  --surface-muted: light-dark(#faf7ef, #0d0c0a);
+  --bevel-light: light-dark(#141210, #ece6d8);
+  --bevel-dark: light-dark(#141210, #ece6d8);
+  --bevel-mid: light-dark(#544e46, #8f887a);
+  --border: light-dark(#141210, #ece6d8);
+  --text: light-dark(#110f0d, #f5efe1);
+  --text-muted: light-dark(#4a443c, #b8b0a0);
+  --shadow: calc(var(--px) * 2) calc(var(--px) * 2) 0 light-dark(rgba(17, 15, 13, 0.35), rgba(0, 0, 0, 0.65));
+}
+
+.app-shell[data-display='svga'][data-mode='woodcut'] {
+  font-family: Georgia, 'Palatino Linotype', 'Times New Roman', serif;
 }
 
 .app-shell[data-display='ega'] {

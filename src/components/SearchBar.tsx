@@ -46,6 +46,8 @@ const MODE_PLACEHOLDERS: Partial<Record<MapStylePreset, string>> = {
   indash99: 'GPS NAV 99: Enter waypoint or address...',
   parchment: 'Tabula Geographica: Inquire place or port...',
   watercolor: 'Field Sketchbook: Find town, trail, or harbor...',
+  blueprint: 'CYANOTYPE SHEET: LOCATE SITE OR GRID...',
+  woodcut: 'Engraved Atlas: Find city, coast, or road...',
   basic: '10 INPUT "PLACE OR STATION"; Q$',
 };
 

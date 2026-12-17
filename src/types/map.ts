@@ -57,6 +57,8 @@ export type MapStylePreset =
   | 'indash99'
   | 'parchment'
   | 'watercolor'
+  | 'blueprint'
+  | 'woodcut'
   | 'basic'
   | 'flightsim'
   | 'battlehawks'
