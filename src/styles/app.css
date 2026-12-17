@@ -88,13 +88,18 @@ body,
   font-smooth: never;
 }
 
-/* Unified CRT Resolution Pixel Grid Unit:
-   - 320x200 / 640x350 / 720x348 / 640x480: 2px UI border/icon grid + 2x2-pixel DOS bitmap font
+/* Unified CRT / LCD Resolution Pixel Grid Unit:
+   - 256x192 .. 640x512: 2px UI border/icon grid + 2x2-pixel DOS bitmap font
    - 800x600 / 1024x768: 1px hairline workstation grid + 1:1 native ROM / SVGA fonts */
+.app-shell[data-resolution='256x192'],
 .app-shell[data-resolution='320x200'],
+.app-shell[data-resolution='320x240'],
+.app-shell[data-resolution='512x342'],
 .app-shell[data-resolution='640x350'],
 .app-shell[data-resolution='720x348'],
-.app-shell[data-resolution='640x480'] {
+.app-shell[data-resolution='640x400'],
+.app-shell[data-resolution='640x480'],
+.app-shell[data-resolution='640x512'] {
   --px: 2px;
 }
 
@@ -103,30 +108,32 @@ body,
   --px: 1px;
 }
 
-/* Low/mid CRT resolutions use 2x2-pixel IBM CGA-2y bitmap font at 16px (every glyph stroke = 2x2 CSS pixels!) */
+/* Low/mid CRT & LCD resolutions use 2x2-pixel IBM CGA-2y bitmap font at 16px (every glyph stroke = 2x2 CSS pixels!) */
 .app-shell:is(
+    [data-resolution='256x192'],
     [data-resolution='320x200'],
+    [data-resolution='320x240'],
+    [data-resolution='512x342'],
     [data-resolution='640x350'],
     [data-resolution='720x348'],
-    [data-resolution='640x480']
-  ):is([data-display='mono'], [data-display='cga'], [data-display='ega'], [data-display='vga']):not([data-mode='basic']) {
+    [data-resolution='640x400'],
+    [data-resolution='640x480'],
+    [data-resolution='640x512']
+  ):not([data-display='svga']):not([data-mode='basic']) {
   font-family: 'IBM CGA 2x2', ui-monospace, monospace;
   --ui-font-size: 16px;
   --ui-line-height: 20px;
 }
 
-/* VGA (256-color DOS / Win 3.1) always uses IBM BIOS bitmap font even in Encarta 98 / Web Maps 05; SVGA unlocks TrueColor + Arial/Georgia */
-.app-shell[data-display='vga']:is([data-resolution='800x600'], [data-resolution='1024x768']):not([data-mode='basic']) {
+/* VGA / hardware adapters at 800x600 & 1024x768 use 1:1 IBM BIOS bitmap font; SVGA unlocks TrueColor + proportional fonts */
+.app-shell:not([data-display='svga']):is([data-resolution='800x600'], [data-resolution='1024x768']):not([data-mode='basic']) {
   font-family: 'IBM VGA 8x16', ui-monospace, monospace;
   --ui-font-size: 16px;
   --ui-line-height: 20px;
 }
 
 /* Disable synthetic faux-bolding on 1-bit BIOS bitmap fonts so glyphs never double-stamp off-grid */
-.app-shell[data-display='mono'] *,
-.app-shell[data-display='cga'] *,
-.app-shell[data-display='ega'] *,
-.app-shell[data-display='vga'] *,
+.app-shell:not([data-display='svga']) *,
 .app-shell[data-display='svga']:not([data-mode='webmaps2005']):not([data-mode='encarta98']):not([data-mode='streetatlas']):not([data-mode='parchment']):not([data-mode='watercolor']) * {
   font-weight: 400 !important;
   letter-spacing: 0px !important;
@@ -748,6 +755,181 @@ body,
   --danger: #7dff7d;
 }
 
+.app-shell[data-display='amber'] {
+  font-family: 'IBM QBasic 9x16', ui-monospace, monospace;
+  font-size: var(--ui-font-size);
+  --accent: #b86b00;
+  --accent-hover: #ffb000;
+  --accent-tint: #261400;
+  --on-accent: #080400;
+  --surface: #080400;
+  --surface-solid: #080400;
+  --surface-muted: #080400;
+  --bevel-light: #ffb000;
+  --bevel-dark: #4a2900;
+  --bevel-mid: #4a2900;
+  --border: #b86b00;
+  --text: #ffb000;
+  --text-muted: #b86b00;
+  --danger: #ffb000;
+}
+
+.app-shell[data-display='plasma'] {
+  font-family: 'IBM VGA 8x16', ui-monospace, monospace;
+  font-size: var(--ui-font-size);
+  --accent: #ff5a14;
+  --accent-hover: #ff7a3d;
+  --accent-tint: #330c02;
+  --on-accent: #140401;
+  --surface: #140401;
+  --surface-solid: #140401;
+  --surface-muted: #140401;
+  --bevel-light: #ff5a14;
+  --bevel-dark: #5c1903;
+  --bevel-mid: #b83708;
+  --border: #b83708;
+  --text: #ff5a14;
+  --text-muted: #b83708;
+  --danger: #ff5a14;
+}
+
+.app-shell[data-display='mac1bit'] {
+  font-family: 'IBM VGA 8x16', ui-monospace, monospace;
+  font-size: var(--ui-font-size);
+  --accent: #000000;
+  --accent-hover: #000000;
+  --accent-tint: #ffffff;
+  --on-accent: #ffffff;
+  --surface: #ffffff;
+  --surface-solid: #ffffff;
+  --surface-muted: #ffffff;
+  --bevel-light: #000000;
+  --bevel-dark: #000000;
+  --bevel-mid: #000000;
+  --border: #000000;
+  --text: #000000;
+  --text-muted: #000000;
+  --danger: #000000;
+  --shadow: calc(var(--px) * 2) calc(var(--px) * 2) 0 #000000;
+}
+
+.app-shell[data-display='stnlcd'] {
+  font-family: 'IBM EGA 8x14', ui-monospace, monospace;
+  font-size: var(--ui-font-size);
+  --accent: #0f380f;
+  --accent-hover: #306230;
+  --accent-tint: #8bac0f;
+  --on-accent: #9bbc0f;
+  --surface: #9bbc0f;
+  --surface-solid: #8bac0f;
+  --surface-muted: #9bbc0f;
+  --bevel-light: #0f380f;
+  --bevel-dark: #0f380f;
+  --bevel-mid: #306230;
+  --border: #0f380f;
+  --text: #0f380f;
+  --text-muted: #306230;
+  --danger: #0f380f;
+  --shadow: calc(var(--px) * 2) calc(var(--px) * 2) 0 #306230;
+}
+
+.app-shell[data-display='cgarg'] {
+  font-family: 'IBM QBasic 9x16', ui-monospace, monospace;
+  font-size: var(--ui-font-size);
+  --accent: #ff5555;
+  --accent-hover: #ffff55;
+  --accent-tint: #000000;
+  --on-accent: #000000;
+  --surface: #000000;
+  --surface-solid: #000000;
+  --surface-muted: #000000;
+  --bevel-light: #55ff55;
+  --bevel-dark: #ff5555;
+  --bevel-mid: #55ff55;
+  --border: #55ff55;
+  --text: #ffff55;
+  --text-muted: #55ff55;
+  --danger: #ff5555;
+}
+
+.app-shell[data-display='zxclash'] {
+  font-family: 'IBM QBasic 9x16', ui-monospace, monospace;
+  font-size: var(--ui-font-size);
+  --accent: #ff0000;
+  --accent-hover: #ffff00;
+  --accent-tint: #0000d7;
+  --on-accent: #ffffff;
+  --surface: #000000;
+  --surface-solid: #000000;
+  --surface-muted: #000000;
+  --bevel-light: #00ffff;
+  --bevel-dark: #0000d7;
+  --bevel-mid: #00d7d7;
+  --border: #00ffff;
+  --text: #ffffff;
+  --text-muted: #ffff00;
+  --danger: #ff00ff;
+}
+
+.app-shell[data-display='ocs12'] {
+  font-family: 'IBM VGA 8x16', ui-monospace, monospace;
+  font-size: var(--ui-font-size);
+  --accent: #ff8800;
+  --accent-hover: #ffaa22;
+  --accent-tint: #003377;
+  --on-accent: #000022;
+  --surface: #0055aa;
+  --surface-solid: #004488;
+  --surface-muted: #002255;
+  --bevel-light: #ffffff;
+  --bevel-dark: #000022;
+  --bevel-mid: #88aadd;
+  --border: #ffffff;
+  --text: #ffffff;
+  --text-muted: #ffcc88;
+  --danger: #ff8800;
+  --shadow: calc(var(--px) * 2) calc(var(--px) * 2) 0 #000022;
+}
+
+.app-shell[data-display='vfd'] {
+  font-family: 'IBM VGA 8x16', ui-monospace, monospace;
+  font-size: var(--ui-font-size);
+  --accent: #ff4f2b;
+  --accent-hover: #ff7759;
+  --accent-tint: #0a2925;
+  --on-accent: #040d0e;
+  --surface: #040d0e;
+  --surface-solid: #040d0e;
+  --surface-muted: #040d0e;
+  --bevel-light: #2effd5;
+  --bevel-dark: #0a3831;
+  --bevel-mid: #159982;
+  --border: #2effd5;
+  --text: #2effd5;
+  --text-muted: #159982;
+  --danger: #ff4f2b;
+}
+
+.app-shell[data-display='xyvector'] {
+  font-family: 'IBM VGA 8x16', ui-monospace, monospace;
+  font-size: var(--ui-font-size);
+  --accent: #28f0b8;
+  --accent-hover: #eafffb;
+  --accent-tint: #07241c;
+  --on-accent: #020706;
+  --surface: #020706;
+  --surface-solid: #020706;
+  --surface-muted: #020706;
+  --bevel-light: #28f0b8;
+  --bevel-dark: #199e78;
+  --bevel-mid: #199e78;
+  --border: #28f0b8;
+  --text: #eafffb;
+  --text-muted: #28f0b8;
+  --danger: #eafffb;
+  --shadow: none;
+}
+
 /* Always nearest-neighbor display on MapLibre WebGL canvas (both Scaled and HD Pixel-Vector) */
 .app-shell .maplibregl-canvas {
   image-rendering: pixelated;
@@ -816,6 +998,50 @@ body,
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   z-index: 5;
+}
+
+/* Physical sub-pixel cell separators for Gas-Plasma discharge ribs and Reflective STN dot-matrix LCD */
+.hw-cell-matrix {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.hw-cell-plasma {
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0px,
+      transparent calc(var(--cell-x, 2px) - 1px),
+      rgba(20, 4, 1, 0.42) calc(var(--cell-x, 2px) - 1px),
+      rgba(20, 4, 1, 0.42) var(--cell-x, 2px)
+    ),
+    repeating-linear-gradient(
+      180deg,
+      transparent 0px,
+      transparent calc(var(--cell-y, 2px) - 1px),
+      rgba(20, 4, 1, 0.48) calc(var(--cell-y, 2px) - 1px),
+      rgba(20, 4, 1, 0.48) var(--cell-y, 2px)
+    );
+}
+
+.hw-cell-stnlcd {
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0px,
+      transparent calc(var(--cell-x, 3px) - 1px),
+      rgba(120, 148, 12, 0.34) calc(var(--cell-x, 3px) - 1px),
+      rgba(120, 148, 12, 0.34) var(--cell-x, 3px)
+    ),
+    repeating-linear-gradient(
+      180deg,
+      transparent 0px,
+      transparent calc(var(--cell-y, 3px) - 1px),
+      rgba(120, 148, 12, 0.34) calc(var(--cell-y, 3px) - 1px),
+      rgba(120, 148, 12, 0.34) var(--cell-y, 3px)
+    );
 }
 
 /* ARC/INFO Workstation ARCPLOT registration tics & command prompt */
@@ -1206,12 +1432,48 @@ body,
   fill: #7dff7d;
 }
 
+.app-shell[data-display='amber'] .compass-north-fill {
+  fill: #ffb000;
+}
+
+.app-shell[data-display='plasma'] .compass-north-fill {
+  fill: #ff5a14;
+}
+
+.app-shell[data-display='mac1bit'] .compass-north-fill {
+  fill: #000000;
+}
+
+.app-shell[data-display='stnlcd'] .compass-north-fill {
+  fill: #0f380f;
+}
+
 .app-shell[data-display='cga'] .compass-north-fill {
   fill: #ff55ff;
 }
 
+.app-shell[data-display='cgarg'] .compass-north-fill {
+  fill: #ff5555;
+}
+
+.app-shell[data-display='zxclash'] .compass-north-fill {
+  fill: #ff0000;
+}
+
 .app-shell[data-display='ega'] .compass-north-fill {
   fill: #ff5555;
+}
+
+.app-shell[data-display='ocs12'] .compass-north-fill {
+  fill: #ff8800;
+}
+
+.app-shell[data-display='vfd'] .compass-north-fill {
+  fill: #ff4f2b;
+}
+
+.app-shell[data-display='xyvector'] .compass-north-fill {
+  fill: #eafffb;
 }
 
 .app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] .compass-rose-btn {
@@ -1548,12 +1810,12 @@ body,
 
 .adapter-tabs {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 4px;
 }
 
 .adapter-tabs .mode-tab {
-  padding: 0 2px;
+  padding: 0 6px;
 }
 
 .mode-tab {

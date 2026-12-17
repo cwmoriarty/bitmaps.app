@@ -3,6 +3,7 @@ import { isFirebaseConfigured } from '../lib/firebase';
 import type { ColorScheme } from '../lib/theme';
 import {
   CRT_RESOLUTIONS,
+  DISPLAY_MODE_LABELS,
   DISPLAY_MODES,
   MAX_RESOLUTION_FOR_DISPLAY,
   type DisplayMode,
@@ -240,9 +241,9 @@ export function SavedDrawer({
                   type="button"
                   className={`mode-tab ${displayMode === mode ? 'active' : ''}`}
                   onClick={() => onChangeDisplayMode(mode)}
-                  title={`${mode.toUpperCase()} colors (defaults to ${MAX_RESOLUTION_FOR_DISPLAY[mode]})`}
+                  title={`${DISPLAY_MODE_LABELS[mode]} (defaults to ${MAX_RESOLUTION_FOR_DISPLAY[mode]})`}
                 >
-                  {mode.toUpperCase()}
+                  {DISPLAY_MODE_LABELS[mode]}
                 </button>
               ))}
             </div>

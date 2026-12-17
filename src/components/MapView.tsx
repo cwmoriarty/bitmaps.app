@@ -72,6 +72,55 @@ const CGA_PALETTE_RGB: Array<[number, number, number, string]> = [
   [255, 255, 255, '#ffffff'],
 ];
 
+const CGARG_PALETTE_RGB: Array<[number, number, number, string]> = [
+  [0, 0, 0, '#000000'],
+  [85, 255, 85, '#55ff55'],
+  [255, 85, 85, '#ff5555'],
+  [255, 255, 85, '#ffff55'],
+];
+
+const STN_LCD_PALETTE_RGB: Array<[number, number, number, string]> = [
+  [15, 56, 15, '#0f380f'],
+  [48, 98, 48, '#306230'],
+  [139, 172, 15, '#8bac0f'],
+  [155, 188, 15, '#9bbc0f'],
+];
+
+const ZX_PALETTE_RGB: Array<[number, number, number, string]> = [
+  [0, 0, 0, '#000000'],
+  [0, 0, 215, '#0000d7'],
+  [215, 0, 0, '#d70000'],
+  [215, 0, 215, '#d700d7'],
+  [0, 215, 0, '#00d700'],
+  [0, 215, 215, '#00d7d7'],
+  [215, 215, 0, '#d7d700'],
+  [215, 215, 215, '#d7d7d7'],
+  [0, 0, 255, '#0000ff'],
+  [255, 0, 0, '#ff0000'],
+  [255, 0, 255, '#ff00ff'],
+  [0, 255, 0, '#00ff00'],
+  [0, 255, 255, '#00ffff'],
+  [255, 255, 0, '#ffff00'],
+  [255, 255, 255, '#ffffff'],
+];
+
+const VFD_PALETTE_RGB: Array<[number, number, number, string]> = [
+  [4, 13, 14, '#040d0e'],
+  [10, 56, 49, '#0a3831'],
+  [21, 153, 130, '#159982'],
+  [46, 255, 213, '#2effd5'],
+  [158, 40, 18, '#9e2812'],
+  [255, 79, 43, '#ff4f2b'],
+];
+
+const XYVECTOR_PALETTE_RGB: Array<[number, number, number, string]> = [
+  [2, 7, 6, '#020706'],
+  [25, 158, 120, '#199e78'],
+  [40, 240, 184, '#28f0b8'],
+  [125, 255, 232, '#7dffe8'],
+  [234, 255, 251, '#eafffb'],
+];
+
 const EGA_PALETTE_RGB: Array<[number, number, number, string]> = [
   [0, 0, 0, '#000000'],
   [170, 0, 0, '#aa0000'],
@@ -120,12 +169,16 @@ function buildRgb555Lut(palette: Array<[number, number, number, string]>): Uint3
   return lut;
 }
 
-function buildMonoPhosphorLut(): Uint32Array {
+function buildFourToneLumaLut(
+  tones: readonly [
+    readonly [number, number, number],
+    readonly [number, number, number],
+    readonly [number, number, number],
+    readonly [number, number, number],
+  ]
+): Uint32Array {
   const lut = new Uint32Array(32768);
-  const c0 = (255 << 24) | (0 << 16) | (0 << 8) | 0; // #000000 CRT off
-  const c1 = (255 << 24) | (24 << 16) | (120 << 8) | 24; // #187818 low P39 phosphor
-  const c2 = (255 << 24) | (54 << 16) | (212 << 8) | 54; // #36d436 normal P39 phosphor
-  const c3 = (255 << 24) | (125 << 16) | (255 << 8) | 125; // #7dff7d high-intensity P39 phosphor
+  const abgr = tones.map(([r, g, b]) => ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0);
   for (let r5 = 0; r5 < 32; r5++) {
     const r = (r5 << 3) | (r5 >> 2);
     for (let g5 = 0; g5 < 32; g5++) {
@@ -134,11 +187,95 @@ function buildMonoPhosphorLut(): Uint32Array {
         const b = (b5 << 3) | (b5 >> 2);
         const luma = 0.299 * r + 0.587 * g + 0.114 * b;
         lut[(r5 << 10) | (g5 << 5) | b5] =
-          luma < 14 ? c0 : luma < 84 ? c1 : luma < 164 ? c2 : c3;
+          luma < 14 ? abgr[0] : luma < 84 ? abgr[1] : luma < 164 ? abgr[2] : abgr[3];
       }
     }
   }
   return lut;
+}
+
+function buildOcs12BitLut(): Uint32Array {
+  // 1985 12-bit (4-bit per channel = 4,096-color) hardware DAC quantizer
+  const lut = new Uint32Array(32768);
+  for (let r5 = 0; r5 < 32; r5++) {
+    const r4 = ((r5 >> 1) * 17) & 255;
+    for (let g5 = 0; g5 < 32; g5++) {
+      const g4 = ((g5 >> 1) * 17) & 255;
+      for (let b5 = 0; b5 < 32; b5++) {
+        const b4 = ((b5 >> 1) * 17) & 255;
+        lut[(r5 << 10) | (g5 << 5) | b5] = ((255 << 24) | (b4 << 16) | (g4 << 8) | r4) >>> 0;
+      }
+    }
+  }
+  return lut;
+}
+
+function buildVfdDualLut(): Uint32Array {
+  const lut = new Uint32Array(32768);
+  const bg = ((255 << 24) | (14 << 16) | (13 << 8) | 4) >>> 0; // #040d0e
+  const t1 = ((255 << 24) | (49 << 16) | (56 << 8) | 10) >>> 0; // #0a3831
+  const t2 = ((255 << 24) | (130 << 16) | (153 << 8) | 21) >>> 0; // #159982
+  const t3 = ((255 << 24) | (213 << 16) | (255 << 8) | 46) >>> 0; // #2effd5
+  const r1 = ((255 << 24) | (18 << 16) | (40 << 8) | 158) >>> 0; // #9e2812
+  const r2 = ((255 << 24) | (43 << 16) | (79 << 8) | 255) >>> 0; // #ff4f2b
+  for (let r5 = 0; r5 < 32; r5++) {
+    const r = (r5 << 3) | (r5 >> 2);
+    for (let g5 = 0; g5 < 32; g5++) {
+      const g = (g5 << 3) | (g5 >> 2);
+      for (let b5 = 0; b5 < 32; b5++) {
+        const b = (b5 << 3) | (b5 >> 2);
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        const key = (r5 << 10) | (g5 << 5) | b5;
+        if (luma < 16) {
+          lut[key] = bg;
+        } else if (r > g * 1.35 && r > b * 1.35 && r >= 90) {
+          lut[key] = r >= 180 ? r2 : r1;
+        } else {
+          lut[key] = luma < 72 ? t1 : luma < 160 ? t2 : t3;
+        }
+      }
+    }
+  }
+  return lut;
+}
+
+function buildZxIndexTables() {
+  const indexLut = new Uint8Array(32768);
+  const abgr = new Uint32Array(ZX_PALETTE_RGB.length);
+  for (let i = 0; i < ZX_PALETTE_RGB.length; i++) {
+    const [r, g, b] = ZX_PALETTE_RGB[i];
+    abgr[i] = ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+  }
+  for (let r5 = 0; r5 < 32; r5++) {
+    const r = (r5 << 3) | (r5 >> 2);
+    for (let g5 = 0; g5 < 32; g5++) {
+      const g = (g5 << 3) | (g5 >> 2);
+      for (let b5 = 0; b5 < 32; b5++) {
+        const b = (b5 << 3) | (b5 >> 2);
+        let best = 0;
+        let bestD = Infinity;
+        for (let i = 0; i < ZX_PALETTE_RGB.length; i++) {
+          const [pr, pg, pb] = ZX_PALETTE_RGB[i];
+          const d = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2;
+          if (d < bestD) {
+            bestD = d;
+            best = i;
+          }
+        }
+        indexLut[(r5 << 10) | (g5 << 5) | b5] = best;
+      }
+    }
+  }
+  // Precompute pairwise RGB squared distances between all 15 ZX registers
+  const pairDist = new Uint32Array(15 * 15);
+  for (let i = 0; i < 15; i++) {
+    for (let j = 0; j < 15; j++) {
+      const [r1, g1, b1] = ZX_PALETTE_RGB[i];
+      const [r2, g2, b2] = ZX_PALETTE_RGB[j];
+      pairDist[i * 15 + j] = (r1 - r2) ** 2 + (g1 - g2) ** 2 + (b1 - b2) ** 2;
+    }
+  }
+  return { indexLut, abgr, pairDist };
 }
 
 function buildVga256Palette(): Array<[number, number, number, string]> {
@@ -161,10 +298,170 @@ function buildVga256Palette(): Array<[number, number, number, string]> {
 }
 
 const VGA_256_PALETTE = buildVga256Palette();
-const MONO_LUT = buildMonoPhosphorLut();
+const MONO_LUT = buildFourToneLumaLut([
+  [0, 0, 0],
+  [24, 120, 24],
+  [54, 212, 54],
+  [125, 255, 125],
+]);
+const AMBER_LUT = buildFourToneLumaLut([
+  [8, 4, 0],
+  [74, 41, 0],
+  [184, 107, 0],
+  [255, 176, 0],
+]);
+const PLASMA_LUT = buildFourToneLumaLut([
+  [20, 4, 1],
+  [92, 25, 3],
+  [184, 55, 8],
+  [255, 90, 20],
+]);
+const STN_LCD_LUT = buildRgb555Lut(STN_LCD_PALETTE_RGB);
 const CGA_LUT = buildRgb555Lut(CGA_PALETTE_RGB);
+const CGARG_LUT = buildRgb555Lut(CGARG_PALETTE_RGB);
 const EGA_LUT = buildRgb555Lut(EGA_PALETTE_RGB);
+const OCS_12BIT_LUT = buildOcs12BitLut();
+const VFD_LUT = buildVfdDualLut();
+const XYVECTOR_LUT = buildRgb555Lut(XYVECTOR_PALETTE_RGB);
 const VGA_256_LUT = buildRgb555Lut(VGA_256_PALETTE);
+const ZX_TABLES = buildZxIndexTables();
+
+// 1984 Bill Atkinson 1-bit error-diffusion ditherer (retains 6/8 of quantization error for crisp edges + halftone fills)
+function applyAtkinson1BitDither(
+  rgba: Uint8ClampedArray,
+  u32: Uint32Array,
+  cols: number,
+  rows: number
+): void {
+  const len = cols * rows;
+  const luma = new Int16Array(len);
+  for (let i = 0; i < len; i++) {
+    const off = i << 2;
+    luma[i] = (rgba[off] * 77 + rgba[off + 1] * 150 + rgba[off + 2] * 29) >> 8;
+  }
+  const WHITE = 0xffffffff;
+  const BLACK = 0xff000000;
+  for (let y = 0; y < rows; y++) {
+    const rowOff = y * cols;
+    for (let x = 0; x < cols; x++) {
+      const idx = rowOff + x;
+      const oldVal = luma[idx];
+      const newVal = oldVal >= 128 ? 255 : 0;
+      u32[idx] = newVal === 255 ? WHITE : BLACK;
+      const err8 = (oldVal - newVal) >> 3;
+      if (err8 === 0) continue;
+      if (x + 1 < cols) luma[idx + 1] += err8;
+      if (x + 2 < cols) luma[idx + 2] += err8;
+      if (y + 1 < rows) {
+        if (x > 0) luma[idx + cols - 1] += err8;
+        luma[idx + cols] += err8;
+        if (x + 1 < cols) luma[idx + cols + 1] += err8;
+      }
+      if (y + 2 < rows) {
+        luma[idx + cols * 2] += err8;
+      }
+    }
+  }
+}
+
+// 1982 ZX Spectrum 8x8 pixel attribute-clash pass (at most 2 colors — PAPER & INK — allowed per 8x8 cell!)
+function applyZxAttributeClash(
+  rgba: Uint8ClampedArray,
+  u32: Uint32Array,
+  cols: number,
+  rows: number
+): void {
+  const { indexLut, abgr, pairDist } = ZX_TABLES;
+  const indices = new Uint8Array(cols * rows);
+  for (let i = 0, len = indices.length; i < len; i++) {
+    const off = i << 2;
+    const key = ((rgba[off] >> 3) << 10) | ((rgba[off + 1] >> 3) << 5) | (rgba[off + 2] >> 3);
+    indices[i] = indexLut[key];
+  }
+
+  const hist = new Uint8Array(15);
+  for (let by = 0; by < rows; by += 8) {
+    const yEnd = Math.min(rows, by + 8);
+    for (let bx = 0; bx < cols; bx += 8) {
+      const xEnd = Math.min(cols, bx + 8);
+      hist.fill(0);
+      for (let y = by; y < yEnd; y++) {
+        const ro = y * cols;
+        for (let x = bx; x < xEnd; x++) {
+          hist[indices[ro + x]]++;
+        }
+      }
+
+      let paper = 0;
+      let ink = 0;
+      let c1 = 0;
+      let c2 = 0;
+      for (let i = 0; i < 15; i++) {
+        const cnt = hist[i];
+        if (cnt > c1) {
+          c2 = c1;
+          ink = paper;
+          c1 = cnt;
+          paper = i;
+        } else if (cnt > c2) {
+          c2 = cnt;
+          ink = i;
+        }
+      }
+
+      const paperAbgr = abgr[paper];
+      const inkAbgr = abgr[ink];
+      for (let y = by; y < yEnd; y++) {
+        const ro = y * cols;
+        for (let x = bx; x < xEnd; x++) {
+          const c = indices[ro + x];
+          if (c === paper) {
+            u32[ro + x] = paperAbgr;
+          } else if (c === ink) {
+            u32[ro + x] = inkAbgr;
+          } else {
+            u32[ro + x] =
+              pairDist[c * 15 + paper] <= pairDist[c * 15 + ink] ? paperAbgr : inkAbgr;
+          }
+        }
+      }
+    }
+  }
+}
+
+// Calligraphic XY Storage-Tube / Quadrascan beam-dwell bloom at road intersections and vertices
+function applyXyVectorBeamBloom(u32: Uint32Array, cols: number, rows: number): void {
+  const BG = hexToAbgr32('#020706');
+  const HALO = hexToAbgr32('#7dffe8');
+  const CORE = hexToAbgr32('#eafffb');
+  const lit = new Uint8Array(cols * rows);
+  for (let i = 0, len = u32.length; i < len; i++) {
+    if (u32[i] !== BG) lit[i] = 1;
+  }
+  for (let y = 1; y < rows - 1; y++) {
+    const ro = y * cols;
+    for (let x = 1; x < cols - 1; x++) {
+      const idx = ro + x;
+      if (!lit[idx]) continue;
+      const neighbors =
+        lit[idx - cols - 1] +
+        lit[idx - cols] +
+        lit[idx - cols + 1] +
+        lit[idx - 1] +
+        lit[idx + 1] +
+        lit[idx + cols - 1] +
+        lit[idx + cols] +
+        lit[idx + cols + 1];
+      if (neighbors >= 4) {
+        u32[idx] = CORE;
+        if (!lit[idx - 1]) u32[idx - 1] = HALO;
+        if (!lit[idx + 1]) u32[idx + 1] = HALO;
+        if (!lit[idx - cols]) u32[idx - cols] = HALO;
+        if (!lit[idx + cols]) u32[idx + cols] = HALO;
+      }
+    }
+  }
+}
 
 const MONO_ANSI_QUANTIZER = buildAnsiPaletteQuantizer([
   [0, 0, 0],
@@ -172,11 +469,42 @@ const MONO_ANSI_QUANTIZER = buildAnsiPaletteQuantizer([
   [54, 212, 54],
   [125, 255, 125],
 ]);
+const AMBER_ANSI_QUANTIZER = buildAnsiPaletteQuantizer([
+  [8, 4, 0],
+  [74, 41, 0],
+  [184, 107, 0],
+  [255, 176, 0],
+]);
+const PLASMA_ANSI_QUANTIZER = buildAnsiPaletteQuantizer([
+  [20, 4, 1],
+  [92, 25, 3],
+  [184, 55, 8],
+  [255, 90, 20],
+]);
+const MAC1BIT_ANSI_QUANTIZER = buildAnsiPaletteQuantizer([
+  [0, 0, 0],
+  [255, 255, 255],
+]);
+const STN_LCD_ANSI_QUANTIZER = buildAnsiPaletteQuantizer(
+  STN_LCD_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const)
+);
 const CGA_ANSI_QUANTIZER = buildAnsiPaletteQuantizer(
   CGA_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const)
 );
+const CGARG_ANSI_QUANTIZER = buildAnsiPaletteQuantizer(
+  CGARG_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const)
+);
+const ZX_ANSI_QUANTIZER = buildAnsiPaletteQuantizer(
+  ZX_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const)
+);
 const EGA_ANSI_QUANTIZER = buildAnsiPaletteQuantizer(
   EGA_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const)
+);
+const VFD_ANSI_QUANTIZER = buildAnsiPaletteQuantizer(
+  VFD_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const)
+);
+const XYVECTOR_ANSI_QUANTIZER = buildAnsiPaletteQuantizer(
+  XYVECTOR_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const)
 );
 const SVGA_ANSI_QUANTIZER = buildAnsiPaletteQuantizer(
   VGA_256_PALETTE.map(([r, g, b]) => [r, g, b] as const)
@@ -1069,23 +1397,53 @@ export function MapView({
     const lut =
       displayMode === 'mono'
         ? MONO_LUT
-        : displayMode === 'cga'
-          ? CGA_LUT
-          : displayMode === 'ega'
-            ? EGA_LUT
-            : displayMode === 'vga'
-              ? VGA_256_LUT
-              : null; // SVGA = 24-bit VESA TrueColor
+        : displayMode === 'amber'
+          ? AMBER_LUT
+          : displayMode === 'plasma'
+            ? PLASMA_LUT
+            : displayMode === 'stnlcd'
+              ? STN_LCD_LUT
+              : displayMode === 'cga'
+                ? CGA_LUT
+                : displayMode === 'cgarg'
+                  ? CGARG_LUT
+                  : displayMode === 'ega'
+                    ? EGA_LUT
+                    : displayMode === 'ocs12'
+                      ? OCS_12BIT_LUT
+                      : displayMode === 'vfd'
+                        ? VFD_LUT
+                        : displayMode === 'xyvector'
+                          ? XYVECTOR_LUT
+                          : displayMode === 'vga'
+                            ? VGA_256_LUT
+                            : null; // SVGA = 24-bit VESA TrueColor; mac1bit & zxclash run custom passes
     const activePal = getEmulatorPalette(stylePreset, displayMode, colorScheme);
     const scanBeamAbgr = hexToAbgr32(activePal.roadMajor);
     const gridTickAbgr =
       displayMode === 'mono'
         ? hexToAbgr32('#187818')
-        : displayMode === 'cga'
-          ? hexToAbgr32('#55ffff')
-          : displayMode === 'ega'
-            ? hexToAbgr32('#00aaaa')
-            : hexToAbgr32(colorScheme === 'dark' ? '#1e382b' : '#c9d4ce');
+        : displayMode === 'amber'
+          ? hexToAbgr32('#4a2900')
+          : displayMode === 'plasma'
+            ? hexToAbgr32('#5c1903')
+            : displayMode === 'mac1bit'
+              ? hexToAbgr32('#000000')
+              : displayMode === 'stnlcd'
+                ? hexToAbgr32('#306230')
+                : displayMode === 'cga'
+                  ? hexToAbgr32('#55ffff')
+                  : displayMode === 'cgarg'
+                    ? hexToAbgr32('#55ff55')
+                    : displayMode === 'zxclash'
+                      ? hexToAbgr32('#00d7d7')
+                      : displayMode === 'vfd'
+                        ? hexToAbgr32('#0a3831')
+                        : displayMode === 'xyvector'
+                          ? hexToAbgr32('#199e78')
+                          : displayMode === 'ega'
+                            ? hexToAbgr32('#00aaaa')
+                            : hexToAbgr32(colorScheme === 'dark' ? '#1e382b' : '#c9d4ce');
 
     let rafId = 0;
     let scanRafId = 0;
@@ -1140,11 +1498,18 @@ export function MapView({
       const data = img.data;
       const u32 = new Uint32Array(data.buffer);
 
-      if (lut) {
+      if (displayMode === 'mac1bit') {
+        applyAtkinson1BitDither(data, u32, cols, rows);
+      } else if (displayMode === 'zxclash') {
+        applyZxAttributeClash(data, u32, cols, rows);
+      } else if (lut) {
         for (let i = 0, len = u32.length; i < len; i++) {
           const off = i << 2;
           const idx = ((data[off] >> 3) << 10) | ((data[off + 1] >> 3) << 5) | (data[off + 2] >> 3);
           u32[i] = lut[idx];
+        }
+        if (displayMode === 'xyvector') {
+          applyXyVectorBeamBloom(u32, cols, rows);
         }
       }
 
@@ -1377,9 +1742,13 @@ export function MapView({
 
     // Exact 1:1 native ROM bitmap sizes (16px for 8x16/9x16 fonts, 14px for EGA 8x14) — zero fractional scaling
     const fontSpec =
-      displayMode === 'mono' || displayMode === 'cga'
+      displayMode === 'mono' ||
+      displayMode === 'amber' ||
+      displayMode === 'cga' ||
+      displayMode === 'cgarg' ||
+      displayMode === 'zxclash'
         ? '16px "IBM QBasic 9x16", monospace'
-        : displayMode === 'ega'
+        : displayMode === 'ega' || displayMode === 'stnlcd'
           ? '14px "IBM EGA 8x14", monospace'
           : displayMode === 'svga' && (stylePreset === 'webmaps2005' || stylePreset === 'streetatlas')
             ? '700 16px Arial, Helvetica, sans-serif'
@@ -1712,11 +2081,27 @@ export function MapView({
     const quantizer =
       displayMode === 'mono'
         ? MONO_ANSI_QUANTIZER
-        : displayMode === 'cga'
-          ? CGA_ANSI_QUANTIZER
-          : displayMode === 'svga'
-            ? SVGA_ANSI_QUANTIZER
-            : EGA_ANSI_QUANTIZER;
+        : displayMode === 'amber'
+          ? AMBER_ANSI_QUANTIZER
+          : displayMode === 'plasma'
+            ? PLASMA_ANSI_QUANTIZER
+            : displayMode === 'mac1bit'
+              ? MAC1BIT_ANSI_QUANTIZER
+              : displayMode === 'stnlcd'
+                ? STN_LCD_ANSI_QUANTIZER
+                : displayMode === 'cga'
+                  ? CGA_ANSI_QUANTIZER
+                  : displayMode === 'cgarg'
+                    ? CGARG_ANSI_QUANTIZER
+                    : displayMode === 'zxclash'
+                      ? ZX_ANSI_QUANTIZER
+                      : displayMode === 'vfd'
+                        ? VFD_ANSI_QUANTIZER
+                        : displayMode === 'xyvector'
+                          ? XYVECTOR_ANSI_QUANTIZER
+                          : displayMode === 'svga' || displayMode === 'ocs12'
+                            ? SVGA_ANSI_QUANTIZER
+                            : EGA_ANSI_QUANTIZER;
 
     const activePal = getEmulatorPalette(stylePreset, displayMode, colorScheme);
     const baseBgRgb = parseHexRgb(activePal.bg);
@@ -1756,7 +2141,7 @@ export function MapView({
       if (!w || !h || !src.width || !src.height) return null;
 
       const scaleX =
-        resolutionMode === '320x200'
+        resolutionMode === '256x192' || resolutionMode === '320x200'
           ? 4
           : resolutionMode === '800x600' || resolutionMode === '1024x768'
             ? 1
@@ -2219,7 +2604,16 @@ export function MapView({
     const palette = getEmulatorPalette(stylePreset, displayMode, colorScheme);
     const px = 1 / getTargetPixelRatio(displayMode, resolutionMode, stylePreset);
     const isIndexedHw =
-      displayMode === 'mono' || displayMode === 'cga' || displayMode === 'ega';
+      displayMode === 'mono' ||
+      displayMode === 'amber' ||
+      displayMode === 'plasma' ||
+      displayMode === 'stnlcd' ||
+      displayMode === 'cga' ||
+      displayMode === 'cgarg' ||
+      displayMode === 'zxclash' ||
+      displayMode === 'ega' ||
+      displayMode === 'vfd' ||
+      displayMode === 'xyvector';
     const casingWidth = Number(((isIndexedHw ? 3.1 : 5.1) * px).toFixed(2));
     const lineWidth = Number(((isIndexedHw ? 1.15 : 3.05) * px).toFixed(2));
 
@@ -2321,6 +2715,11 @@ export function MapView({
   }, [userLocation, userHeading, isNavigating]);
 
   const activeBg = getEmulatorPalette(stylePreset, displayMode, colorScheme).bg;
+  const activeGrid = getPixelGrid(displayMode, resolutionMode, stylePreset);
+  const showCellMatrix =
+    useUnifiedFramebuffer &&
+    (displayMode === 'plasma' || displayMode === 'stnlcd') &&
+    activeGrid.x >= 2;
 
   return (
     <div ref={wrapperRef} className={`map-container ${isPanning ? 'is-panning' : ''}`}>
@@ -2332,6 +2731,17 @@ export function MapView({
             {useUnifiedFramebuffer && (
               <>
                 <canvas ref={hwCanvasRef} className="hw-quantizer-overlay" />
+                {showCellMatrix && (
+                  <div
+                    className={`hw-cell-matrix hw-cell-${displayMode}`}
+                    style={
+                      {
+                        '--cell-x': `${activeGrid.x}px`,
+                        '--cell-y': `${activeGrid.y}px`,
+                      } as React.CSSProperties
+                    }
+                  />
+                )}
                 <canvas ref={labelsCanvasRef} className="crisp-labels-overlay" />
               </>
             )}

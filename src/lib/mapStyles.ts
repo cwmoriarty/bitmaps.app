@@ -62,6 +62,93 @@ export function getEmulatorPalette(
     };
   }
 
+  // IBM 5151 / Wyse P3 Amber Phosphor Monochrome CRT
+  if (displayMode === 'amber') {
+    return {
+      bg: '#080400',
+      water: '#080400',
+      waterLine: '#b86b00',
+      park: '#4a2900',
+      boundary: '#ffb000',
+      rail: '#b86b00',
+      transit: '#ffb000',
+      roadMinor: '#4a2900',
+      roadMajor: '#b86b00',
+      highway: '#ffb000',
+      label: '#ffb000',
+      subLabel: '#b86b00',
+      labelHalo: '#080400',
+      routeLine: '#ffb000',
+      routeCasing: '#4a2900',
+    };
+  }
+
+  // Late-1980s Portable Neon-Orange Gas-Plasma Display (Toshiba T3100 / Compaq Portable III)
+  if (displayMode === 'plasma') {
+    return {
+      bg: '#140401',
+      water: '#5c1903',
+      waterLine: '#ff5a14',
+      park: '#5c1903',
+      boundary: '#ff5a14',
+      rail: '#b83708',
+      transit: '#ff5a14',
+      roadMinor: '#b83708',
+      roadMajor: '#ff5a14',
+      highway: '#ff5a14',
+      highwayCasing: '#140401',
+      label: '#ff5a14',
+      subLabel: '#b83708',
+      labelHalo: '#140401',
+      routeLine: '#ff5a14',
+      routeCasing: '#140401',
+    };
+  }
+
+  // 1984 Paper-White 1-Bit CRT (grayscale tone source fed into Bill Atkinson 1-bit error-diffusion ditherer)
+  if (displayMode === 'mac1bit') {
+    return {
+      bg: '#ffffff',
+      water: '#9c9c9c',
+      waterLine: '#000000',
+      park: '#cfcfcf',
+      boundary: '#000000',
+      rail: '#000000',
+      transit: '#000000',
+      roadMinor: '#262626',
+      roadMajor: '#000000',
+      highway: '#000000',
+      highwayCasing: '#ffffff',
+      label: '#000000',
+      subLabel: '#000000',
+      labelHalo: '#ffffff',
+      routeLine: '#000000',
+      routeCasing: '#ffffff',
+    };
+  }
+
+  // Reflective Olive "Pea-Soup" STN Dot-Matrix Pocket LCD
+  if (displayMode === 'stnlcd') {
+    return {
+      bg: '#9bbc0f',
+      water: '#8bac0f',
+      waterLine: '#0f380f',
+      park: '#8bac0f',
+      boundary: '#306230',
+      rail: '#0f380f',
+      transit: '#0f380f',
+      roadMinor: '#306230',
+      roadMajor: '#0f380f',
+      highway: '#0f380f',
+      highwayCasing: '#9bbc0f',
+      label: '#0f380f',
+      subLabel: '#306230',
+      labelHalo: '#9bbc0f',
+      routeLine: '#0f380f',
+      routeCasing: '#9bbc0f',
+    };
+  }
+
   // Strict 4-color IBM CGA Mode 4 Palette 1 High-Intensity (black, cyan, magenta, white)
   if (displayMode === 'cga') {
     return {
@@ -80,6 +167,115 @@ export function getEmulatorPalette(
       labelHalo: '#000000',
       routeLine: '#ffffff',
       routeCasing: '#ff55ff',
+    };
+  }
+
+  // Strict 4-color IBM CGA Mode 4 Palette 0 High-Intensity (black, green, red, yellow)
+  if (displayMode === 'cgarg') {
+    return {
+      bg: '#000000',
+      water: '#000000',
+      waterLine: '#55ff55',
+      park: '#000000',
+      boundary: '#ff5555',
+      rail: '#ffff55',
+      transit: '#ffff55',
+      roadMinor: '#55ff55',
+      roadMajor: '#ffff55',
+      highway: '#ff5555',
+      label: '#ffff55',
+      subLabel: '#55ff55',
+      labelHalo: '#000000',
+      routeLine: '#ffff55',
+      routeCasing: '#ff5555',
+    };
+  }
+
+  // 1982 15-Color 8-Bit Video RAM (fed into 8x8 2-color PAPER+INK attribute-clash hardware pass)
+  if (displayMode === 'zxclash') {
+    const lightPaper =
+      preset === 'encarta98' ||
+      preset === 'webmaps2005' ||
+      preset === 'streetatlas' ||
+      preset === 'parchment' ||
+      preset === 'watercolor';
+    return lightPaper
+      ? {
+          bg: '#d7d7d7',
+          water: '#0000d7',
+          waterLine: '#00ffff',
+          park: '#00d700',
+          boundary: '#d700d7',
+          rail: '#000000',
+          transit: '#0000ff',
+          roadMinor: '#ffffff',
+          roadMajor: '#ffff00',
+          highway: '#ff0000',
+          label: '#000000',
+          subLabel: '#0000d7',
+          labelHalo: '#ffffff',
+          routeLine: '#ff00ff',
+          routeCasing: '#000000',
+        }
+      : {
+          bg: '#000000',
+          water: '#0000d7',
+          waterLine: '#00ffff',
+          park: '#00d700',
+          boundary: '#ff00ff',
+          rail: '#d7d7d7',
+          transit: '#00ffff',
+          roadMinor: '#00d7d7',
+          roadMajor: '#ffff00',
+          highway: '#ff0000',
+          label: '#ffffff',
+          subLabel: '#ffff00',
+          labelHalo: '#000000',
+          routeLine: '#ff00ff',
+          routeCasing: '#ffffff',
+        };
+  }
+
+  // Dual-Phosphor Vacuum Fluorescent Display (ZnO:Zn cyan-teal + Y2O2S:Eu red-orange on dark vacuum anode)
+  if (displayMode === 'vfd') {
+    return {
+      bg: '#040d0e',
+      water: '#092622',
+      waterLine: '#2effd5',
+      park: '#092622',
+      boundary: '#ff4f2b',
+      rail: '#159982',
+      transit: '#ff4f2b',
+      roadMinor: '#159982',
+      roadMajor: '#2effd5',
+      highway: '#ff4f2b',
+      highwayCasing: '#040d0e',
+      label: '#2effd5',
+      subLabel: '#159982',
+      labelHalo: '#040d0e',
+      routeLine: '#ff4f2b',
+      routeCasing: '#040d0e',
+    };
+  }
+
+  // Calligraphic XY Vector Storage Tube / Arcade Quadrascan Monitor (pure hollow strokes, zero fills)
+  if (displayMode === 'xyvector') {
+    return {
+      bg: '#020706',
+      water: '#020706',
+      waterLine: '#28f0b8',
+      park: '#199e78',
+      boundary: '#7dffe8',
+      rail: '#28f0b8',
+      transit: '#eafffb',
+      roadMinor: '#199e78',
+      roadMajor: '#3effcc',
+      highway: '#eafffb',
+      label: '#eafffb',
+      subLabel: '#3effcc',
+      labelHalo: '#020706',
+      routeLine: '#eafffb',
+      routeCasing: '#199e78',
     };
   }
 
@@ -650,9 +846,23 @@ export function resolveMapStyle(
     : OPENFREEMAP_VECTOR_URL;
 
   const isHardwareIndexed =
-    displayMode === 'mono' || displayMode === 'cga' || displayMode === 'ega';
+    displayMode === 'mono' ||
+    displayMode === 'amber' ||
+    displayMode === 'plasma' ||
+    displayMode === 'stnlcd' ||
+    displayMode === 'cga' ||
+    displayMode === 'cgarg' ||
+    displayMode === 'zxclash' ||
+    displayMode === 'ega' ||
+    displayMode === 'vfd' ||
+    displayMode === 'xyvector';
   const isWireframePlot =
-    preset === 'arcinfo' || displayMode === 'mono' || displayMode === 'cga';
+    preset === 'arcinfo' ||
+    displayMode === 'mono' ||
+    displayMode === 'amber' ||
+    displayMode === 'cga' ||
+    displayMode === 'cgarg' ||
+    displayMode === 'xyvector';
   const isTiger = preset === 'tiger';
   // Flat 2D Mercator across all vintage cartography & hand-drawn modes (zero globe curvature)
   const projectionType = 'mercator' as const;
@@ -753,8 +963,8 @@ export function resolveMapStyle(
     },
   });
 
-  // Parks: wireframe arcs in ARC/INFO, omitted in CGA/TIGER, hard-edged solid fill in EGA/VGA
-  if (preset === 'arcinfo') {
+  // Parks: wireframe arcs in ARC/INFO & XY Vector, omitted in 4-color CGA/Mono/Amber/TIGER, solid fill elsewhere
+  if (preset === 'arcinfo' || displayMode === 'xyvector') {
     layers.push({
       id: 'parks-wireframe',
       type: 'line',
@@ -768,7 +978,13 @@ export function resolveMapStyle(
         'line-dasharray': [2, 2],
       },
     });
-  } else if (!isTiger && displayMode !== 'cga' && displayMode !== 'mono') {
+  } else if (
+    !isTiger &&
+    displayMode !== 'cga' &&
+    displayMode !== 'cgarg' &&
+    displayMode !== 'mono' &&
+    displayMode !== 'amber'
+  ) {
     layers.push({
       id: 'parks-fill',
       type: 'fill',
@@ -991,12 +1207,13 @@ export function resolveMapStyle(
     );
   }
 
-  // Flat-shaded 3D polygon buildings ONLY in polygon flight sims (omitted in sprite-based 1988 Battlehawks 1942!)
+  // Flat-shaded 3D polygon buildings ONLY in polygon flight sims (omitted in sprite-based 1988 Battlehawks 1942 & pure wireframe XY Vector!)
   if (
-    preset === 'flightsim' ||
-    preset === 'f15' ||
-    preset === 'falcon4' ||
-    preset === 'owlfly2'
+    displayMode !== 'xyvector' &&
+    (preset === 'flightsim' ||
+      preset === 'f15' ||
+      preset === 'falcon4' ||
+      preset === 'owlfly2')
   ) {
     layers.push({
       id: 'fs-buildings',
@@ -1008,17 +1225,31 @@ export function resolveMapStyle(
         'fill-extrusion-color':
           displayMode === 'mono'
             ? '#36d436'
-            : displayMode === 'cga'
-              ? '#ff55ff'
-              : displayMode === 'ega'
-                ? '#aaaaaa'
-                : preset === 'owlfly2'
-                  ? '#8b99a8'
-                  : preset === 'falcon4'
-                    ? '#6d7564'
-                    : preset === 'f15'
-                      ? '#8f7d5e'
-                      : '#aaaaaa',
+            : displayMode === 'amber'
+              ? '#b86b00'
+              : displayMode === 'plasma'
+                ? '#b83708'
+                : displayMode === 'mac1bit'
+                  ? '#8a8a8a'
+                  : displayMode === 'stnlcd'
+                    ? '#306230'
+                    : displayMode === 'cga'
+                      ? '#ff55ff'
+                      : displayMode === 'cgarg'
+                        ? '#ff5555'
+                        : displayMode === 'zxclash'
+                          ? '#00d7d7'
+                          : displayMode === 'vfd'
+                            ? '#159982'
+                            : displayMode === 'ega'
+                              ? '#aaaaaa'
+                              : preset === 'owlfly2'
+                                ? '#8b99a8'
+                                : preset === 'falcon4'
+                                  ? '#6d7564'
+                                  : preset === 'f15'
+                                    ? '#8f7d5e'
+                                    : '#aaaaaa',
         'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 22],
         'fill-extrusion-opacity': 1,
       },
@@ -1099,13 +1330,18 @@ export function getPixelGrid(
   _preset?: MapStylePreset
 ): { x: number; y: number } {
   switch (resolutionMode) {
+    case '256x192':
     case '320x200':
       return { x: 4, y: 4 };
+    case '320x240':
     case '640x350':
       return { x: 3, y: 3 };
     case '720x348':
       return { x: 2, y: 3 };
+    case '512x342':
+    case '640x400':
     case '640x480':
+    case '640x512':
       return { x: 2, y: 2 };
     case '800x600':
     case '1024x768':
@@ -1115,14 +1351,24 @@ export function getPixelGrid(
 
 export function getResolutionLodBias(resolutionMode: ResolutionMode): number {
   switch (resolutionMode) {
+    case '256x192':
+      return -1.25;
     case '320x200':
       return -1.1;
+    case '320x240':
+      return -0.85;
     case '640x350':
       return -0.5;
     case '720x348':
       return -0.4;
+    case '512x342':
+      return -0.35;
+    case '640x400':
+      return -0.15;
     case '640x480':
       return 0;
+    case '640x512':
+      return 0.1;
     case '800x600':
       return 0.3;
     case '1024x768':
