@@ -687,20 +687,22 @@ body,
 
 /* 10. QUILL & PARCHMENT (Drafting Vellum, Iron-Gall Ink & Vermilion Seal) */
 .app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native'])[data-mode='parchment'] {
-  --accent: light-dark(#8c2d19, #c84b31);
-  --accent-hover: light-dark(#6e2212, #d95d43);
-  --accent-tint: light-dark(#e3d1aa, #2e2217);
-  --on-accent: light-dark(#fbf5e6, #140c07);
-  --surface: light-dark(#efe2c4, #241b12);
-  --surface-solid: light-dark(#e5d4b0, #1b140d);
-  --surface-muted: light-dark(#f7eed8, #140f0a);
-  --bevel-light: light-dark(#3b2618, #8c7355);
-  --bevel-dark: light-dark(#3b2618, #8c7355);
-  --bevel-mid: light-dark(#857056, #5c4b37);
-  --border: light-dark(#3b2618, #8c7355);
-  --text: light-dark(#2c1b0e, #ead7b7);
-  --text-muted: light-dark(#5c4430, #bfa682);
-  --shadow: calc(var(--px) * 2) calc(var(--px) * 2) 0 light-dark(rgba(44, 27, 14, 0.28), rgba(0, 0, 0, 0.55));
+  --accent: #8c2d19;
+  --accent-hover: #6e2212;
+  --accent-tint: #e3d1aa;
+  --on-accent: #fbf5e6;
+  --surface: #f2e4c4;
+  --surface-solid: #e7d5af;
+  --surface-muted: #f8efd9;
+  --bevel-light: #3b2618;
+  --bevel-dark: #3b2618;
+  --bevel-mid: #857056;
+  --border: #3b2618;
+  --text: #2c1b0e;
+  --text-muted: #5c4430;
+  --libleft-fade-solid: rgba(244, 232, 205, 0.92);
+  --libleft-fade-mid: rgba(244, 232, 205, 0.56);
+  --shadow: 2px 2px 0 rgba(44, 27, 14, 0.28);
 }
 
 .app-shell:is([data-display='svga'], [data-display='native'])[data-mode='parchment'] {
@@ -709,42 +711,46 @@ body,
 
 /* 11. INK & WATERCOLOR (Drafting Cold-Press Sketchbook & Fountain Pen) */
 .app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native'])[data-mode='watercolor'] {
-  --accent: light-dark(#2f6f8f, #68a6c4);
-  --accent-hover: light-dark(#245770, #80b8d4);
-  --accent-tint: light-dark(#dfecee, #233240);
-  --on-accent: light-dark(#ffffff, #0e171f);
-  --surface: light-dark(#f7f4eb, #1c2129);
-  --surface-solid: light-dark(#ede8dc, #151920);
-  --surface-muted: light-dark(#ffffff, #101318);
-  --bevel-light: light-dark(#2c2a29, #a8a296);
-  --bevel-dark: light-dark(#2c2a29, #a8a296);
-  --bevel-mid: light-dark(#7a746c, #565c68);
-  --border: light-dark(#2c2a29, #a8a296);
-  --text: light-dark(#23201e, #f2efe9);
-  --text-muted: light-dark(#59534d, #bab4a8);
-  --shadow: calc(var(--px) * 2) calc(var(--px) * 2) 0 light-dark(rgba(44, 42, 41, 0.2), rgba(0, 0, 0, 0.5));
+  --accent: #2f6f8f;
+  --accent-hover: #245770;
+  --accent-tint: #dfecee;
+  --on-accent: #ffffff;
+  --surface: #f8f4e8;
+  --surface-solid: #ede8dc;
+  --surface-muted: #ffffff;
+  --bevel-light: #2c2a29;
+  --bevel-dark: #2c2a29;
+  --bevel-mid: #7a746c;
+  --border: #2c2a29;
+  --text: #23201e;
+  --text-muted: #59534d;
+  --libleft-fade-solid: rgba(248, 244, 232, 0.92);
+  --libleft-fade-mid: rgba(248, 244, 232, 0.56);
+  --shadow: 2px 2px 0 rgba(44, 42, 41, 0.22);
 }
 
 .app-shell:is([data-display='svga'], [data-display='native'])[data-mode='watercolor'] {
-  font-family: 'Trebuchet MS', Georgia, serif;
+  font-family: 'Palatino Linotype', Georgia, serif;
 }
 
 /* 12. BLUEPRINT (Architectural Cyanotype Sheet & Technical Pen) */
 .app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native'])[data-mode='blueprint'] {
-  --accent: light-dark(#eef7ff, #eef7ff);
-  --accent-hover: light-dark(#ffffff, #ffffff);
-  --accent-tint: light-dark(#184e8f, #0d2b54);
-  --on-accent: light-dark(#092447, #041226);
-  --surface: light-dark(#0d3566, #061830);
-  --surface-solid: light-dark(#0a2b57, #041226);
-  --surface-muted: light-dark(#082247, #030d1c);
-  --bevel-light: light-dark(#c8e6ff, #8cc9ff);
-  --bevel-dark: light-dark(#c8e6ff, #8cc9ff);
-  --bevel-mid: light-dark(#5aa6e6, #3d7ab8);
-  --border: light-dark(#c8e6ff, #8cc9ff);
-  --text: light-dark(#ffffff, #eef7ff);
-  --text-muted: light-dark(#a6d4fa, #7cb9f0);
-  --shadow: calc(var(--px) * 2) calc(var(--px) * 2) 0 rgba(3, 13, 28, 0.55);
+  --accent: #eef7ff;
+  --accent-hover: #ffffff;
+  --accent-tint: #184e8f;
+  --on-accent: #092447;
+  --surface: #0e3a70;
+  --surface-solid: #0a2d5a;
+  --surface-muted: #082348;
+  --bevel-light: #c8e6ff;
+  --bevel-dark: #c8e6ff;
+  --bevel-mid: #5aa6e6;
+  --border: #c8e6ff;
+  --text: #ffffff;
+  --text-muted: #b0dbff;
+  --libleft-fade-solid: rgba(11, 46, 94, 0.92);
+  --libleft-fade-mid: rgba(11, 46, 94, 0.56);
+  --shadow: 2px 2px 0 rgba(3, 13, 28, 0.52);
 }
 
 .app-shell:is([data-display='svga'], [data-display='native'])[data-mode='blueprint'] {
@@ -753,20 +759,22 @@ body,
 
 /* 13. WOODCUT (Carved Woodblock / Copperplate Engraving) */
 .app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native'])[data-mode='woodcut'] {
-  --accent: light-dark(#8f1d14, #e0533c);
-  --accent-hover: light-dark(#70150e, #ee6a54);
-  --accent-tint: light-dark(#e5decb, #24221e);
-  --on-accent: light-dark(#f2ede0, #141311);
-  --surface: light-dark(#f2ede0, #181714);
-  --surface-solid: light-dark(#e8e1cf, #12110f);
-  --surface-muted: light-dark(#faf7ef, #0d0c0a);
-  --bevel-light: light-dark(#141210, #ece6d8);
-  --bevel-dark: light-dark(#141210, #ece6d8);
-  --bevel-mid: light-dark(#544e46, #8f887a);
-  --border: light-dark(#141210, #ece6d8);
-  --text: light-dark(#110f0d, #f5efe1);
-  --text-muted: light-dark(#4a443c, #b8b0a0);
-  --shadow: calc(var(--px) * 2) calc(var(--px) * 2) 0 light-dark(rgba(17, 15, 13, 0.35), rgba(0, 0, 0, 0.65));
+  --accent: #181410;
+  --accent-hover: #332a20;
+  --accent-tint: #e2d8c0;
+  --on-accent: #efe6d2;
+  --surface: #efe6d2;
+  --surface-solid: #e4d9be;
+  --surface-muted: #f7f0e0;
+  --bevel-light: #181410;
+  --bevel-dark: #181410;
+  --bevel-mid: #544e46;
+  --border: #181410;
+  --text: #14110e;
+  --text-muted: #4a443c;
+  --libleft-fade-solid: rgba(239, 230, 210, 0.92);
+  --libleft-fade-mid: rgba(239, 230, 210, 0.56);
+  --shadow: 2px 2px 0 rgba(20, 17, 14, 0.35);
 }
 
 .app-shell:is([data-display='svga'], [data-display='native'])[data-mode='woodcut'] {
@@ -1021,7 +1029,7 @@ body,
   width: 100%;
   height: 100%;
   pointer-events: none;
-  z-index: 5;
+  z-index: 3;
 }
 
 .terrain-dem-overlay {
@@ -2501,6 +2509,14 @@ body,
   gap: 4px;
 }
 
+.external-maps-row {
+  margin-top: 6px;
+}
+
+.external-maps-row a.btn {
+  text-decoration: none;
+}
+
 @media (max-width: 640px) {
   .top-controls {
     left: 8px;
@@ -2873,6 +2889,14 @@ body,
   height: 112px;
   border: 1px solid #3c444c;
   image-rendering: pixelated;
+}
+
+.external-maps-row {
+  margin-top: 6px;
+}
+
+.external-maps-row a.btn {
+  text-decoration: none;
 }
 
 @media (max-width: 640px) {

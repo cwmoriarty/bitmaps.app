@@ -16,7 +16,7 @@ import {
   stampCp437Label,
   type AnsiPaletteQuantizer,
 } from '../lib/cp437';
-import { renderDraftingOverlay } from '../lib/draftingCanvas';
+import { renderDraftingMap } from '../lib/draftingCanvas';
 import { renderCalTopoTerrainOverlay } from '../lib/elevation';
 import {
   getEmulatorPalette,
@@ -1838,17 +1838,23 @@ export function MapView({
     };
   }, [showTerrainOverlay, effectiveHillshade, showSlopeShading, effectiveContours, colorScheme]);
 
-  // Smooth Native Drafting Overlay (paper grain, watercolor tooth, cyanotype grid + zones, woodcut double frame)
+  // Full-DPI Hand-Drafted Cartography Canvas (Quill & Parchment, Ink & Watercolor, Blueprint, Woodcut)
   const showNativeDraftingOverlay = isNativeSmooth && isDraftingPreset(stylePreset);
 
   useEffect(() => {
+    const map = mapRef.current;
     const canvas = draftingCanvasRef.current;
     const host = containerRef.current;
-    if (!canvas || !host || !showNativeDraftingOverlay) return;
+    if (!map || !canvas || !host || !showNativeDraftingOverlay) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const paintOverlay = () => {
+    let rafId = 0;
+    let settleTimer = 0;
+    let disposed = false;
+
+    const paintDraft = (fastMode: boolean) => {
+      if (disposed) return;
       const w = host.clientWidth;
       const h = host.clientHeight;
       if (!w || !h) return;
@@ -1859,15 +1865,58 @@ export function MapView({
         canvas.width = pw;
         canvas.height = ph;
       }
-      renderDraftingOverlay(ctx, w, h, dpr, stylePreset, colorScheme);
+      renderDraftingMap(ctx, map, w, h, dpr, stylePreset, colorScheme, route, fastMode);
     };
 
-    paintOverlay();
-    window.addEventListener('resize', paintOverlay);
-    return () => {
-      window.removeEventListener('resize', paintOverlay);
+    const scheduleFast = () => {
+      window.clearTimeout(settleTimer);
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0;
+          paintDraft(true);
+        });
+      }
+      settleTimer = window.setTimeout(() => paintDraft(false), 140);
     };
-  }, [showNativeDraftingOverlay, stylePreset, colorScheme]);
+
+    const scheduleFull = () => {
+      window.clearTimeout(settleTimer);
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        paintDraft(false);
+      });
+    };
+
+    const onSourceData = (e: { isSourceLoaded?: boolean }) => {
+      if (e.isSourceLoaded) scheduleFull();
+    };
+
+    paintDraft(false);
+    map.on('move', scheduleFast);
+    map.on('moveend', scheduleFull);
+    map.on('idle', scheduleFull);
+    map.on('style.load', scheduleFull);
+    map.on('sourcedata', onSourceData);
+    map.on('resize', scheduleFull);
+    window.addEventListener('resize', scheduleFull);
+
+    return () => {
+      disposed = true;
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(settleTimer);
+      map.off('move', scheduleFast);
+      map.off('moveend', scheduleFull);
+      map.off('idle', scheduleFull);
+      map.off('style.load', scheduleFull);
+      map.off('sourcedata', onSourceData);
+      map.off('resize', scheduleFull);
+      window.removeEventListener('resize', scheduleFull);
+    };
+  }, [showNativeDraftingOverlay, stylePreset, colorScheme, route]);
 
   // Unified Pixel Framebuffer + Vintage 486 CRT Scanband Plotter (skipped in smooth NATIVE mode)
   const useUnifiedFramebuffer = !ansiMode && stylePreset !== 'basic' && !isNativeSmooth;
@@ -2499,16 +2548,20 @@ export function MapView({
 
     const isSmoothAntialiasedLabels = displayMode === 'native';
 
-    // Exact 1:1 native ROM bitmap sizes in retro modes; refined cartographic typography in NATIVE mode
+    // Exact 1:1 native ROM bitmap sizes in retro modes; hand-drafted cartographic typography in NATIVE mode
     const fontSpec =
       displayMode === 'native'
-        ? stylePreset === 'parchment' || stylePreset === 'woodcut' || stylePreset === 'encarta98'
-          ? '600 14px Georgia, "Palatino Linotype", "Times New Roman", serif'
-          : stylePreset === 'watercolor'
-            ? '600 14px "Trebuchet MS", Georgia, serif'
-            : stylePreset === 'blueprint'
-              ? '600 13px "Courier New", Consolas, monospace'
-              : '600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
+        ? stylePreset === 'parchment'
+          ? 'italic 600 14px Georgia, "Palatino Linotype", "Book Antiqua", serif'
+          : stylePreset === 'woodcut'
+            ? '700 14.5px Georgia, "Palatino Linotype", "Times New Roman", serif'
+            : stylePreset === 'watercolor'
+              ? 'italic 600 13.5px "Palatino Linotype", Georgia, serif'
+              : stylePreset === 'blueprint'
+                ? '700 12.5px "Courier New", Consolas, monospace'
+                : stylePreset === 'encarta98'
+                  ? '600 14px Georgia, "Palatino Linotype", "Times New Roman", serif'
+                  : '600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
         : displayMode === 'mono' ||
             displayMode === 'amber' ||
             displayMode === 'cga' ||
@@ -2774,9 +2827,14 @@ export function MapView({
 
       for (const item of sorted) {
         if (seen.has(item.name)) continue;
+        // Keep hand-drafted cartographic sheets free of cluttered commercial shop POIs
+        if (isDraftingPreset(stylePreset) && item.kind === 'poi') continue;
 
         const pt = map.project(item.coords);
-        if (pt.x < 40 || pt.x > w - 40 || pt.y < 50 || pt.y > h - 40) continue;
+        if (pt.x < 44 || pt.x > w - 44 || pt.y < 52 || pt.y > h - 42) continue;
+        // Keep Blueprint title block and Parchment compass rose unobstructed
+        if (stylePreset === 'blueprint' && pt.x > w - 310 && pt.y > h - 118) continue;
+        if (stylePreset === 'parchment' && pt.x < 135 && pt.y > h - 135) continue;
 
         if (item.kind === 'station') {
           const nearSameHub = placedStations.some(

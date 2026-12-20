@@ -528,182 +528,99 @@ export function getEmulatorPalette(
         };
   }
 
-  // Drafting #1: 17th-Century Quill Pen, Iron-Gall Ink & Antiquarian Parchment
+  // Drafting #1: 17th-Century Quill Pen, Iron-Gall Ink & Antiquarian Parchment (always warm calfskin vellum)
   if (preset === 'parchment') {
-    return isDark
-      ? {
-          bg: '#231b12',
-          water: '#1a2526',
-          waterLine: '#9c8362',
-          park: '#2c2c1d',
-          boundary: '#a84e32',
-          rail: '#877052',
-          transit: '#d45a3d',
-          roadMinor: '#594836',
-          roadMinorCasing: '#17110a',
-          roadMajor: '#b88958',
-          roadMajorCasing: '#140d07',
-          highway: '#cf5336',
-          highwayCasing: '#140d07',
-          label: '#efe0c2',
-          subLabel: '#c9b28d',
-          labelHalo: '#1b140d',
-          routeLine: '#d45a3d',
-          routeCasing: '#efe0c2',
-        }
-      : {
-          bg: '#f4e8cd',
-          water: '#c8d6d2',
-          waterLine: '#4a3728',
-          park: '#dde0be',
-          boundary: '#8f3926',
-          rail: '#4a3728',
-          transit: '#8c2d19',
-          roadMinor: '#faf2dd',
-          roadMinorCasing: '#9c8364',
-          roadMajor: '#deb982',
-          roadMajorCasing: '#4a311e',
-          highway: '#b53f28',
-          highwayCasing: '#3b2414',
-          label: '#2c1b0e',
-          subLabel: '#59402b',
-          labelHalo: '#f7edd5',
-          routeLine: '#8c2d19',
-          routeCasing: '#f7edd5',
-        };
+    return {
+      bg: '#f4e8cd',
+      water: '#c8d6d2',
+      waterLine: '#4a3728',
+      park: '#dde0be',
+      boundary: '#8f3926',
+      rail: '#4a3728',
+      transit: '#8c2d19',
+      roadMinor: '#faf2dd',
+      roadMinorCasing: '#9c8364',
+      roadMajor: '#deb982',
+      roadMajorCasing: '#4a311e',
+      highway: '#b53f28',
+      highwayCasing: '#3b2414',
+      label: '#2c1b0e',
+      subLabel: '#59402b',
+      labelHalo: '#f5e8cb',
+      routeLine: '#8c2d19',
+      routeCasing: '#f5e8cb',
+    };
   }
 
-  // Drafting #2: Fountain-Pen Ink & Cold-Press Watercolor Field Sketchbook
+  // Drafting #2: Fountain-Pen Ink & Cold-Press Watercolor Field Sketchbook (always bright cotton paper)
   if (preset === 'watercolor') {
-    return isDark
-      ? {
-          bg: '#1b2028',
-          water: '#22425e',
-          waterLine: '#dcd6c8',
-          park: '#264234',
-          boundary: '#92a0b5',
-          rail: '#ada79b',
-          transit: '#79bde0',
-          roadMinor: '#38404f',
-          roadMinorCasing: '#11151b',
-          roadMajor: '#edc872',
-          roadMajorCasing: '#111419',
-          highway: '#eb7657',
-          highwayCasing: '#111419',
-          label: '#f4f1ea',
-          subLabel: '#c9c4b9',
-          labelHalo: '#14181f',
-          routeLine: '#63b89d',
-          routeCasing: '#111419',
-        }
-      : {
-          bg: '#faf6ec',
-          water: '#a5cde0',
-          waterLine: '#383430',
-          park: '#c6dfb7',
-          boundary: '#756d64',
-          rail: '#47433e',
-          transit: '#265c78',
-          roadMinor: '#ffffff',
-          roadMinorCasing: '#8f887d',
-          roadMajor: '#f4c778',
-          roadMajorCasing: '#3d3732',
-          highway: '#e68468',
-          highwayCasing: '#302b27',
-          label: '#23201e',
-          subLabel: '#524c46',
-          labelHalo: '#fcfaf4',
-          routeLine: '#2d6a4f',
-          routeCasing: '#ffffff',
-        };
+    return {
+      bg: '#f8f4e8',
+      water: '#a5cde0',
+      waterLine: '#383430',
+      park: '#c6dfb7',
+      boundary: '#756d64',
+      rail: '#47433e',
+      transit: '#265c78',
+      roadMinor: '#ffffff',
+      roadMinorCasing: '#8f887d',
+      roadMajor: '#f4c778',
+      roadMajorCasing: '#3d3732',
+      highway: '#e68468',
+      highwayCasing: '#302b27',
+      label: '#23201e',
+      subLabel: '#4f4840',
+      labelHalo: '#f8f4e8',
+      routeLine: '#2d6a4f',
+      routeCasing: '#ffffff',
+    };
   }
 
-  // Drafting #3: Architectural Cyanotype Blueprint (Prussian blue sheet + chalk-white drafting ink)
+  // Drafting #3: Architectural Cyanotype Blueprint (always rich Prussian cyanotype blue + chalk-white ink)
   if (preset === 'blueprint') {
-    return isDark
-      ? {
-          bg: '#071d3b',
-          water: '#041226',
-          waterLine: '#99d1ff',
-          park: '#0c2b54',
-          boundary: '#66aef0',
-          rail: '#94cdff',
-          transit: '#ffffff',
-          roadMinor: '#3e7ec0',
-          roadMajor: '#a6d8ff',
-          roadMajorCasing: '#041021',
-          highway: '#f0f8ff',
-          highwayCasing: '#041021',
-          label: '#f0f8ff',
-          subLabel: '#99d1ff',
-          labelHalo: '#05152b',
-          routeLine: '#ffe066',
-          routeCasing: '#041021',
-        }
-      : {
-          bg: '#10407a',
-          water: '#0a2d5c',
-          waterLine: '#d1ebff',
-          park: '#164f94',
-          boundary: '#8cc7fa',
-          rail: '#bae0ff',
-          transit: '#ffffff',
-          roadMinor: '#6bb4ed',
-          roadMajor: '#d1ecff',
-          roadMajorCasing: '#09274d',
-          highway: '#ffffff',
-          highwayCasing: '#082242',
-          label: '#ffffff',
-          subLabel: '#c4e5ff',
-          labelHalo: '#0a2d5c',
-          routeLine: '#ffea75',
-          routeCasing: '#082242',
-        };
+    return {
+      bg: '#10407a',
+      water: '#082c5c',
+      waterLine: '#d8f0ff',
+      park: '#164f94',
+      boundary: '#8cc7fa',
+      rail: '#bae0ff',
+      transit: '#ffffff',
+      roadMinor: '#6bb4ed',
+      roadMajor: '#d1ecff',
+      roadMajorCasing: '#09274d',
+      highway: '#ffffff',
+      highwayCasing: '#082242',
+      label: '#ffffff',
+      subLabel: '#cde8ff',
+      labelHalo: '#0c3568',
+      routeLine: '#ffea75',
+      routeCasing: '#082242',
+    };
   }
 
-  // Drafting #4: Carved Woodblock / Copperplate Engraving (lampblack ink on laid ivory rag paper)
+  // Drafting #4: Carved Woodblock / Copperplate Engraving (always lampblack ink on laid ivory rag paper)
   if (preset === 'woodcut') {
-    return isDark
-      ? {
-          bg: '#171614',
-          water: '#262420',
-          waterLine: '#eee8da',
-          park: '#201e1a',
-          boundary: '#bdb5a4',
-          rail: '#e5decb',
-          transit: '#f7f1e3',
-          roadMinor: '#736c60',
-          roadMinorCasing: '#171614',
-          roadMajor: '#24221e',
-          roadMajorCasing: '#e8e1d1',
-          highway: '#171614',
-          highwayCasing: '#f7f2e6',
-          label: '#f7f1e3',
-          subLabel: '#ccc4b4',
-          labelHalo: '#171614',
-          routeLine: '#e0533c',
-          routeCasing: '#171614',
-        }
-      : {
-          bg: '#f4efe2',
-          water: '#ded6c3',
-          waterLine: '#171512',
-          park: '#e7e0ce',
-          boundary: '#332e28',
-          rail: '#1c1916',
-          transit: '#171512',
-          roadMinor: '#8a8275',
-          roadMinorCasing: '#f4efe2',
-          roadMajor: '#f4efe2',
-          roadMajorCasing: '#1c1916',
-          highway: '#f4efe2',
-          highwayCasing: '#141210',
-          label: '#141210',
-          subLabel: '#3d3730',
-          labelHalo: '#f4efe2',
-          routeLine: '#9e241b',
-          routeCasing: '#f4efe2',
-        };
+    return {
+      bg: '#efe6d2',
+      water: '#ded6c3',
+      waterLine: '#171512',
+      park: '#e7e0ce',
+      boundary: '#332e28',
+      rail: '#1c1916',
+      transit: '#171512',
+      roadMinor: '#efe6d2',
+      roadMinorCasing: '#181410',
+      roadMajor: '#efe6d2',
+      roadMajorCasing: '#181410',
+      highway: '#efe6d2',
+      highwayCasing: '#141210',
+      label: '#141210',
+      subLabel: '#3d3730',
+      labelHalo: '#efe6d2',
+      routeLine: '#9e241b',
+      routeCasing: '#efe6d2',
+    };
   }
 
   // Backcountry USGS 3DEP / CalTopo-style Topo Sheet

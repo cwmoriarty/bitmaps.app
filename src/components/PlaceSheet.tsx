@@ -16,6 +16,10 @@ export function PlaceSheet({
   onDirections,
   onSave,
 }: PlaceSheetProps) {
+  const { lat, lng } = place.coords;
+  const appleMapsUrl = `https://maps.apple.com/?ll=${lat.toFixed(6)},${lng.toFixed(6)}&q=${encodeURIComponent(place.name)}`;
+  const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat.toFixed(6)},${lng.toFixed(6)}`)}`;
+
   return (
     <section className="floating-panel" aria-label="Place details">
       <div className="panel-header">
@@ -30,7 +34,7 @@ export function PlaceSheet({
 
       <div className="panel-body">
         <div className="muted-text">
-          {place.coords.lat.toFixed(5)}, {place.coords.lng.toFixed(5)}
+          {lat.toFixed(5)}, {lng.toFixed(5)}
         </div>
 
         <div className="action-row">
@@ -81,6 +85,25 @@ export function PlaceSheet({
             <PixelIcon name="pin" size={16} />
             Pin
           </button>
+        </div>
+
+        <div className="action-row external-maps-row">
+          <a
+            className="btn btn-sm"
+            href={appleMapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Apple Maps ↗
+          </a>
+          <a
+            className="btn btn-sm"
+            href={googleMapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Google Maps ↗
+          </a>
         </div>
       </div>
     </section>

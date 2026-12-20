@@ -1,22 +1,25 @@
+import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { ColorScheme } from './theme';
-import type { MapStylePreset } from '../types/map';
+import type { MapStylePreset, RouteResult } from '../types/map';
 
-const paperPatternCache = new Map<string, HTMLCanvasElement>();
+const patternCache = new Map<string, HTMLCanvasElement>();
 
-function makeNoiseTile(
-  key: string,
-  size: number,
-  draw: (ctx: CanvasRenderingContext2D, size: number) => void
-): HTMLCanvasElement {
-  const existing = paperPatternCache.get(key);
-  if (existing) return existing;
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const ctx = c.getContext('2d');
-  if (ctx) draw(ctx, size);
-  paperPatternCache.set(key, c);
-  return c;
+let waterMaskCanvas: HTMLCanvasElement | null = null;
+let parkMaskCanvas: HTMLCanvasElement | null = null;
+let scratchCanvas: HTMLCanvasElement | null = null;
+let innerScratchCanvas: HTMLCanvasElement | null = null;
+
+function ensureOffscreen(
+  current: HTMLCanvasElement | null,
+  w: number,
+  h: number
+): [HTMLCanvasElement, CanvasRenderingContext2D | null] {
+  const c = current ?? document.createElement('canvas');
+  if (c.width !== w || c.height !== h) {
+    c.width = w;
+    c.height = h;
+  }
+  return [c, c.getContext('2d')];
 }
 
 function seededRand(seed: number): () => number {
@@ -27,190 +30,848 @@ function seededRand(seed: number): () => number {
   };
 }
 
-function getPaperTile(preset: MapStylePreset, scheme: ColorScheme): HTMLCanvasElement | null {
-  const key = `${preset}:${scheme}`;
+/** Deterministic world-space hash so hand-drawn ink wobble stays locked to Earth (zero shimmer!) */
+function hashGeo(lng: number, lat: number, salt = 0): number {
+  const xi = Math.round(lng * 100000);
+  const yi = Math.round(lat * 100000);
+  let h = (xi * 374761393 + yi * 668265263 + salt * 1442695041) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 0xffffffff;
+}
+
+function makePatternTile(
+  key: string,
+  w: number,
+  h: number,
+  draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void
+): HTMLCanvasElement {
+  const existing = patternCache.get(key);
+  if (existing) return existing;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  if (ctx) draw(ctx, w, h);
+  patternCache.set(key, c);
+  return c;
+}
+
+function getPaperTextureTile(preset: MapStylePreset): HTMLCanvasElement {
+  const key = `paper:${preset}`;
+
   if (preset === 'parchment') {
-    return makeNoiseTile(key, 192, (ctx, s) => {
+    return makePatternTile(key, 256, 256, (ctx, w, h) => {
       const rand = seededRand(0x50a1c4);
-      const isDark = scheme === 'dark';
-      ctx.clearRect(0, 0, s, s);
-      // Warm organic vellum fibers & subtle aged speckling
-      for (let i = 0; i < 620; i++) {
-        const x = rand() * s;
-        const y = rand() * s;
-        const len = 3 + rand() * 14;
-        const ang = (rand() - 0.5) * 0.65;
-        ctx.strokeStyle = isDark
-          ? `rgba(215, 185, 138, ${0.02 + rand() * 0.035})`
-          : `rgba(110, 78, 38, ${0.03 + rand() * 0.045})`;
-        ctx.lineWidth = 0.7;
+      // Warm mottled calfskin vellum base blotches
+      for (let i = 0; i < 48; i++) {
+        const x = rand() * w;
+        const y = rand() * h;
+        const r = 18 + rand() * 48;
+        const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+        g.addColorStop(0, `rgba(150, 102, 40, ${0.045 + rand() * 0.06})`);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+      // Fine rag fibers
+      for (let i = 0; i < 950; i++) {
+        const x = rand() * w;
+        const y = rand() * h;
+        const len = 3 + rand() * 16;
+        const ang = (rand() - 0.5) * 0.9;
+        ctx.strokeStyle = `rgba(104, 68, 28, ${0.038 + rand() * 0.055})`;
+        ctx.lineWidth = 0.65;
         ctx.beginPath();
         ctx.moveTo(x, y);
         ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
         ctx.stroke();
       }
-      for (let i = 0; i < 160; i++) {
-        const x = rand() * s;
-        const y = rand() * s;
-        const r = 0.5 + rand() * 1.4;
-        ctx.fillStyle = isDark
-          ? `rgba(235, 200, 145, ${0.025 + rand() * 0.035})`
-          : `rgba(122, 82, 34, ${0.035 + rand() * 0.045})`;
+      // Subtle antiquarian foxing specks
+      for (let i = 0; i < 240; i++) {
+        ctx.fillStyle = `rgba(116, 72, 24, ${0.045 + rand() * 0.065})`;
         ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.arc(rand() * w, rand() * h, 0.5 + rand() * 1.4, 0, Math.PI * 2);
         ctx.fill();
       }
     });
   }
 
   if (preset === 'watercolor') {
-    return makeNoiseTile(key, 160, (ctx, s) => {
+    return makePatternTile(key, 192, 192, (ctx, w, h) => {
       const rand = seededRand(0x7a7e2c);
-      const isDark = scheme === 'dark';
-      ctx.clearRect(0, 0, s, s);
-      // Cold-press cotton paper dimple tooth
-      for (let i = 0; i < 950; i++) {
-        const x = rand() * s;
-        const y = rand() * s;
-        const r = 0.7 + rand() * 2.1;
-        ctx.fillStyle = isDark
-          ? i % 2 === 0
-            ? 'rgba(255, 250, 240, 0.028)'
-            : 'rgba(0, 0, 0, 0.06)'
-          : i % 2 === 0
-            ? 'rgba(92, 82, 68, 0.035)'
-            : 'rgba(255, 255, 255, 0.06)';
+      // Cold-press 300gsm rough cotton paper dimples (micro highlight + valley shadow)
+      for (let i = 0; i < 1800; i++) {
+        const x = rand() * w;
+        const y = rand() * h;
+        const r = 0.8 + rand() * 2.2;
+        ctx.fillStyle =
+          i % 2 === 0 ? 'rgba(118, 102, 80, 0.058)' : 'rgba(255, 255, 255, 0.14)';
         ctx.beginPath();
         ctx.arc(x, y, r, 0, Math.PI * 2);
         ctx.fill();
       }
-    });
-  }
-
-  if (preset === 'woodcut') {
-    return makeNoiseTile(key, 160, (ctx, s) => {
-      const rand = seededRand(0x300dc7);
-      const isDark = scheme === 'dark';
-      ctx.clearRect(0, 0, s, s);
-      // Horizontal laid-paper wire lines + vertical chain lines
-      ctx.strokeStyle = isDark ? 'rgba(235, 228, 212, 0.032)' : 'rgba(55, 45, 32, 0.042)';
-      ctx.lineWidth = 1;
-      for (let y = 0; y < s; y += 5) {
+      // Soft cotton weave ridges
+      ctx.strokeStyle = 'rgba(122, 106, 84, 0.04)';
+      ctx.lineWidth = 0.8;
+      for (let y = 0; y < h; y += 6) {
         ctx.beginPath();
-        ctx.moveTo(0, y + 0.5);
-        ctx.lineTo(s, y + 0.5);
+        ctx.moveTo(0, y + (rand() - 0.5) * 2);
+        ctx.lineTo(w, y + (rand() - 0.5) * 2);
         ctx.stroke();
-      }
-      ctx.strokeStyle = isDark ? 'rgba(235, 228, 212, 0.045)' : 'rgba(55, 45, 32, 0.055)';
-      for (let x = 20; x < s; x += 40) {
-        ctx.beginPath();
-        ctx.moveTo(x + 0.5, 0);
-        ctx.lineTo(x + 0.5, s);
-        ctx.stroke();
-      }
-      // Subtle printing ink flecks
-      for (let i = 0; i < 220; i++) {
-        ctx.fillStyle = isDark ? 'rgba(240, 232, 216, 0.03)' : 'rgba(25, 22, 18, 0.035)';
-        ctx.fillRect(rand() * s, rand() * s, 1.2, 1.2);
       }
     });
   }
 
   if (preset === 'blueprint') {
-    return makeNoiseTile(key, 192, (ctx, s) => {
+    return makePatternTile(key, 256, 256, (ctx, w, h) => {
       const rand = seededRand(0xb10e97);
-      ctx.clearRect(0, 0, s, s);
-      // Cyanotype ferric-salt tonal variation
-      for (let i = 0; i < 360; i++) {
-        const x = rand() * s;
-        const y = rand() * s;
-        const r = 1 + rand() * 3.5;
+      // Prussian cyanotype chemical exposure wash clouds
+      for (let i = 0; i < 36; i++) {
+        const x = rand() * w;
+        const y = rand() * h;
+        const r = 20 + rand() * 52;
+        const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+        g.addColorStop(
+          0,
+          i % 2 === 0 ? 'rgba(145, 212, 255, 0.05)' : 'rgba(2, 14, 38, 0.095)'
+        );
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+      for (let i = 0; i < 650; i++) {
         ctx.fillStyle =
-          i % 2 === 0 ? 'rgba(180, 225, 255, 0.022)' : 'rgba(2, 16, 40, 0.045)';
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fill();
+          i % 2 === 0 ? 'rgba(200, 236, 255, 0.036)' : 'rgba(2, 12, 34, 0.06)';
+        ctx.fillRect(rand() * w, rand() * h, 1.5, 1.5);
       }
     });
   }
 
-  return null;
+  // Woodcut: 16th-century hand-laid ivory rag paper with horizontal wire lines + vertical chain lines
+  return makePatternTile(key, 192, 192, (ctx, w, h) => {
+    const rand = seededRand(0x300dc7);
+    ctx.strokeStyle = 'rgba(64, 52, 36, 0.07)';
+    ctx.lineWidth = 1;
+    for (let y = 0; y < h; y += 4) {
+      ctx.beginPath();
+      ctx.moveTo(0, y + 0.5);
+      ctx.lineTo(w, y + 0.5);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(64, 52, 36, 0.10)';
+    for (let x = 24; x < w; x += 48) {
+      ctx.beginPath();
+      ctx.moveTo(x + 0.5, 0);
+      ctx.lineTo(x + 0.5, h);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 420; i++) {
+      ctx.fillStyle = 'rgba(24, 18, 12, 0.05)';
+      ctx.fillRect(rand() * w, rand() * h, 1.3, 1.3);
+    }
+  });
+}
+
+/** Procedural fill pattern for water interiors (woodcut carved waves, blueprint 45° hatch, parchment stipple, watercolor pigment clouds) */
+function getWaterFillPattern(preset: MapStylePreset): HTMLCanvasElement {
+  const key = `waterpat:${preset}`;
+
+  if (preset === 'woodcut') {
+    return makePatternTile(key, 64, 24, (ctx, w, h) => {
+      ctx.fillStyle = '#efe6d2';
+      ctx.fillRect(0, 0, w, h);
+      // Iconic 16th-century carved horizontal undulating woodblock burin water lines
+      ctx.strokeStyle = '#181410';
+      for (let row = 0; row < 4; row++) {
+        const baseY = row * 6 + 3;
+        ctx.lineWidth = row % 2 === 0 ? 1.6 : 1.05;
+        ctx.beginPath();
+        for (let x = 0; x <= w; x += 4) {
+          const wy = baseY + Math.sin(((x + row * 11) / w) * Math.PI * 2) * 1.5;
+          if (x === 0) ctx.moveTo(x, wy);
+          else ctx.lineTo(x, wy);
+        }
+        ctx.stroke();
+      }
+    });
+  }
+
+  if (preset === 'blueprint') {
+    return makePatternTile(key, 24, 24, (ctx, w, h) => {
+      ctx.fillStyle = '#082c5c';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(205, 236, 255, 0.44)';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      for (let i = -h; i < w + h; i += 6) {
+        ctx.moveTo(i, h);
+        ctx.lineTo(i + h, 0);
+      }
+      ctx.stroke();
+    });
+  }
+
+  if (preset === 'watercolor') {
+    return makePatternTile(key, 192, 192, (ctx, w, h) => {
+      const rand = seededRand(0x4a7e99);
+      ctx.fillStyle = '#9ecae0';
+      ctx.fillRect(0, 0, w, h);
+      // Layered wet-on-wet cerulean / Prussian watercolor brush clouds
+      for (let i = 0; i < 56; i++) {
+        const x = rand() * w;
+        const y = rand() * h;
+        const r = 16 + rand() * 40;
+        const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+        const col =
+          i % 3 === 0
+            ? 'rgba(54, 128, 174, 0.32)'
+            : i % 3 === 1
+              ? 'rgba(182, 222, 238, 0.38)'
+              : 'rgba(42, 102, 148, 0.22)';
+        g.addColorStop(0, col);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+    });
+  }
+
+  // Parchment: antique verdigris wash with delicate copperplate horizontal engraved stipple lines
+  return makePatternTile(key, 48, 18, (ctx, w, h) => {
+    ctx.fillStyle = '#cbd6cc';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(74, 58, 38, 0.20)';
+    ctx.lineWidth = 0.7;
+    for (let y = 3; y < h; y += 6) {
+      ctx.beginPath();
+      ctx.moveTo(0, y + 0.5);
+      ctx.lineTo(w * 0.42, y + 0.5);
+      ctx.moveTo(w * 0.58, y + 0.5);
+      ctx.lineTo(w, y + 0.5);
+      ctx.stroke();
+    }
+  });
+}
+
+/** Procedural fill pattern for parks/woods */
+function getParkFillPattern(preset: MapStylePreset): HTMLCanvasElement {
+  const key = `parkpat:${preset}`;
+
+  if (preset === 'woodcut') {
+    return makePatternTile(key, 40, 40, (ctx, w, h) => {
+      ctx.fillStyle = '#e7ddc4';
+      ctx.fillRect(0, 0, w, h);
+      const trees = [
+        [10, 14],
+        [28, 12],
+        [18, 31],
+        [34, 30],
+      ];
+      ctx.strokeStyle = '#1b1712';
+      ctx.lineWidth = 1.15;
+      for (const [tx, ty] of trees) {
+        ctx.beginPath();
+        ctx.moveTo(tx, ty + 4);
+        ctx.lineTo(tx, ty - 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(tx, ty - 4, 3.3, Math.PI * 0.85, Math.PI * 2.15);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(tx - 3.5, ty + 4);
+        ctx.lineTo(tx + 3.5, ty + 4);
+        ctx.stroke();
+      }
+    });
+  }
+
+  if (preset === 'blueprint') {
+    return makePatternTile(key, 20, 20, (ctx, w, h) => {
+      ctx.fillStyle = '#144c8c';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = 'rgba(210, 238, 255, 0.45)';
+      ctx.fillRect(4, 4, 1.4, 1.4);
+      ctx.fillRect(14, 14, 1.4, 1.4);
+      ctx.strokeStyle = 'rgba(200, 232, 255, 0.30)';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.arc(10, 10, 3.5, 0, Math.PI * 2);
+      ctx.stroke();
+    });
+  }
+
+  if (preset === 'watercolor') {
+    return makePatternTile(key, 160, 160, (ctx, w, h) => {
+      const rand = seededRand(0x3a9144);
+      ctx.fillStyle = '#cbe0b4';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 48; i++) {
+        const x = rand() * w;
+        const y = rand() * h;
+        const r = 12 + rand() * 30;
+        const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+        const col =
+          i % 3 === 0
+            ? 'rgba(112, 166, 84, 0.36)'
+            : i % 3 === 1
+              ? 'rgba(186, 202, 108, 0.32)'
+              : 'rgba(78, 132, 68, 0.24)';
+        g.addColorStop(0, col);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+      ctx.strokeStyle = 'rgba(46, 72, 36, 0.24)';
+      ctx.lineWidth = 0.85;
+      for (let i = 0; i < 24; i++) {
+        const tx = rand() * w;
+        const ty = rand() * h;
+        ctx.beginPath();
+        ctx.arc(tx, ty, 3 + rand() * 3.5, 0.2, Math.PI * 1.85);
+        ctx.stroke();
+      }
+    });
+  }
+
+  // Parchment: antique olive-buff wash with delicate engraved deciduous grove tufts
+  return makePatternTile(key, 48, 48, (ctx, w, h) => {
+    ctx.fillStyle = '#dad8b0';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(72, 54, 28, 0.38)';
+    ctx.lineWidth = 0.85;
+    const spots = [
+      [11, 16],
+      [33, 14],
+      [22, 34],
+      [41, 36],
+    ];
+    for (const [tx, ty] of spots) {
+      ctx.beginPath();
+      ctx.arc(tx, ty - 2, 3.6, Math.PI * 0.9, Math.PI * 2.1);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(tx - 1, ty + 3);
+      ctx.lineTo(tx - 1, ty - 1);
+      ctx.moveTo(tx - 3.5, ty + 3.2);
+      ctx.lineTo(tx + 4, ty + 3.2);
+      ctx.stroke();
+    }
+  });
+}
+
+/** Procedural 45° hatching pattern for drafted buildings */
+function getBuildingHatchPattern(preset: MapStylePreset): HTMLCanvasElement {
+  const key = `bldghatch:${preset}`;
+
+  if (preset === 'blueprint') {
+    return makePatternTile(key, 12, 12, (ctx, w, h) => {
+      ctx.fillStyle = 'rgba(28, 102, 184, 0.72)';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(232, 247, 255, 0.65)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      ctx.lineTo(w, 0);
+      ctx.moveTo(-w, h);
+      ctx.lineTo(w, -h);
+      ctx.moveTo(0, h * 2);
+      ctx.lineTo(w * 2, 0);
+      ctx.stroke();
+    });
+  }
+
+  if (preset === 'woodcut') {
+    return makePatternTile(key, 10, 10, (ctx, w, h) => {
+      ctx.fillStyle = '#efe6d2';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#181410';
+      ctx.lineWidth = 1.45;
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      ctx.lineTo(w, 0);
+      ctx.moveTo(-w, h);
+      ctx.lineTo(w, -h);
+      ctx.moveTo(0, h * 2);
+      ctx.lineTo(w * 2, 0);
+      ctx.stroke();
+    });
+  }
+
+  // Parchment: fine sepia quill 45° cross-hatching on warm aged buff
+  return makePatternTile(key, 10, 10, (ctx, w, h) => {
+    ctx.fillStyle = 'rgba(226, 206, 166, 0.88)';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(78, 52, 24, 0.48)';
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    ctx.lineTo(w, 0);
+    ctx.moveTo(-w, h);
+    ctx.lineTo(w, -h);
+    ctx.moveTo(0, h * 2);
+    ctx.lineTo(w * 2, 0);
+    ctx.stroke();
+  });
+}
+
+type RingCoords = Array<[number, number]>;
+type ProjectedRing = Array<[number, number]>;
+
+function extractPolygonRings(geom: GeoJSON.Geometry | null | undefined): RingCoords[] {
+  if (!geom) return [];
+  const rings: RingCoords[] = [];
+  if (geom.type === 'Polygon') {
+    for (const r of geom.coordinates) {
+      if (r.length >= 3) rings.push(r as RingCoords);
+    }
+  } else if (geom.type === 'MultiPolygon') {
+    for (const poly of geom.coordinates) {
+      for (const r of poly) {
+        if (r.length >= 3) rings.push(r as RingCoords);
+      }
+    }
+  }
+  return rings;
+}
+
+function extractLineStrings(geom: GeoJSON.Geometry | null | undefined): RingCoords[] {
+  if (!geom) return [];
+  const lines: RingCoords[] = [];
+  if (geom.type === 'LineString') {
+    if (geom.coordinates.length >= 2) lines.push(geom.coordinates as RingCoords);
+  } else if (geom.type === 'MultiLineString') {
+    for (const l of geom.coordinates) {
+      if (l.length >= 2) lines.push(l as RingCoords);
+    }
+  }
+  return lines;
 }
 
 /**
- * Renders smooth, full-DPI hand-drafted paper grain, grids, and archival borders
- * on top of the antialiased native WebGL map (zero WebGL readback).
+ * Traces a polyline with deterministic world-coordinate organic hand wobble (or crisp
+ * architectural overshoot in blueprint mode) onto ctx.
  */
-export function renderDraftingOverlay(
+function traceHandLine(
   ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  dpr: number,
-  preset: MapStylePreset,
-  scheme: ColorScheme
+  map: MapLibreMap,
+  coords: RingCoords,
+  wobblePx: number,
+  overshootPx = 0,
+  minChordPx = 4
 ): void {
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, w, h);
+  const n = coords.length;
+  if (n < 2) return;
 
-  const isDark = scheme === 'dark';
+  const pts: Array<[number, number, number, number]> = [];
+  for (let i = 0; i < n; i++) {
+    const [lng, lat] = coords[i];
+    const p = map.project([lng, lat]);
+    if (pts.length > 0 && i < n - 1) {
+      const prev = pts[pts.length - 1];
+      if (Math.hypot(p.x - prev[0], p.y - prev[1]) < minChordPx) continue;
+    }
+    pts.push([p.x, p.y, lng, lat]);
+  }
+  if (pts.length < 2) return;
 
-  // 1. Subtle procedural paper / cyanotype / laid-rag texture tile
-  const tile = getPaperTile(preset, scheme);
-  if (tile) {
-    const pat = ctx.createPattern(tile, 'repeat');
-    if (pat) {
-      ctx.save();
-      ctx.fillStyle = pat;
-      ctx.fillRect(0, 0, w, h);
-      ctx.restore();
+  // Apply subtle overshoot at endpoints for fountain pen / blueprint drafting feel
+  if (overshootPx > 0) {
+    const a = pts[0];
+    const b = pts[1];
+    const len0 = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len0 > 6) {
+      const ux = (b[0] - a[0]) / len0;
+      const uy = (b[1] - a[1]) / len0;
+      pts[0] = [a[0] - ux * overshootPx, a[1] - uy * overshootPx, a[2], a[3]];
+    }
+    const y = pts[pts.length - 2];
+    const z = pts[pts.length - 1];
+    const len1 = Math.hypot(z[0] - y[0], z[1] - y[1]);
+    if (len1 > 6) {
+      const ux = (z[0] - y[0]) / len1;
+      const uy = (z[1] - y[1]) / len1;
+      pts[pts.length - 1] = [z[0] + ux * overshootPx, z[1] + uy * overshootPx, z[2], z[3]];
     }
   }
 
-  // 2. Preset-specific archival framing, drafting grids, and paper edge patina
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  if (wobblePx <= 0.05) {
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i][0], pts[i][1]);
+    }
+    return;
+  }
+
+  for (let i = 1; i < pts.length; i++) {
+    const p0 = pts[i - 1];
+    const p1 = pts[i];
+    const dx = p1[0] - p0[0];
+    const dy = p1[1] - p0[1];
+    const dist = Math.hypot(dx, dy);
+    if (dist < 1) continue;
+
+    // Subdivide long straight lines into organic hand-drawn pen chords (~22px)
+    const steps = Math.min(8, Math.max(1, Math.round(dist / 22)));
+    const nx = -dy / dist;
+    const ny = dx / dist;
+    for (let s = 1; s <= steps; s++) {
+      const t0 = (s - 1) / steps;
+      const t1 = s / steps;
+      const tm = (t0 + t1) * 0.5;
+      const mLng = p0[2] + (p1[2] - p0[2]) * tm;
+      const mLat = p0[3] + (p1[3] - p0[3]) * tm;
+      const jitter = (hashGeo(mLng, mLat, s) - 0.5) * 2 * wobblePx;
+      const cx = p0[0] + dx * tm + nx * jitter;
+      const cy = p0[1] + dy * tm + ny * jitter;
+      const ex = p0[0] + dx * t1 + (s < steps ? nx * (hashGeo(mLng, mLat, s + 31) - 0.5) * wobblePx : 0);
+      const ey = p0[1] + dy * t1 + (s < steps ? ny * (hashGeo(mLng, mLat, s + 31) - 0.5) * wobblePx : 0);
+      ctx.quadraticCurveTo(cx, cy, ex, ey);
+    }
+  }
+}
+
+/** Rasterizes all polygon geometries of a layer into a seamless union silhouette mask (zero tile seams!) */
+function fillPolygonUnionMask(
+  maskCtx: CanvasRenderingContext2D,
+  map: MapLibreMap,
+  features: GeoJSON.Feature[],
+  w: number,
+  h: number,
+  scale: number
+): boolean {
+  maskCtx.setTransform(scale, 0, 0, scale, 0, 0);
+  maskCtx.clearRect(0, 0, w, h);
+  if (features.length === 0) return false;
+
+  maskCtx.fillStyle = '#000000';
+  maskCtx.strokeStyle = '#000000';
+  maskCtx.lineWidth = 1.1; // Slight seam seal so adjacent vector tiles fuse cleanly with zero hairline cracks
+  maskCtx.lineJoin = 'round';
+
+  let drewAny = false;
+  for (let i = 0; i < features.length; i++) {
+    const geom = features[i].geometry;
+    if (!geom) continue;
+    const polys =
+      geom.type === 'Polygon'
+        ? [geom.coordinates]
+        : geom.type === 'MultiPolygon'
+          ? geom.coordinates
+          : null;
+    if (!polys) continue;
+
+    for (const poly of polys) {
+      maskCtx.beginPath();
+      let valid = false;
+      for (const ring of poly) {
+        if (ring.length < 3) continue;
+        const p0 = map.project([ring[0][0], ring[0][1]]);
+        maskCtx.moveTo(p0.x, p0.y);
+        for (let k = 1; k < ring.length; k++) {
+          const pk = map.project([ring[k][0], ring[k][1]]);
+          maskCtx.lineTo(pk.x, pk.y);
+        }
+        maskCtx.closePath();
+        valid = true;
+      }
+      if (valid) {
+        maskCtx.fill('evenodd');
+        maskCtx.stroke();
+        drewAny = true;
+      }
+    }
+  }
+  return drewAny;
+}
+
+/**
+ * Draws a crisp seamless silhouette outline (or concentric water ripples / wet watercolor edge)
+ * directly from an offscreen union mask canvas with ZERO internal tile-boundary lines.
+ */
+function compositeSeamlessRegion(
+  ctx: CanvasRenderingContext2D,
+  maskCanvas: HTMLCanvasElement,
+  scratch: HTMLCanvasElement,
+  scratchCtx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  dpr: number,
+  pattern: CanvasPattern | string,
+  outlinePasses: Array<{ color: string; blur: number; offsetPx: number; alpha: number; innerOnly?: boolean }>
+): void {
+  const pw = scratch.width;
+  const ph = scratch.height;
+  const dstW = ctx.canvas.width;
+  const dstH = ctx.canvas.height;
+
+  // 1. Paint pattern/color clipped to exact union silhouette on scratch canvas
+  scratchCtx.setTransform(1, 0, 0, 1, 0, 0);
+  scratchCtx.globalCompositeOperation = 'source-over';
+  scratchCtx.globalAlpha = 1;
+  scratchCtx.clearRect(0, 0, pw, ph);
+  scratchCtx.drawImage(maskCanvas, 0, 0, pw, ph);
+  scratchCtx.globalCompositeOperation = 'source-in';
+  scratchCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  scratchCtx.fillStyle = pattern;
+  scratchCtx.fillRect(0, 0, w, h);
+
+  // Copy filled region onto main canvas at exact full canvas dimensions (100% alignment!)
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(scratch, 0, 0, dstW, dstH);
+  ctx.restore();
+
+  // 2. Seamless silhouette borders / coastal ripples / wet pigment blooms via 8-direction ring dilation
+  for (const pass of outlinePasses) {
+    scratchCtx.setTransform(1, 0, 0, 1, 0, 0);
+    scratchCtx.globalCompositeOperation = 'source-over';
+    scratchCtx.globalAlpha = 1;
+    scratchCtx.clearRect(0, 0, pw, ph);
+
+    const r = pass.offsetPx * dpr;
+    if (pass.innerOnly) {
+      const dirs: Array<[number, number]> = [
+        [r, 0], [-r, 0], [0, r], [0, -r],
+        [r * 0.7, r * 0.7], [-r * 0.7, r * 0.7], [r * 0.7, -r * 0.7], [-r * 0.7, -r * 0.7],
+      ];
+      scratchCtx.fillStyle = pass.color;
+      scratchCtx.fillRect(0, 0, pw, ph);
+      scratchCtx.globalCompositeOperation = 'destination-out';
+      scratchCtx.drawImage(maskCanvas, 0, 0, pw, ph);
+      // Blur/dilate it and mask back to the INSIDE of the original mask (reusing offscreen canvas)
+      const [tempC, tctx] = ensureOffscreen(innerScratchCanvas, pw, ph);
+      innerScratchCanvas = tempC;
+      if (tctx) {
+        tctx.setTransform(1, 0, 0, 1, 0, 0);
+        tctx.globalCompositeOperation = 'source-over';
+        tctx.globalAlpha = 1;
+        tctx.clearRect(0, 0, pw, ph);
+        if (pass.blur > 0) tctx.filter = `blur(${(pass.blur * dpr).toFixed(1)}px)`;
+        for (const [ox, oy] of dirs) {
+          tctx.drawImage(scratch, ox, oy);
+        }
+        tctx.filter = 'none';
+        tctx.globalCompositeOperation = 'destination-in';
+        tctx.drawImage(maskCanvas, 0, 0, pw, ph);
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = pass.alpha;
+        ctx.drawImage(tempC, 0, 0, dstW, dstH);
+        ctx.restore();
+      }
+    } else {
+      // Crisp outer shoreline stroke (dilated mask minus original mask)
+      const dirs: Array<[number, number]> = [
+        [r, 0], [-r, 0], [0, r], [0, -r],
+        [r * 0.72, r * 0.72], [-r * 0.72, r * 0.72], [r * 0.72, -r * 0.72], [-r * 0.72, -r * 0.72],
+      ];
+      for (const [ox, oy] of dirs) {
+        scratchCtx.drawImage(maskCanvas, ox, oy, pw, ph);
+      }
+      scratchCtx.globalCompositeOperation = 'destination-out';
+      scratchCtx.drawImage(maskCanvas, 0, 0, pw, ph);
+      scratchCtx.globalCompositeOperation = 'source-in';
+      scratchCtx.fillStyle = pass.color;
+      scratchCtx.fillRect(0, 0, pw, ph);
+
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = pass.alpha;
+      ctx.drawImage(scratch, 0, 0, dstW, dstH);
+      ctx.restore();
+    }
+  }
+}
+
+function formatDms(val: number, posHem: string, negHem: string): string {
+  const hem = val >= 0 ? posHem : negHem;
+  const abs = Math.abs(val);
+  const d = Math.floor(abs);
+  const m = Math.round((abs - d) * 60);
+  return `${d}°${String(m).padStart(2, '0')}'${hem}`;
+}
+
+function drawCompassRoseParchment(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  ink: string,
+  fillLight: string,
+  accent: string
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // Subtle radiating portolan rhumb lines across the vellum sheet
+  ctx.strokeStyle = ink;
+  ctx.globalAlpha = 0.085;
+  ctx.lineWidth = 0.75;
+  ctx.beginPath();
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI) / 8;
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(a) * 1400, Math.sin(a) * 1400);
+  }
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  // Outer engraved rings
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.74, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.lineWidth = 0.7;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.64, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 8 intercardinal + cardinal points with classic half-black / half-cream copperplate shading
+  for (let i = 0; i < 8; i++) {
+    const ang = (i * Math.PI) / 4 - Math.PI / 2;
+    const isCardinal = i % 2 === 0;
+    const tipR = isCardinal ? r : r * 0.72;
+    const wingR = isCardinal ? r * 0.2 : r * 0.14;
+
+    const tipX = Math.cos(ang) * tipR;
+    const tipY = Math.sin(ang) * tipR;
+    const leftX = Math.cos(ang - 0.34) * wingR;
+    const leftY = Math.sin(ang - 0.34) * wingR;
+    const rightX = Math.cos(ang + 0.34) * wingR;
+    const rightY = Math.sin(ang + 0.34) * wingR;
+
+    // Shaded half
+    ctx.fillStyle = i === 0 ? accent : ink;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(tipX, tipY);
+    ctx.lineTo(rightX, rightY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Light half
+    ctx.fillStyle = fillLight;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(tipX, tipY);
+    ctx.lineTo(leftX, leftY);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(leftX, leftY);
+    ctx.lineTo(tipX, tipY);
+    ctx.lineTo(rightX, rightY);
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  // Engraved N / E / S / W serif letters
+  ctx.fillStyle = ink;
+  ctx.font = '700 10px Georgia, "Palatino Linotype", serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('N', 0, -r - 8);
+  ctx.fillText('S', 0, r + 9);
+  ctx.fillText('E', r + 9, 0);
+  ctx.fillText('W', -r - 9, 0);
+  ctx.restore();
+}
+
+function drawDraftingFrameAndChrome(
+  ctx: CanvasRenderingContext2D,
+  map: MapLibreMap,
+  w: number,
+  h: number,
+  preset: MapStylePreset
+): void {
+  const center = map.getCenter();
+  const zoom = map.getZoom();
+  const metersPerPx =
+    (156543.03392 * Math.max(0.15, Math.cos((center.lat * Math.PI) / 180))) / 2 ** zoom;
+  const approxScale = Math.max(500, Math.round((metersPerPx * 3780) / 500) * 500);
+
   if (preset === 'parchment') {
-    // Soft warm vellum deckle vignette
+    // Aged calfskin vignette + subtle unfolded atlas folio creases
     const grad = ctx.createRadialGradient(
       w * 0.5,
       h * 0.5,
-      Math.min(w, h) * 0.34,
+      Math.min(w, h) * 0.3,
       w * 0.5,
       h * 0.5,
       Math.hypot(w, h) * 0.56
     );
     grad.addColorStop(0, 'rgba(0,0,0,0)');
-    grad.addColorStop(1, isDark ? 'rgba(10, 6, 2, 0.38)' : 'rgba(116, 82, 36, 0.22)');
+    grad.addColorStop(1, 'rgba(116, 74, 24, 0.28)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    if (w > 180 && h > 160) {
-      const ink = isDark ? 'rgba(220, 194, 148, 0.72)' : 'rgba(56, 36, 18, 0.78)';
+    // Subtle book-folio fold creases across center
+    ctx.save();
+    ctx.strokeStyle = 'rgba(92, 60, 22, 0.12)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(Math.round(w * 0.5) + 0.5, 16);
+    ctx.lineTo(Math.round(w * 0.5) + 0.5, h - 16);
+    ctx.moveTo(16, Math.round(h * 0.5) + 0.5);
+    ctx.lineTo(w - 16, Math.round(h * 0.5) + 0.5);
+    ctx.stroke();
+    ctx.restore();
+
+    const ink = 'rgba(54, 34, 14, 0.88)';
+    const cream = '#f4e6c6';
+    const accent = '#9c321e';
+
+    // Ornate 16-point maritime compass rose in bottom-left
+    if (w > 460 && h > 360) {
+      drawCompassRoseParchment(ctx, 74, h - 78, 34, ink, cream, accent);
+    }
+
+    // Double-ruled lat/lon degree neatline border with alternating sepia/ivory bar segments
+    if (w > 220 && h > 180) {
       const m1 = 8;
-      const m2 = 15;
+      const m2 = 17;
       ctx.strokeStyle = ink;
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.6;
       ctx.strokeRect(m1 + 0.5, m1 + 0.5, w - m1 * 2 - 1, h - m1 * 2 - 1);
       ctx.lineWidth = 1;
       ctx.strokeRect(m2 + 0.5, m2 + 0.5, w - m2 * 2 - 1, h - m2 * 2 - 1);
 
-      // Alternating cartographic degree-scale bars along the neatline frame
-      const seg = 36;
-      ctx.fillStyle = ink;
+      const seg = 48;
       for (let x = m2, idx = 0; x < w - m2; x += seg, idx++) {
         const bw = Math.min(seg, w - m2 - x);
-        if (idx % 2 === 0) {
-          ctx.fillRect(x, m1 + 2, bw, m2 - m1 - 3);
-          ctx.fillRect(x, h - m2 + 1, bw, m2 - m1 - 3);
-        }
+        ctx.fillStyle = idx % 2 === 0 ? ink : cream;
+        ctx.fillRect(x, m1 + 1.5, bw, m2 - m1 - 2.5);
+        ctx.fillRect(x, h - m2 + 1, bw, m2 - m1 - 2.5);
       }
       for (let y = m2, idx = 0; y < h - m2; y += seg, idx++) {
         const bh = Math.min(seg, h - m2 - y);
-        if (idx % 2 === 0) {
-          ctx.fillRect(m1 + 2, y, m2 - m1 - 3, bh);
-          ctx.fillRect(w - m2 + 1, y, m2 - m1 - 3, bh);
-        }
+        ctx.fillStyle = idx % 2 === 0 ? ink : cream;
+        ctx.fillRect(m1 + 1.5, y, m2 - m1 - 2.5, bh);
+        ctx.fillRect(w - m2 + 1, y, m2 - m1 - 2.5, bh);
       }
 
-      // Corner square medallions
+      // Live degree graticule ticks along bottom & right neatline
+      ctx.fillStyle = ink;
+      ctx.font = 'italic 600 9.5px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      for (let x = Math.max(120, Math.round(w * 0.25)); x < w - 120; x += Math.max(140, Math.round(w * 0.25))) {
+        const ll = map.unproject([x, h - m2]);
+        ctx.fillText(formatDms(ll.lng, 'E', 'W'), x, h - m2 - 3);
+      }
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      for (let y = Math.max(100, Math.round(h * 0.28)); y < h - 100; y += Math.max(120, Math.round(h * 0.28))) {
+        const ll = map.unproject([w - m2, y]);
+        ctx.fillText(formatDms(ll.lat, 'N', 'S'), w - m2 - 4, y);
+      }
+
+      // Corner medallions
       const corners = [
         [m1, m1],
         [w - m2, m1],
@@ -218,53 +879,50 @@ export function renderDraftingOverlay(
         [w - m2, h - m2],
       ];
       for (const [cx, cy] of corners) {
-        ctx.fillStyle = isDark ? '#241a10' : '#f4e8cd';
+        ctx.fillStyle = cream;
         ctx.fillRect(cx, cy, m2 - m1, m2 - m1);
         ctx.strokeStyle = ink;
         ctx.strokeRect(cx + 0.5, cy + 0.5, m2 - m1 - 1, m2 - m1 - 1);
         ctx.fillStyle = ink;
-        ctx.fillRect(cx + 2.5, cy + 2.5, m2 - m1 - 5, m2 - m1 - 5);
+        ctx.fillRect(cx + 3, cy + 3, m2 - m1 - 6, m2 - m1 - 6);
       }
     }
     return;
   }
 
   if (preset === 'watercolor') {
-    // Soft warm cold-press margin wash
+    // Soft sunlit cold-press deckle wash vignette
     const grad = ctx.createRadialGradient(
       w * 0.5,
       h * 0.5,
-      Math.min(w, h) * 0.38,
+      Math.min(w, h) * 0.36,
       w * 0.5,
       h * 0.5,
       Math.hypot(w, h) * 0.58
     );
     grad.addColorStop(0, 'rgba(0,0,0,0)');
-    grad.addColorStop(1, isDark ? 'rgba(8, 12, 18, 0.30)' : 'rgba(130, 118, 98, 0.14)');
+    grad.addColorStop(1, 'rgba(138, 120, 94, 0.22)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    if (w > 160 && h > 140) {
-      // Hand-inked sketchbook frame with architectural overshot corner strokes
-      const m = 12;
-      const overshoot = 7;
-      ctx.strokeStyle = isDark ? 'rgba(220, 214, 200, 0.55)' : 'rgba(46, 42, 38, 0.62)';
-      ctx.lineWidth = 1.25;
+    if (w > 180 && h > 160) {
+      // Expressive overshot fountain-pen sketchbook margin + faint graphite guide
+      const m = 13;
+      const over = 9;
+      ctx.strokeStyle = 'rgba(42, 36, 32, 0.70)';
+      ctx.lineWidth = 1.35;
       ctx.beginPath();
-      // Top & bottom ruled pen strokes with slight organic breaks
-      ctx.moveTo(m - overshoot, m + 0.5);
-      ctx.lineTo(w - m + overshoot, m + 0.5);
-      ctx.moveTo(m - overshoot, h - m + 0.5);
-      ctx.lineTo(w - m + overshoot, h - m + 0.5);
-      // Left & right ruled pen strokes
-      ctx.moveTo(m + 0.5, m - overshoot);
-      ctx.lineTo(m + 0.5, h - m + overshoot);
-      ctx.moveTo(w - m + 0.5, m - overshoot);
-      ctx.lineTo(w - m + 0.5, h - m + overshoot);
+      ctx.moveTo(m - over, m + 0.5);
+      ctx.lineTo(w - m + over, m + 0.5);
+      ctx.moveTo(m - over, h - m + 0.5);
+      ctx.lineTo(w - m + over, h - m + 0.5);
+      ctx.moveTo(m + 0.5, m - over);
+      ctx.lineTo(m + 0.5, h - m + over);
+      ctx.moveTo(w - m + 0.5, m - over);
+      ctx.lineTo(w - m + 0.5, h - m + over);
       ctx.stroke();
 
-      // Secondary faint graphite inner pencil guide
-      ctx.strokeStyle = isDark ? 'rgba(220, 214, 200, 0.2)' : 'rgba(60, 56, 50, 0.22)';
+      ctx.strokeStyle = 'rgba(56, 50, 44, 0.24)';
       ctx.lineWidth = 0.75;
       ctx.strokeRect(m + 4.5, m + 4.5, w - (m + 4) * 2 - 1, h - (m + 4) * 2 - 1);
     }
@@ -272,137 +930,604 @@ export function renderDraftingOverlay(
   }
 
   if (preset === 'blueprint') {
-    // Crisp technical drafting millimeter + centimeter grid
-    const minorStep = 24;
-    const majorStep = 96;
-    ctx.strokeStyle = isDark ? 'rgba(140, 201, 255, 0.08)' : 'rgba(210, 236, 255, 0.11)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = minorStep; x < w; x += minorStep) {
-      if (x % majorStep === 0) continue;
-      ctx.moveTo(x + 0.5, 0);
-      ctx.lineTo(x + 0.5, h);
-    }
-    for (let y = minorStep; y < h; y += minorStep) {
-      if (y % majorStep === 0) continue;
-      ctx.moveTo(0, y + 0.5);
-      ctx.lineTo(w, y + 0.5);
-    }
-    ctx.stroke();
-
-    ctx.strokeStyle = isDark ? 'rgba(158, 211, 255, 0.18)' : 'rgba(232, 246, 255, 0.22)';
-    ctx.beginPath();
-    for (let x = majorStep; x < w; x += majorStep) {
-      ctx.moveTo(x + 0.5, 0);
-      ctx.lineTo(x + 0.5, h);
-    }
-    for (let y = majorStep; y < h; y += majorStep) {
-      ctx.moveTo(0, y + 0.5);
-      ctx.lineTo(w, y + 0.5);
-    }
-    ctx.stroke();
-
-    if (w > 200 && h > 160) {
-      const lineCol = isDark ? 'rgba(176, 222, 255, 0.72)' : 'rgba(235, 247, 255, 0.82)';
-      const m1 = 8;
-      const m2 = 20;
+    const lineCol = 'rgba(238, 249, 255, 0.92)';
+    const m1 = 8;
+    const m2 = 22;
+    if (w > 220 && h > 180) {
       ctx.strokeStyle = lineCol;
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.7;
       ctx.strokeRect(m1 + 0.5, m1 + 0.5, w - m1 * 2 - 1, h - m1 * 2 - 1);
-      ctx.lineWidth = 1;
+      ctx.lineWidth = 1.0;
       ctx.strokeRect(m2 + 0.5, m2 + 0.5, w - m2 * 2 - 1, h - m2 * 2 - 1);
 
-      // Architectural sheet zone divisions (1..N across top/bottom, A..F along left/right)
       ctx.fillStyle = lineCol;
-      ctx.font = '600 9px "Courier New", Consolas, monospace';
+      ctx.font = '700 9.5px "Courier New", Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-
-      const xZones = Math.max(4, Math.min(8, Math.floor((w - m2 * 2) / 140)));
-      const xSpan = (w - m2 * 2) / xZones;
-      for (let i = 0; i < xZones; i++) {
-        const zX = m2 + i * xSpan;
-        if (i > 0) {
+      const cols = Math.max(4, Math.min(10, Math.round(w / 140)));
+      const rows = Math.max(3, Math.min(6, Math.round(h / 130)));
+      const innerW = w - m2 * 2;
+      const innerH = h - m2 * 2;
+      for (let c = 0; c < cols; c++) {
+        const x0 = m2 + (c * innerW) / cols;
+        const xm = m2 + ((c + 0.5) * innerW) / cols;
+        if (c > 0) {
           ctx.beginPath();
-          ctx.moveTo(zX + 0.5, m1);
-          ctx.lineTo(zX + 0.5, m2);
-          ctx.moveTo(zX + 0.5, h - m2);
-          ctx.lineTo(zX + 0.5, h - m1);
+          ctx.moveTo(x0, m1);
+          ctx.lineTo(x0, m2);
+          ctx.moveTo(x0, h - m2);
+          ctx.lineTo(x0, h - m1);
           ctx.stroke();
         }
-        ctx.fillText(String(i + 1), zX + xSpan / 2, (m1 + m2) / 2);
-        ctx.fillText(String(i + 1), zX + xSpan / 2, h - (m1 + m2) / 2);
+        ctx.fillText(String(c + 1), xm, (m1 + m2) * 0.5 + 0.5);
+        ctx.fillText(String(c + 1), xm, h - (m1 + m2) * 0.5 + 0.5);
+      }
+      for (let r = 0; r < rows; r++) {
+        const y0 = m2 + (r * innerH) / rows;
+        const ym = m2 + ((r + 0.5) * innerH) / rows;
+        const letter = String.fromCharCode(65 + r);
+        if (r > 0) {
+          ctx.beginPath();
+          ctx.moveTo(m1, y0);
+          ctx.lineTo(m2, y0);
+          ctx.moveTo(w - m2, y0);
+          ctx.lineTo(w - m1, y0);
+          ctx.stroke();
+        }
+        ctx.fillText(letter, (m1 + m2) * 0.5, ym);
+        ctx.fillText(letter, w - (m1 + m2) * 0.5, ym);
       }
 
-      const yZones = Math.max(3, Math.min(6, Math.floor((h - m2 * 2) / 140)));
-      const ySpan = (h - m2 * 2) / yZones;
-      for (let i = 0; i < yZones; i++) {
-        const zY = m2 + i * ySpan;
-        const letter = String.fromCharCode(65 + i);
-        if (i > 0) {
-          ctx.beginPath();
-          ctx.moveTo(m1, zY + 0.5);
-          ctx.lineTo(m2, zY + 0.5);
-          ctx.moveTo(w - m2, zY + 0.5);
-          ctx.lineTo(w - m1, zY + 0.5);
-          ctx.stroke();
-        }
-        ctx.fillText(letter, (m1 + m2) / 2, zY + ySpan / 2);
-        ctx.fillText(letter, w - (m1 + m2) / 2, zY + ySpan / 2);
+      // Authentic Architectural Title Block (bottom-right, clear of compass controls)
+      if (w > 460 && h > 300) {
+        const tbW = 224;
+        const tbH = 58;
+        const tbX = w - m2 - tbW - 56;
+        const tbY = h - m2 - tbH - 22;
+        ctx.fillStyle = 'rgba(10, 44, 92, 0.94)';
+        ctx.fillRect(tbX, tbY, tbW, tbH);
+        ctx.strokeStyle = lineCol;
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(tbX + 0.5, tbY + 0.5, tbW - 1, tbH - 1);
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(tbX, tbY + 20);
+        ctx.lineTo(tbX + tbW, tbY + 20);
+        ctx.moveTo(tbX, tbY + 39);
+        ctx.lineTo(tbX + tbW, tbY + 39);
+        ctx.moveTo(tbX + 122, tbY + 20);
+        ctx.lineTo(tbX + 122, tbY + tbH);
+        ctx.stroke();
+
+        ctx.fillStyle = lineCol;
+        ctx.textAlign = 'left';
+        ctx.font = '700 10px "Courier New", Consolas, monospace';
+        ctx.fillText('BITMAPS ARCHITECTURAL PLAN', tbX + 8, tbY + 11);
+        ctx.font = '600 9px "Courier New", Consolas, monospace';
+        ctx.fillText(`SCALE 1:${approxScale.toLocaleString()}`, tbX + 8, tbY + 30);
+        ctx.fillText(`DWG BM-01`, tbX + 129, tbY + 30);
+        ctx.fillText(
+          `${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}`,
+          tbX + 8,
+          tbY + 49
+        );
+        ctx.fillText(`Z${zoom.toFixed(1)} · MERC`, tbX + 129, tbY + 49);
       }
     }
     return;
   }
 
-  if (preset === 'woodcut') {
-    // Subtle letterpress impression border vignette
-    const grad = ctx.createRadialGradient(
-      w * 0.5,
-      h * 0.5,
-      Math.min(w, h) * 0.36,
-      w * 0.5,
-      h * 0.5,
-      Math.hypot(w, h) * 0.56
-    );
-    grad.addColorStop(0, 'rgba(0,0,0,0)');
-    grad.addColorStop(1, isDark ? 'rgba(0, 0, 0, 0.36)' : 'rgba(34, 28, 20, 0.14)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
+  // Woodcut: bold carved double relief woodblock frame with dentil cuts & corner rosettes
+  if (preset === 'woodcut' && w > 200 && h > 160) {
+    const ink = '#181410';
+    const paper = '#efe6d2';
+    const m1 = 7;
+    const m2 = 18;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.2;
+    ctx.strokeRect(m1 + 1.5, m1 + 1.5, w - (m1 + 1.5) * 2, h - (m1 + 1.5) * 2);
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(m2 + 0.5, m2 + 0.5, w - m2 * 2 - 1, h - m2 * 2 - 1);
 
-    if (w > 180 && h > 160) {
-      const ink = isDark ? 'rgba(238, 232, 218, 0.82)' : 'rgba(20, 18, 15, 0.86)';
-      const m1 = 8;
-      const m2 = 16;
-      // Bold outer carved woodblock border + fine inner cut
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 3;
-      ctx.strokeRect(m1 + 1.5, m1 + 1.5, w - m1 * 2 - 3, h - m1 * 2 - 3);
-      ctx.lineWidth = 1;
-      ctx.strokeRect(m2 + 0.5, m2 + 0.5, w - m2 * 2 - 1, h - m2 * 2 - 1);
+    ctx.fillStyle = ink;
+    for (let x = m2 + 4; x < w - m2 - 4; x += 12) {
+      ctx.fillRect(x, m1 + 5, 5, m2 - m1 - 6);
+      ctx.fillRect(x, h - m2 + 1, 5, m2 - m1 - 6);
+    }
+    for (let y = m2 + 4; y < h - m2 - 4; y += 12) {
+      ctx.fillRect(m1 + 5, y, m2 - m1 - 6, 5);
+      ctx.fillRect(w - m2 + 1, y, m2 - m1 - 6, 5);
+    }
 
-      // Decorative carved diamond rosettes in the 4 frame corners
-      const span = m2 - m1;
-      const corners = [
-        [m1, m1],
-        [w - m2, m1],
-        [m1, h - m2],
-        [w - m2, h - m2],
-      ];
-      for (const [cx, cy] of corners) {
-        ctx.fillStyle = isDark ? '#151412' : '#f4efe2';
-        ctx.fillRect(cx, cy, span, span);
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(cx + 0.5, cy + 0.5, span - 1, span - 1);
-        ctx.fillStyle = ink;
-        ctx.beginPath();
-        ctx.moveTo(cx + span / 2, cy + 1.5);
-        ctx.lineTo(cx + span - 1.5, cy + span / 2);
-        ctx.lineTo(cx + span / 2, cy + span - 1.5);
-        ctx.lineTo(cx + 1.5, cy + span / 2);
-        ctx.closePath();
-        ctx.fill();
-      }
+    const corners = [
+      [m1 + 6, m1 + 6],
+      [w - m1 - 6, m1 + 6],
+      [m1 + 6, h - m1 - 6],
+      [w - m1 - 6, h - m1 - 6],
+    ];
+    for (const [cx, cy] of corners) {
+      ctx.fillStyle = ink;
+      ctx.fillRect(cx - 7, cy - 7, 14, 14);
+      ctx.fillStyle = paper;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 5);
+      ctx.lineTo(cx + 5, cy);
+      ctx.lineTo(cx, cy + 5);
+      ctx.lineTo(cx - 5, cy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = ink;
+      ctx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
     }
   }
+}
+
+/**
+ * Full-DPI procedural hand-drafted cartography renderer.
+ * Re-renders live MapLibre OSM vector geometry directly onto physical paper,
+ * watercolor cotton, Prussian cyanotype blueprint, or carved woodblock sheets
+ * with deterministic geographic wobble, seamless coastal silhouettes, hatching,
+ * and studio drafting chrome.
+ */
+export function renderDraftingMap(
+  ctx: CanvasRenderingContext2D,
+  map: MapLibreMap,
+  w: number,
+  h: number,
+  dpr: number,
+  preset: MapStylePreset,
+  _scheme: ColorScheme,
+  route: RouteResult | null = null,
+  fastMode = false
+): void {
+  void _scheme;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // 1. Opaque physical paper / cyanotype medium base (always authentic physical stock!)
+  if (preset === 'parchment') {
+    const bg = ctx.createRadialGradient(w * 0.5, h * 0.5, 40, w * 0.5, h * 0.5, Math.hypot(w, h) * 0.6);
+    bg.addColorStop(0, '#f5e8cb');
+    bg.addColorStop(1, '#e4cf9f');
+    ctx.fillStyle = bg;
+  } else if (preset === 'watercolor') {
+    ctx.fillStyle = '#f8f4e8';
+  } else if (preset === 'blueprint') {
+    const bg = ctx.createRadialGradient(w * 0.5, h * 0.5, 40, w * 0.5, h * 0.5, Math.hypot(w, h) * 0.62);
+    bg.addColorStop(0, '#144c8c');
+    bg.addColorStop(1, '#0b3366');
+    ctx.fillStyle = bg;
+  } else {
+    ctx.fillStyle = '#efe6d2';
+  }
+  ctx.fillRect(0, 0, w, h);
+
+  // Blueprint millimeter + centimeter drafting grid underneath drafted ink
+  if (preset === 'blueprint') {
+    const minor = 24;
+    const major = 96;
+    ctx.strokeStyle = 'rgba(215, 238, 255, 0.12)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (let x = minor; x < w; x += minor) {
+      if (x % major === 0) continue;
+      ctx.moveTo(x + 0.5, 0);
+      ctx.lineTo(x + 0.5, h);
+    }
+    for (let y = minor; y < h; y += minor) {
+      if (y % major === 0) continue;
+      ctx.moveTo(0, y + 0.5);
+      ctx.lineTo(w, y + 0.5);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(232, 246, 255, 0.24)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = major; x < w; x += major) {
+      ctx.moveTo(x + 0.5, 0);
+      ctx.lineTo(x + 0.5, h);
+    }
+    for (let y = major; y < h; y += major) {
+      ctx.moveTo(0, y + 0.5);
+      ctx.lineTo(w, y + 0.5);
+    }
+    ctx.stroke();
+  }
+
+  // 2. Query live OSM features inside the viewport
+  if (map.isStyleLoaded()) {
+    const safeQuery = (layers: string[]): GeoJSON.Feature[] => {
+      const present = layers.filter((id) => Boolean(map.getLayer(id)));
+      if (present.length === 0) return [];
+      try {
+        return map.queryRenderedFeatures({ layers: present }) as unknown as GeoJSON.Feature[];
+      } catch {
+        return [];
+      }
+    };
+
+    const maskScale = fastMode ? Math.min(1, dpr) : Math.min(1.5, dpr);
+    const mw = Math.max(64, Math.round(w * maskScale));
+    const mh = Math.max(64, Math.round(h * maskScale));
+    const [wmCanvas, wmCtx] = ensureOffscreen(waterMaskCanvas, mw, mh);
+    waterMaskCanvas = wmCanvas;
+    const [pmCanvas, pmCtx] = ensureOffscreen(parkMaskCanvas, mw, mh);
+    parkMaskCanvas = pmCanvas;
+    const [scCanvas, scCtx] = ensureOffscreen(scratchCanvas, mw, mh);
+    scratchCanvas = scCanvas;
+
+    // 2a. Seamless Parks / Groves / Foliage Wash
+    const parkFeats = safeQuery(['parks-fill']);
+    if (pmCtx && scCtx && fillPolygonUnionMask(pmCtx, map, parkFeats, w, h, maskScale)) {
+      const parkPat = ctx.createPattern(getParkFillPattern(preset), 'repeat') ?? '#bdd6b3';
+      const parkOutlines =
+        preset === 'watercolor'
+          ? [
+              { color: '#6ea05b', blur: 3.5, offsetPx: 3.5, alpha: 0.48, innerOnly: true },
+              { color: '#3a4c34', blur: 0, offsetPx: 1.0, alpha: 0.42 },
+            ]
+          : preset === 'blueprint'
+            ? [{ color: '#b8e0ff', blur: 0, offsetPx: 1.1, alpha: 0.65 }]
+            : preset === 'woodcut'
+              ? [{ color: '#1b1712', blur: 0, offsetPx: 1.2, alpha: 0.72 }]
+              : [{ color: '#6e5c3a', blur: 0, offsetPx: 1.0, alpha: 0.55 }];
+
+      compositeSeamlessRegion(ctx, pmCanvas, scCanvas, scCtx, w, h, maskScale, parkPat, parkOutlines);
+    }
+
+    // 2b. Seamless Water Silhouette + Signature Coastline Effects (ZERO tile seams!)
+    const waterFeats = safeQuery(['water-fill']);
+    if (wmCtx && scCtx && fillPolygonUnionMask(wmCtx, map, waterFeats, w, h, maskScale)) {
+      const waterPat = ctx.createPattern(getWaterFillPattern(preset), 'repeat') ?? '#a0c4d8';
+      const waterOutlines =
+        preset === 'parchment'
+          ? fastMode
+            ? [{ color: '#4a311a', blur: 0, offsetPx: 1.4, alpha: 0.85 }]
+            : [
+                { color: '#63492d', blur: 0.4, offsetPx: 8.5, alpha: 0.24, innerOnly: true },
+                { color: '#573d22', blur: 0.3, offsetPx: 4.5, alpha: 0.38, innerOnly: true },
+                { color: '#3c2510', blur: 0, offsetPx: 1.6, alpha: 0.90 },
+              ]
+          : preset === 'watercolor'
+            ? fastMode
+              ? [{ color: '#3d6f8f', blur: 0, offsetPx: 1.3, alpha: 0.75 }]
+              : [
+                  { color: '#2e6b94', blur: 4.5, offsetPx: 5.5, alpha: 0.52, innerOnly: true },
+                  { color: '#2f3438', blur: 0, offsetPx: 1.25, alpha: 0.72 },
+                ]
+            : preset === 'blueprint'
+              ? [
+                  { color: '#b2deff', blur: 0, offsetPx: 4.0, alpha: 0.40, innerOnly: true },
+                  { color: '#e8f7ff', blur: 0, offsetPx: 1.5, alpha: 0.94 },
+                ]
+              : [
+                  { color: '#181410', blur: 0, offsetPx: 2.2, alpha: 0.96 },
+                  { color: '#efe6d2', blur: 0, offsetPx: 4.0, alpha: 0.88, innerOnly: true },
+                  { color: '#181410', blur: 0, offsetPx: 5.8, alpha: 0.80, innerOnly: true },
+                ];
+
+      compositeSeamlessRegion(ctx, wmCanvas, scCanvas, scCtx, w, h, maskScale, waterPat, waterOutlines);
+    }
+
+    // 2c. Waterways (rivers & creeks)
+    const waterwayFeats = safeQuery(['waterway-lines']);
+    if (waterwayFeats.length > 0) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle =
+        preset === 'blueprint'
+          ? '#c8e8ff'
+          : preset === 'woodcut'
+            ? '#181410'
+            : preset === 'watercolor'
+              ? '#4d8cb3'
+              : '#4f4030';
+      ctx.lineWidth = preset === 'watercolor' ? 2.4 : 1.4;
+      ctx.beginPath();
+      const wobble = preset === 'blueprint' ? 0 : preset === 'watercolor' ? 1.4 : 1.0;
+      for (let i = 0; i < Math.min(240, waterwayFeats.length); i++) {
+        for (const line of extractLineStrings(waterwayFeats[i].geometry)) {
+          traceHandLine(ctx, map, line, wobble, 0, 5);
+        }
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 2d. Hand-Drafted Buildings across the ENTIRE viewport (high cap + batched paths!)
+    const zoom = map.getZoom();
+    if (zoom >= 13.5) {
+      const bldgFeats = safeQuery(['drafting-buildings', 'decode-buildings-anchor']);
+      if (bldgFeats.length > 0) {
+        const limit = fastMode ? 800 : 3500;
+        const hatchPat =
+          preset !== 'watercolor'
+            ? ctx.createPattern(getBuildingHatchPattern(preset), 'repeat')
+            : null;
+        const wcPalette = [
+          'rgba(206,138,104,0.46)',
+          'rgba(218,176,118,0.46)',
+          'rgba(164,174,192,0.46)',
+          'rgba(196,154,126,0.46)',
+        ];
+
+        ctx.save();
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+
+        const projBuildings: Array<{ proj: ProjectedRing; hIdx: number; large: boolean }> = [];
+        let drawn = 0;
+        for (let i = 0; i < bldgFeats.length && drawn < limit; i++) {
+          const rings = extractPolygonRings(bldgFeats[i].geometry);
+          for (const ring of rings) {
+            if (drawn >= limit) break;
+            const proj: ProjectedRing = [];
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+            for (const [lng, lat] of ring) {
+              const p = map.project([lng, lat]);
+              proj.push([p.x, p.y]);
+              if (p.x < minX) minX = p.x;
+              if (p.x > maxX) maxX = p.x;
+              if (p.y < minY) minY = p.y;
+              if (p.y > maxY) maxY = p.y;
+            }
+            if (maxX < -10 || minX > w + 10 || maxY < -10 || minY > h + 10) continue;
+            if (maxX - minX < 3.5 && maxY - minY < 3.5) continue;
+            drawn++;
+            projBuildings.push({
+              proj,
+              hIdx: Math.floor(hashGeo(ring[0][0], ring[0][1], 7) * wcPalette.length),
+              large: maxX - minX > 16 || maxY - minY > 16,
+            });
+          }
+        }
+
+        // Batched relief shadows for woodcut & watercolor
+        if (preset === 'woodcut' || preset === 'watercolor') {
+          const sh = preset === 'woodcut' ? 2.5 : 2.6;
+          ctx.fillStyle =
+            preset === 'woodcut' ? 'rgba(20, 16, 12, 0.88)' : 'rgba(72, 62, 52, 0.22)';
+          ctx.beginPath();
+          for (const { proj } of projBuildings) {
+            ctx.moveTo(proj[0][0] + sh, proj[0][1] + sh);
+            for (let k = 1; k < proj.length; k++) {
+              ctx.lineTo(proj[k][0] + sh, proj[k][1] + sh);
+            }
+            ctx.closePath();
+          }
+          ctx.fill();
+        }
+
+        if (preset === 'watercolor') {
+          // Batched by 4 watercolor pigment buckets
+          for (let c = 0; c < wcPalette.length; c++) {
+            ctx.fillStyle = wcPalette[c];
+            ctx.beginPath();
+            for (const b of projBuildings) {
+              if (b.hIdx !== c) continue;
+              ctx.moveTo(b.proj[0][0], b.proj[0][1]);
+              for (let k = 1; k < b.proj.length; k++) {
+                ctx.lineTo(b.proj[k][0], b.proj[k][1]);
+              }
+              ctx.closePath();
+            }
+            ctx.fill();
+          }
+          ctx.strokeStyle = 'rgba(44, 36, 30, 0.78)';
+          ctx.lineWidth = 1.05;
+          ctx.beginPath();
+          for (const { proj } of projBuildings) {
+            ctx.moveTo(proj[0][0], proj[0][1]);
+            for (let k = 1; k < proj.length; k++) {
+              ctx.lineTo(proj[k][0], proj[k][1]);
+            }
+            ctx.closePath();
+          }
+          ctx.stroke();
+        } else {
+          // Single batched hatched fill + outline across all buildings!
+          ctx.fillStyle = hatchPat ?? '#cccccc';
+          ctx.strokeStyle =
+            preset === 'blueprint'
+              ? '#eef8ff'
+              : preset === 'woodcut'
+                ? '#16120e'
+                : '#4d351d';
+          ctx.lineWidth = preset === 'woodcut' ? 1.4 : preset === 'blueprint' ? 1.15 : 0.95;
+          ctx.beginPath();
+          for (const { proj } of projBuildings) {
+            ctx.moveTo(proj[0][0], proj[0][1]);
+            for (let k = 1; k < proj.length; k++) {
+              ctx.lineTo(proj[k][0], proj[k][1]);
+            }
+            ctx.closePath();
+          }
+          ctx.fill();
+          ctx.stroke();
+
+          // Architectural blueprint corner construction overshoot ticks on larger structures!
+          if (preset === 'blueprint' && !fastMode) {
+            ctx.strokeStyle = 'rgba(230, 246, 255, 0.52)';
+            ctx.lineWidth = 0.75;
+            ctx.beginPath();
+            const tick = 5.5;
+            for (const { proj, large } of projBuildings) {
+              if (!large) continue;
+              for (let k = 0; k < Math.min(6, proj.length - 1); k++) {
+                const a = proj[k];
+                const b = proj[(k + 1) % proj.length];
+                const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+                if (d < 10) continue;
+                const ux = (b[0] - a[0]) / d;
+                const uy = (b[1] - a[1]) / d;
+                ctx.moveTo(a[0] - ux * tick, a[1] - uy * tick);
+                ctx.lineTo(a[0], a[1]);
+                ctx.moveTo(b[0], b[1]);
+                ctx.lineTo(b[0] + ux * tick, b[1] + uy * tick);
+              }
+            }
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+    }
+
+    // 2e. Boundaries & Rail lines
+    const bndFeats = safeQuery(['boundaries']);
+    if (bndFeats.length > 0) {
+      ctx.save();
+      ctx.strokeStyle =
+        preset === 'blueprint'
+          ? 'rgba(205, 236, 255, 0.75)'
+          : preset === 'parchment'
+            ? 'rgba(148, 48, 30, 0.72)'
+            : preset === 'woodcut'
+              ? 'rgba(28, 22, 16, 0.75)'
+              : 'rgba(98, 86, 74, 0.62)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash(preset === 'blueprint' ? [10, 4, 2, 4] : [6, 4]);
+      ctx.beginPath();
+      for (let i = 0; i < Math.min(140, bndFeats.length); i++) {
+        for (const line of extractLineStrings(bndFeats[i].geometry)) {
+          traceHandLine(ctx, map, line, preset === 'blueprint' ? 0 : 0.9, 0, 8);
+        }
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const railFeats = safeQuery(['railroads']);
+    if (railFeats.length > 0) {
+      ctx.save();
+      ctx.strokeStyle =
+        preset === 'blueprint'
+          ? '#d4eeff'
+          : preset === 'woodcut'
+            ? '#181410'
+            : '#4a3828';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      for (let i = 0; i < Math.min(200, railFeats.length); i++) {
+        for (const line of extractLineStrings(railFeats[i].geometry)) {
+          traceHandLine(ctx, map, line, preset === 'blueprint' ? 0 : 0.55, 0, 6);
+        }
+      }
+      ctx.stroke();
+      ctx.lineWidth = 3.6;
+      ctx.setLineDash([1.5, 6.5]);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 2f. Hand-Drafted Street Network (minor -> major -> highway)
+    const minorFeats = safeQuery(['roads-minor']);
+    const majorFeats = safeQuery(['roads-major']);
+    const hwyFeats = safeQuery(['roads-highway']);
+
+    const roadWobble =
+      preset === 'blueprint' ? 0 : preset === 'watercolor' ? 1.35 : preset === 'woodcut' ? 1.15 : 0.95;
+    const roadOvershoot = preset === 'watercolor' ? 2.5 : preset === 'blueprint' ? 3.0 : 0;
+
+    const strokeRoadGroup = (
+      feats: GeoJSON.Feature[],
+      maxCount: number,
+      casingColor: string | null,
+      casingW: number,
+      coreColor: string,
+      coreW: number,
+      centerDashColor?: string
+    ) => {
+      if (feats.length === 0) return;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      const lim = Math.min(maxCount, feats.length);
+      for (let i = 0; i < lim; i++) {
+        for (const line of extractLineStrings(feats[i].geometry)) {
+          traceHandLine(ctx, map, line, roadWobble, roadOvershoot, fastMode ? 8 : 5);
+        }
+      }
+      if (casingColor && casingW > 0) {
+        ctx.strokeStyle = casingColor;
+        ctx.lineWidth = casingW;
+        ctx.stroke();
+      }
+      ctx.strokeStyle = coreColor;
+      ctx.lineWidth = coreW;
+      ctx.stroke();
+      if (centerDashColor) {
+        ctx.strokeStyle = centerDashColor;
+        ctx.lineWidth = Math.max(0.8, coreW * 0.28);
+        ctx.setLineDash([7, 5]);
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+
+    const minorCap = fastMode ? 320 : 900;
+    const majorCap = fastMode ? 240 : 520;
+    const hwyCap = fastMode ? 180 : 320;
+
+    if (preset === 'parchment') {
+      strokeRoadGroup(minorFeats, minorCap, 'rgba(98, 72, 42, 0.58)', 2.4, '#faf0d6', 1.2);
+      strokeRoadGroup(majorFeats, majorCap, '#4a2e14', 4.6, '#e0b878', 2.5);
+      strokeRoadGroup(hwyFeats, hwyCap, '#361d0b', 6.4, '#b23b24', 3.6);
+    } else if (preset === 'watercolor') {
+      strokeRoadGroup(minorFeats, minorCap, 'rgba(66, 58, 50, 0.45)', 2.2, '#fbf7ee', 1.05);
+      strokeRoadGroup(majorFeats, majorCap, 'rgba(244, 192, 92, 0.58)', 7.8, '#3c342e', 1.5);
+      strokeRoadGroup(hwyFeats, hwyCap, 'rgba(228, 120, 88, 0.60)', 9.6, '#2a2420', 2.1);
+    } else if (preset === 'blueprint') {
+      strokeRoadGroup(minorFeats, minorCap, 'rgba(195, 232, 255, 0.65)', 2.6, '#11427d', 1.1);
+      strokeRoadGroup(majorFeats, majorCap, '#d8f0ff', 5.2, '#10407a', 3.0, 'rgba(235, 248, 255, 0.78)');
+      strokeRoadGroup(hwyFeats, hwyCap, '#ffffff', 7.2, '#155096', 4.4, '#ffffff');
+    } else {
+      strokeRoadGroup(minorFeats, minorCap, '#181410', 2.5, '#efe6d2', 0.9);
+      strokeRoadGroup(majorFeats, majorCap, '#181410', 5.0, '#efe6d2', 2.2);
+      strokeRoadGroup(hwyFeats, hwyCap, '#181410', 7.6, '#efe6d2', 3.8, '#181410');
+    }
+
+    // 2g. Active Turn-by-Turn Route in matching hand-drafted ink
+    if (route && route.geometry.coordinates.length >= 2) {
+      const coords = route.geometry.coordinates as RingCoords;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      traceHandLine(ctx, map, coords, preset === 'blueprint' ? 0 : 1.1, 0, 4);
+      ctx.strokeStyle =
+        preset === 'blueprint' ? '#071d3b' : preset === 'woodcut' ? '#efe6d2' : '#ffffff';
+      ctx.lineWidth = 6.5;
+      ctx.stroke();
+      ctx.strokeStyle =
+        preset === 'blueprint'
+          ? '#ffe46b'
+          : preset === 'parchment'
+            ? '#9c2618'
+            : preset === 'woodcut'
+              ? '#c43422'
+              : '#2d6a4f';
+      ctx.lineWidth = 3.8;
+      if (preset === 'parchment' || preset === 'blueprint') {
+        ctx.setLineDash([10, 6]);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // 3. Physical paper / cyanotype / rag-laid surface grain composited over ALL ink & washes
+  const paperTile = getPaperTextureTile(preset);
+  const pat = ctx.createPattern(paperTile, 'repeat');
+  if (pat) {
+    ctx.save();
+    ctx.fillStyle = pat;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  }
+
+  // 4. Studio framing, compass rose, architectural title block, and degree neatlines
+  drawDraftingFrameAndChrome(ctx, map, w, h, preset);
 }
