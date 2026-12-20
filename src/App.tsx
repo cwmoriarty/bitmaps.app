@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { User } from 'firebase/auth';
 import { CompassRose } from './components/CompassRose';
@@ -11,6 +11,19 @@ import { PixelIcon } from './components/PixelIcon';
 import { PlaceSheet } from './components/PlaceSheet';
 import { SavedDrawer } from './components/SavedDrawer';
 import { SearchBar } from './components/SearchBar';
+
+const QuakeFPSMode = lazy(() =>
+  import('./components/QuakeFPSMode').then((m) => ({ default: m.QuakeFPSMode }))
+);
+const WebQuakeMode = lazy(() =>
+  import('./components/WebQuakeMode').then((m) => ({ default: m.WebQuakeMode }))
+);
+const DoomMode = lazy(() =>
+  import('./components/DoomMode').then((m) => ({ default: m.DoomMode }))
+);
+const SimCity2000Mode = lazy(() =>
+  import('./components/SimCity2000Mode').then((m) => ({ default: m.SimCity2000Mode }))
+);
 import {
   fetchIpGeolocation,
   fetchRoute,
@@ -34,6 +47,9 @@ import { useColorScheme } from './lib/theme';
 import {
   CRT_RESOLUTIONS,
   DISPLAY_MODES,
+  isDraftingPreset,
+  isFlightSimPreset,
+  isInteractiveWorldPreset,
   MAX_RESOLUTION_FOR_DISPLAY,
   type DisplayMode,
   type LngLat,
@@ -71,6 +87,7 @@ function saveLocal<T>(key: string, items: T[]): void {
 
 const VALID_PRESETS: MapStylePreset[] = [
   'tiger',
+  'topo',
   'encarta98',
   'arcinfo',
   'webmaps2005',
@@ -87,6 +104,10 @@ const VALID_PRESETS: MapStylePreset[] = [
   'f15',
   'falcon4',
   'owlfly2',
+  'quakefps',
+  'quake1',
+  'doom1',
+  'simcity2000',
   'pmtiles',
 ];
 
@@ -118,6 +139,8 @@ function readInitialUrlParams() {
   const resParam = params.get('res') as ResolutionMode | null;
   const ansiParam = params.get('ansi');
   const trainsParam = params.get('trains');
+  const slopeParam = params.get('slope');
+  const contoursParam = params.get('contours');
   const rawLat = Number.parseFloat(params.get('lat') ?? '');
   const rawLon = Number.parseFloat(params.get('lon') ?? params.get('lng') ?? '');
   const rawZoom = Number.parseFloat(params.get('z') ?? params.get('zoom') ?? '');
@@ -163,26 +186,35 @@ function readInitialUrlParams() {
     }
   }
 
-  const display: DisplayMode =
-    displayParam && (DISPLAY_MODES as readonly string[]).includes(displayParam)
+  const preset: MapStylePreset =
+    modeParam && VALID_PRESETS.includes(modeParam) ? modeParam : 'tiger';
+  const forceNative = isDraftingPreset(preset);
+
+  const display: DisplayMode = forceNative
+    ? 'native'
+    : displayParam && (DISPLAY_MODES as readonly string[]).includes(displayParam)
       ? displayParam
       : 'vga';
 
-  let res: ResolutionMode = MAX_RESOLUTION_FOR_DISPLAY[display];
-  if (resParam && CRT_RESOLUTIONS.some((r) => r.id === resParam)) {
-    res = resParam as ResolutionMode;
-  } else if ((resParam as string | null) === 'scaled') {
-    res = '640x480';
-  } else if ((resParam as string | null) === 'hd') {
-    res = '1024x768';
+  let res: ResolutionMode = forceNative ? 'native' : MAX_RESOLUTION_FOR_DISPLAY[display];
+  if (!forceNative) {
+    if (resParam && CRT_RESOLUTIONS.some((r) => r.id === resParam)) {
+      res = resParam as ResolutionMode;
+    } else if ((resParam as string | null) === 'scaled') {
+      res = '640x480';
+    } else if ((resParam as string | null) === 'hd') {
+      res = '1024x768';
+    }
   }
 
   return {
-    preset: modeParam && VALID_PRESETS.includes(modeParam) ? modeParam : ('tiger' as MapStylePreset),
+    preset,
     display,
     res,
-    ansi: ansiParam === '1' || ansiParam === 'true',
+    ansi: forceNative ? false : ansiParam === '1' || ansiParam === 'true',
     showTrains,
+    showSlope: slopeParam === '1' || slopeParam === 'true',
+    showContours: contoursParam === '1' || contoursParam === 'true',
     center,
     zoom,
     hasCoords,
@@ -201,6 +233,8 @@ export function App() {
   const [resolutionMode, setResolutionMode] = useState<ResolutionMode>(initialUrl.res);
   const [ansiMode, setAnsiMode] = useState<boolean>(initialUrl.ansi);
   const [showTrainStations, setShowTrainStations] = useState<boolean>(initialUrl.showTrains);
+  const [showSlopeShading, setShowSlopeShading] = useState<boolean>(initialUrl.showSlope);
+  const [showContours, setShowContours] = useState<boolean>(initialUrl.showContours);
   const [pmtilesUrl, setPmtilesUrl] = useState<string>(DEFAULT_PMTILES_URL);
   const [mapCenter, setMapCenter] = useState<LngLat>(initialUrl.center);
   const [mapZoom, setMapZoom] = useState<number>(initialUrl.zoom);
@@ -239,7 +273,22 @@ export function App() {
     setHasInteracted(true);
   }, []);
 
-  // Selecting a graphics adapter (*GA / Mono) defaults CRT resolution to the highest resolution that mode supports
+  // Selecting a Drafting preset overrides Adapter & Resolution to NATIVE (smooth full-DPI rendering)
+  // Selecting TOPO 3DEP also switches to NATIVE for clean hillshade + contours unless user picks another adapter after
+  const handleSelectStylePreset = useCallback((nextPreset: MapStylePreset) => {
+    setStylePreset(nextPreset);
+    if (isDraftingPreset(nextPreset)) {
+      setDisplayMode('native');
+      setResolutionMode('native');
+      setAnsiMode(false);
+    } else if (nextPreset === 'topo') {
+      setDisplayMode('native');
+      setResolutionMode('native');
+      setAnsiMode(false);
+    }
+  }, []);
+
+  // Selecting a graphics adapter (*GA / Mono / Native) defaults resolution to the highest resolution that mode supports
   const handleSelectDisplayMode = useCallback((nextDisplay: DisplayMode) => {
     setDisplayMode(nextDisplay);
     setResolutionMode(MAX_RESOLUTION_FOR_DISPLAY[nextDisplay]);
@@ -383,7 +432,7 @@ export function App() {
   // Sync visual params + target address (q) + LAT/LON/zoom to URL query string
   // Debounces rapid camera updates (250ms) so browser history.replaceState never hits Safari's 100/30s limit
   useEffect(() => {
-    const modeSig = `${stylePreset}|${displayMode}|${resolutionMode}|${ansiMode}|${showTrainStations}|${activeTargetLabel ?? ''}`;
+    const modeSig = `${stylePreset}|${displayMode}|${resolutionMode}|${ansiMode}|${showTrainStations}|${showSlopeShading}|${showContours}|${activeTargetLabel ?? ''}`;
     const isModeChange = modeSig !== lastUrlModeSigRef.current;
     lastUrlModeSigRef.current = modeSig;
 
@@ -393,12 +442,16 @@ export function App() {
       params.delete('zoom');
       params.delete('address');
       params.set('mode', stylePreset);
-      params.set('display', displayMode);
-      params.set('res', resolutionMode);
-      if (ansiMode) params.set('ansi', '1');
+      params.set('display', isDraftingPreset(stylePreset) ? 'native' : displayMode);
+      params.set('res', isDraftingPreset(stylePreset) ? 'native' : resolutionMode);
+      if (ansiMode && !isDraftingPreset(stylePreset)) params.set('ansi', '1');
       else params.delete('ansi');
       if (!showTrainStations) params.set('trains', '0');
       else params.delete('trains');
+      if (showSlopeShading) params.set('slope', '1');
+      else params.delete('slope');
+      if (showContours) params.set('contours', '1');
+      else params.delete('contours');
 
       if (activeTargetLabel) {
         params.set('q', activeTargetLabel);
@@ -432,6 +485,8 @@ export function App() {
     resolutionMode,
     ansiMode,
     showTrainStations,
+    showSlopeShading,
+    showContours,
     activeTargetLabel,
     mapCenter,
     mapZoom,
@@ -666,26 +721,29 @@ export function App() {
 
   const activeManeuver = route?.maneuvers[activeStepIndex];
 
-  const isFlightSimActive =
-    stylePreset === 'flightsim' ||
-    stylePreset === 'battlehawks' ||
-    stylePreset === 'f15' ||
-    stylePreset === 'falcon4' ||
-    stylePreset === 'owlfly2';
+  const isFlightSimActive = isFlightSimPreset(stylePreset);
+  const isWorldSimActive = isInteractiveWorldPreset(stylePreset);
+  const effectiveDisplayMode: DisplayMode = isDraftingPreset(stylePreset) ? 'native' : displayMode;
+  const effectiveResolutionMode: ResolutionMode = isDraftingPreset(stylePreset)
+    ? 'native'
+    : resolutionMode;
+  const effectiveAnsiMode = isDraftingPreset(stylePreset) ? false : ansiMode;
 
   return (
     <div
       className="app-shell"
       data-mode={stylePreset}
-      data-display={displayMode}
-      data-resolution={resolutionMode}
+      data-display={effectiveDisplayMode}
+      data-resolution={effectiveResolutionMode}
     >
       <MapView
         stylePreset={stylePreset}
-        displayMode={displayMode}
-        resolutionMode={resolutionMode}
-        ansiMode={ansiMode}
+        displayMode={effectiveDisplayMode}
+        resolutionMode={effectiveResolutionMode}
+        ansiMode={effectiveAnsiMode}
         showTrainStations={showTrainStations}
+        showSlopeShading={showSlopeShading}
+        showContours={showContours}
         colorScheme={colorScheme}
         pmtilesUrl={pmtilesUrl}
         initialCenter={initialUrl.center}
@@ -731,7 +789,7 @@ export function App() {
       ) : null}
 
       {/* Top-left aligned stack: Search bar + Directions / Place panel directly underneath */}
-      {!isFlightSimActive && (
+      {!isFlightSimActive && !isWorldSimActive && (
         <div className="top-controls">
           {!isNavigating && (
             <SearchBar
@@ -821,7 +879,7 @@ export function App() {
       )}
 
       {/* Pixel-vector cartographic compass rose + zoom buttons: resets tilt & rotation to bird's-eye north-up */}
-      {!isFlightSimActive && (
+      {!isFlightSimActive && !isWorldSimActive && (
         <CompassRose
           mapRef={mapRef}
           showZoomButtons={
@@ -856,6 +914,74 @@ export function App() {
         <OwlFlyHUD mapRef={mapRef} onExit={() => setStylePreset('tiger')} />
       )}
 
+      {/* Interactive 3D & Isometric OSM + 3DEP Game Modes */}
+      {isWorldSimActive && (
+        <Suspense
+          fallback={
+            <div className="game-mode-root">
+              <div className="game-overlay-status">LOADING ENGINE...</div>
+            </div>
+          }
+        >
+          {stylePreset === 'quakefps' && (
+            <QuakeFPSMode
+              mapRef={mapRef}
+              initialCenter={mapCenter}
+              displayMode={effectiveDisplayMode}
+              resolutionMode={effectiveResolutionMode}
+              onSyncCenter={(coords) => setMapCenter(coords)}
+              onOpenDrawer={() => {
+                markInteracted();
+                setDrawerOpen(true);
+              }}
+              onExit={() => setStylePreset('topo')}
+            />
+          )}
+          {stylePreset === 'quake1' && (
+            <WebQuakeMode
+              mapRef={mapRef}
+              initialCenter={mapCenter}
+              displayMode={effectiveDisplayMode}
+              resolutionMode={effectiveResolutionMode}
+              onMoveCenter={(lng, lat) => setMapCenter({ lng, lat })}
+              onOpenMenu={() => {
+                markInteracted();
+                setDrawerOpen(true);
+              }}
+              onExit={() => setStylePreset('topo')}
+            />
+          )}
+          {stylePreset === 'doom1' && (
+            <DoomMode
+              mapRef={mapRef}
+              initialCenter={mapCenter}
+              displayMode={effectiveDisplayMode}
+              resolutionMode={effectiveResolutionMode}
+              onMoveCenter={(lng, lat) => setMapCenter({ lng, lat })}
+              onOpenMenu={() => {
+                markInteracted();
+                setDrawerOpen(true);
+              }}
+              onExit={() => setStylePreset('topo')}
+            />
+          )}
+          {stylePreset === 'simcity2000' && (
+            <SimCity2000Mode
+              mapRef={mapRef}
+              initialCenter={mapCenter}
+              displayMode={effectiveDisplayMode}
+              resolutionMode={effectiveResolutionMode}
+              onMoveCenter={(lng, lat) => setMapCenter({ lng, lat })}
+              onOpenMenu={() => {
+                markInteracted();
+                setDrawerOpen(true);
+              }}
+              onExit={() => setStylePreset('topo')}
+            />
+          )}
+        </Suspense>
+      )}
+
       {/* Saved places & settings drawer */}
       <SavedDrawer
         open={drawerOpen}
@@ -863,10 +989,12 @@ export function App() {
         savedPlaces={savedPlaces}
         recentSearches={recentSearches}
         stylePreset={stylePreset}
-        displayMode={displayMode}
-        resolutionMode={resolutionMode}
-        ansiMode={ansiMode}
+        displayMode={effectiveDisplayMode}
+        resolutionMode={effectiveResolutionMode}
+        ansiMode={effectiveAnsiMode}
         showTrainStations={showTrainStations}
+        showSlopeShading={showSlopeShading}
+        showContours={showContours}
         pmtilesUrl={pmtilesUrl}
         colorScheme={colorScheme}
         onClose={() => setDrawerOpen(false)}
@@ -879,7 +1007,7 @@ export function App() {
           setMapZoom((z) => Math.max(z, 14));
         }}
         onDeleteSavedPlace={handleDeleteSavedPlace}
-        onChangeStylePreset={setStylePreset}
+        onChangeStylePreset={handleSelectStylePreset}
         onChangeDisplayMode={handleSelectDisplayMode}
         onChangeResolutionMode={setResolutionMode}
         onToggleAnsiMode={() => setAnsiMode((a) => !a)}
@@ -894,6 +1022,8 @@ export function App() {
             return next;
           })
         }
+        onToggleSlopeShading={() => setShowSlopeShading((s) => !s)}
+        onToggleContours={() => setShowContours((c) => !c)}
         onChangePmtilesUrl={setPmtilesUrl}
         onToggleColorScheme={toggleColorScheme}
       />

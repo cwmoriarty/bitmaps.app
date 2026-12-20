@@ -38,6 +38,7 @@ function parseLatLonInput(raw: string): Place | null {
 
 const MODE_PLACEHOLDERS: Partial<Record<MapStylePreset, string>> = {
   tiger: 'TIGER/90: Search street, place, station...',
+  topo: 'TOPO 3DEP: Search peak, trail, town...',
   encarta98: 'Encarta 98: Find place in World Atlas...',
   arcinfo: 'Arcplot: LOCATE <place or station>',
   webmaps2005: 'Search Web Maps (e.g. Boston, MA)',

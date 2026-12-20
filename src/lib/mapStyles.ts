@@ -528,93 +528,93 @@ export function getEmulatorPalette(
         };
   }
 
-  // Traditional Hand-Drawn #1: 17th-Century Quill Pen, Iron-Gall Ink & Antiquarian Parchment
+  // Drafting #1: 17th-Century Quill Pen, Iron-Gall Ink & Antiquarian Parchment
   if (preset === 'parchment') {
     return isDark
       ? {
-          bg: '#211911',
-          water: '#172121',
-          waterLine: '#8c7355',
-          park: '#29281c',
-          boundary: '#9b482c',
-          rail: '#756046',
-          transit: '#c84b31',
-          roadMinor: '#634f3a',
-          roadMinorCasing: '#16100a',
-          roadMajor: '#b07d4f',
-          roadMajorCasing: '#120c07',
-          highway: '#c84b31',
-          highwayCasing: '#120c07',
-          label: '#ead7b7',
-          subLabel: '#bfa682',
+          bg: '#231b12',
+          water: '#1a2526',
+          waterLine: '#9c8362',
+          park: '#2c2c1d',
+          boundary: '#a84e32',
+          rail: '#877052',
+          transit: '#d45a3d',
+          roadMinor: '#594836',
+          roadMinorCasing: '#17110a',
+          roadMajor: '#b88958',
+          roadMajorCasing: '#140d07',
+          highway: '#cf5336',
+          highwayCasing: '#140d07',
+          label: '#efe0c2',
+          subLabel: '#c9b28d',
           labelHalo: '#1b140d',
-          routeLine: '#c84b31',
-          routeCasing: '#ead7b7',
+          routeLine: '#d45a3d',
+          routeCasing: '#efe0c2',
         }
       : {
-          bg: '#ebdcb9',
-          water: '#cad0be',
+          bg: '#f4e8cd',
+          water: '#c8d6d2',
           waterLine: '#4a3728',
-          park: '#c8cca8',
-          boundary: '#8c3b2b',
+          park: '#dde0be',
+          boundary: '#8f3926',
           rail: '#4a3728',
           transit: '#8c2d19',
-          roadMinor: '#f5ebd1',
-          roadMinorCasing: '#7a6248',
-          roadMajor: '#c99b66',
-          roadMajorCasing: '#3b2618',
-          highway: '#9b2915',
-          highwayCasing: '#3b2618',
+          roadMinor: '#faf2dd',
+          roadMinorCasing: '#9c8364',
+          roadMajor: '#deb982',
+          roadMajorCasing: '#4a311e',
+          highway: '#b53f28',
+          highwayCasing: '#3b2414',
           label: '#2c1b0e',
-          subLabel: '#543b26',
-          labelHalo: '#f3e7c9',
+          subLabel: '#59402b',
+          labelHalo: '#f7edd5',
           routeLine: '#8c2d19',
-          routeCasing: '#f3e7c9',
+          routeCasing: '#f7edd5',
         };
   }
 
-  // Traditional Hand-Drawn #2: Fountain-Pen Ink & Cold-Press Watercolor Field Sketchbook
+  // Drafting #2: Fountain-Pen Ink & Cold-Press Watercolor Field Sketchbook
   if (preset === 'watercolor') {
     return isDark
       ? {
-          bg: '#191d24',
-          water: '#1f3b54',
-          waterLine: '#d8d2c5',
-          park: '#233b2e',
-          boundary: '#8d99ae',
-          rail: '#a8a296',
-          transit: '#72b5d8',
-          roadMinor: '#333a47',
-          roadMinorCasing: '#0f1217',
-          roadMajor: '#e9c46a',
-          roadMajorCasing: '#111317',
-          highway: '#e76f51',
-          highwayCasing: '#111317',
-          label: '#f2efe9',
-          subLabel: '#c4bfb4',
-          labelHalo: '#14171d',
-          routeLine: '#56ab91',
-          routeCasing: '#111317',
+          bg: '#1b2028',
+          water: '#22425e',
+          waterLine: '#dcd6c8',
+          park: '#264234',
+          boundary: '#92a0b5',
+          rail: '#ada79b',
+          transit: '#79bde0',
+          roadMinor: '#38404f',
+          roadMinorCasing: '#11151b',
+          roadMajor: '#edc872',
+          roadMajorCasing: '#111419',
+          highway: '#eb7657',
+          highwayCasing: '#111419',
+          label: '#f4f1ea',
+          subLabel: '#c9c4b9',
+          labelHalo: '#14181f',
+          routeLine: '#63b89d',
+          routeCasing: '#111419',
         }
       : {
-          bg: '#f7f4eb',
-          water: '#90bed6',
-          waterLine: '#2c2a29',
-          park: '#b5d6a7',
-          boundary: '#6b645c',
-          rail: '#3d3a37',
-          transit: '#285e7a',
+          bg: '#faf6ec',
+          water: '#a5cde0',
+          waterLine: '#383430',
+          park: '#c6dfb7',
+          boundary: '#756d64',
+          rail: '#47433e',
+          transit: '#265c78',
           roadMinor: '#ffffff',
-          roadMinorCasing: '#5c5852',
-          roadMajor: '#efb960',
-          roadMajorCasing: '#2c2a29',
-          highway: '#e07a5f',
-          highwayCasing: '#2c2a29',
+          roadMinorCasing: '#8f887d',
+          roadMajor: '#f4c778',
+          roadMajorCasing: '#3d3732',
+          highway: '#e68468',
+          highwayCasing: '#302b27',
           label: '#23201e',
-          subLabel: '#4a4540',
-          labelHalo: '#faf8f2',
+          subLabel: '#524c46',
+          labelHalo: '#fcfaf4',
           routeLine: '#2d6a4f',
-          routeCasing: '#2c2a29',
+          routeCasing: '#ffffff',
         };
   }
 
@@ -622,42 +622,42 @@ export function getEmulatorPalette(
   if (preset === 'blueprint') {
     return isDark
       ? {
-          bg: '#061a36',
-          water: '#030f22',
-          waterLine: '#8cc9ff',
-          park: '#0b274d',
-          boundary: '#5ca4e6',
-          rail: '#8cc9ff',
+          bg: '#071d3b',
+          water: '#041226',
+          waterLine: '#99d1ff',
+          park: '#0c2b54',
+          boundary: '#66aef0',
+          rail: '#94cdff',
           transit: '#ffffff',
-          roadMinor: '#3d7ab8',
-          roadMajor: '#9ed3ff',
-          roadMajorCasing: '#030d1c',
-          highway: '#eef7ff',
-          highwayCasing: '#030d1c',
-          label: '#eef7ff',
-          subLabel: '#8cc9ff',
-          labelHalo: '#041226',
-          routeLine: '#ffdd66',
-          routeCasing: '#030d1c',
+          roadMinor: '#3e7ec0',
+          roadMajor: '#a6d8ff',
+          roadMajorCasing: '#041021',
+          highway: '#f0f8ff',
+          highwayCasing: '#041021',
+          label: '#f0f8ff',
+          subLabel: '#99d1ff',
+          labelHalo: '#05152b',
+          routeLine: '#ffe066',
+          routeCasing: '#041021',
         }
       : {
-          bg: '#0f3d75',
-          water: '#0a2b57',
-          waterLine: '#c8e6ff',
-          park: '#154b8c',
-          boundary: '#85c1f5',
-          rail: '#b3dcff',
+          bg: '#10407a',
+          water: '#0a2d5c',
+          waterLine: '#d1ebff',
+          park: '#164f94',
+          boundary: '#8cc7fa',
+          rail: '#bae0ff',
           transit: '#ffffff',
-          roadMinor: '#66aee8',
-          roadMajor: '#c9e8ff',
-          roadMajorCasing: '#092447',
+          roadMinor: '#6bb4ed',
+          roadMajor: '#d1ecff',
+          roadMajorCasing: '#09274d',
           highway: '#ffffff',
-          highwayCasing: '#08203f',
+          highwayCasing: '#082242',
           label: '#ffffff',
-          subLabel: '#b8dfff',
-          labelHalo: '#0a2b57',
+          subLabel: '#c4e5ff',
+          labelHalo: '#0a2d5c',
           routeLine: '#ffea75',
-          routeCasing: '#08203f',
+          routeCasing: '#082242',
         };
   }
 
@@ -665,43 +665,89 @@ export function getEmulatorPalette(
   if (preset === 'woodcut') {
     return isDark
       ? {
-          bg: '#141311',
-          water: '#24221e',
-          waterLine: '#ece6d8',
-          park: '#1d1b18',
-          boundary: '#b8b0a0',
-          rail: '#e2dbc9',
-          transit: '#f5efe1',
-          roadMinor: '#8f887a',
-          roadMajor: '#141311',
-          roadMajorCasing: '#ece6d8',
-          highway: '#141311',
+          bg: '#171614',
+          water: '#262420',
+          waterLine: '#eee8da',
+          park: '#201e1a',
+          boundary: '#bdb5a4',
+          rail: '#e5decb',
+          transit: '#f7f1e3',
+          roadMinor: '#736c60',
+          roadMinorCasing: '#171614',
+          roadMajor: '#24221e',
+          roadMajorCasing: '#e8e1d1',
+          highway: '#171614',
           highwayCasing: '#f7f2e6',
-          label: '#f5efe1',
-          subLabel: '#c4bcae',
-          labelHalo: '#141311',
+          label: '#f7f1e3',
+          subLabel: '#ccc4b4',
+          labelHalo: '#171614',
           routeLine: '#e0533c',
-          routeCasing: '#141311',
+          routeCasing: '#171614',
         }
       : {
-          bg: '#f2ede0',
-          water: '#dcd4c0',
-          waterLine: '#141210',
-          park: '#e5decb',
-          boundary: '#2a2622',
-          rail: '#141210',
-          transit: '#141210',
-          roadMinor: '#544e46',
-          roadMinorCasing: '#f2ede0',
-          roadMajor: '#f2ede0',
-          roadMajorCasing: '#141210',
-          highway: '#f2ede0',
+          bg: '#f4efe2',
+          water: '#ded6c3',
+          waterLine: '#171512',
+          park: '#e7e0ce',
+          boundary: '#332e28',
+          rail: '#1c1916',
+          transit: '#171512',
+          roadMinor: '#8a8275',
+          roadMinorCasing: '#f4efe2',
+          roadMajor: '#f4efe2',
+          roadMajorCasing: '#1c1916',
+          highway: '#f4efe2',
           highwayCasing: '#141210',
-          label: '#110f0d',
-          subLabel: '#36312b',
-          labelHalo: '#f2ede0',
-          routeLine: '#8f1d14',
-          routeCasing: '#f2ede0',
+          label: '#141210',
+          subLabel: '#3d3730',
+          labelHalo: '#f4efe2',
+          routeLine: '#9e241b',
+          routeCasing: '#f4efe2',
+        };
+  }
+
+  // Backcountry USGS 3DEP / CalTopo-style Topo Sheet
+  if (preset === 'topo') {
+    return isDark
+      ? {
+          bg: '#161b17',
+          water: '#15324a',
+          waterLine: '#5ea5d6',
+          park: '#1b2e21',
+          boundary: '#c98a5b',
+          rail: '#9ba39c',
+          transit: '#74c69d',
+          roadMinor: '#47544a',
+          roadMinorCasing: '#0f1310',
+          roadMajor: '#d1a366',
+          roadMajorCasing: '#0f1310',
+          highway: '#d95d4c',
+          highwayCasing: '#0f1310',
+          label: '#edf2ee',
+          subLabel: '#a8b8ac',
+          labelHalo: '#111612',
+          routeLine: '#74c69d',
+          routeCasing: '#0c1f17',
+        }
+      : {
+          bg: '#f4f2e8',
+          water: '#b5d6eb',
+          waterLine: '#2d76ab',
+          park: '#d5e6cc',
+          boundary: '#8c5a3c',
+          rail: '#4a4742',
+          transit: '#2d6a4f',
+          roadMinor: '#ffffff',
+          roadMinorCasing: '#b3ada0',
+          roadMajor: '#f2cf83',
+          roadMajorCasing: '#6e5e44',
+          highway: '#d9534f',
+          highwayCasing: '#5c2220',
+          label: '#1d241f',
+          subLabel: '#45544a',
+          labelHalo: '#f7f5ec',
+          routeLine: '#2d6a4f',
+          routeCasing: '#ffffff',
         };
   }
 
@@ -915,13 +961,17 @@ export function resolveMapStyle(
   resolutionMode: ResolutionMode = '640x480'
 ): StyleSpecification {
   const p = getEmulatorPalette(preset, displayMode, scheme);
+  const isNativeSmooth = displayMode === 'native';
   const targetRatio = getTargetPixelRatio(displayMode, resolutionMode, preset);
   const lodBias = getResolutionLodBias(resolutionMode);
-  // MapLibre multiplies CSS line-width by pixelRatio, so scaling by (1 / targetRatio)
-  // ensures 1-unit lines always render at >= 1.08 full framebuffer pixels (zero subpixel fade).
-  const px = 1 / targetRatio;
+  // In retro pixel modes, scale CSS widths by (1 / targetRatio) so 1-unit lines cover >= 1.08 framebuffer blocks.
+  // In native smooth mode, use natural CSS pixel widths rendered crisply at full device DPR.
+  const px = isNativeSmooth ? 1 : 1 / targetRatio;
   const pxW = (blocks: number) => Number((blocks * px).toFixed(2));
-  const sharpLineLayout = { 'line-cap': 'square', 'line-join': 'miter' } as const;
+  const sharpLineLayout = isNativeSmooth
+    ? ({ 'line-cap': 'round', 'line-join': 'round' } as const)
+    : ({ 'line-cap': 'square', 'line-join': 'miter' } as const);
+  const fillAntialias = isNativeSmooth;
   const usePMTiles = preset === 'pmtiles' && pmtilesUrl.trim().length > 0;
 
   if (usePMTiles) {
@@ -983,12 +1033,35 @@ export function resolveMapStyle(
       type: 'fill',
       source: 'openmaptiles',
       'source-layer': 'water',
-      paint: { 'fill-color': p.water, 'fill-antialias': false },
+      paint: { 'fill-color': p.water, 'fill-antialias': fillAntialias },
     });
 
     // Hand-drawn concentric copperplate/quill coastal water-lining ripples for Quill & Parchment
     if (preset === 'parchment' && !isHardwareIndexed) {
       layers.push(
+        {
+          id: 'water-lining-outer-2',
+          type: 'line',
+          source: 'openmaptiles',
+          'source-layer': 'water',
+          layout: sharpLineLayout,
+          paint: {
+            'line-color': scheme === 'dark' ? '#4a3d2d' : '#9c8a70',
+            'line-width': pxW(8.5),
+            'line-opacity': isNativeSmooth ? 0.45 : 1,
+          },
+        },
+        {
+          id: 'water-lining-gap-2',
+          type: 'line',
+          source: 'openmaptiles',
+          'source-layer': 'water',
+          layout: sharpLineLayout,
+          paint: {
+            'line-color': p.water,
+            'line-width': pxW(6.5),
+          },
+        },
         {
           id: 'water-lining-outer',
           type: 'line',
@@ -996,8 +1069,9 @@ export function resolveMapStyle(
           'source-layer': 'water',
           layout: sharpLineLayout,
           paint: {
-            'line-color': scheme === 'dark' ? '#5c4b37' : '#857056',
-            'line-width': pxW(5.2),
+            'line-color': scheme === 'dark' ? '#6b563e' : '#7d674d',
+            'line-width': pxW(4.5),
+            'line-opacity': isNativeSmooth ? 0.65 : 1,
           },
         },
         {
@@ -1008,7 +1082,7 @@ export function resolveMapStyle(
           layout: sharpLineLayout,
           paint: {
             'line-color': p.water,
-            'line-width': pxW(3.3),
+            'line-width': pxW(2.8),
           },
         }
       );
@@ -1016,17 +1090,33 @@ export function resolveMapStyle(
 
     // Hand-drawn wet-on-wet watercolor pigment pooling along shorelines for Ink & Watercolor
     if (preset === 'watercolor' && !isHardwareIndexed) {
-      layers.push({
-        id: 'water-pigment-edge',
-        type: 'line',
-        source: 'openmaptiles',
-        'source-layer': 'water',
-        layout: sharpLineLayout,
-        paint: {
-          'line-color': scheme === 'dark' ? '#2d597d' : '#659db8',
-          'line-width': pxW(3.8),
+      layers.push(
+        {
+          id: 'water-pigment-wash',
+          type: 'line',
+          source: 'openmaptiles',
+          'source-layer': 'water',
+          layout: sharpLineLayout,
+          paint: {
+            'line-color': scheme === 'dark' ? '#36688f' : '#73abca',
+            'line-width': pxW(7.0),
+            'line-opacity': isNativeSmooth ? 0.35 : 0.7,
+            ...(isNativeSmooth ? { 'line-blur': 2.5 } : {}),
+          },
         },
-      });
+        {
+          id: 'water-pigment-edge',
+          type: 'line',
+          source: 'openmaptiles',
+          'source-layer': 'water',
+          layout: sharpLineLayout,
+          paint: {
+            'line-color': scheme === 'dark' ? '#2d597d' : '#5e96b5',
+            'line-width': pxW(3.0),
+            'line-opacity': isNativeSmooth ? 0.65 : 1,
+          },
+        }
+      );
     }
 
     // Architectural blueprint double-offset dashed shoreline contour
@@ -1127,9 +1217,66 @@ export function resolveMapStyle(
       paint: {
         'fill-color': p.park,
         'fill-opacity': 1,
-        'fill-antialias': false,
+        'fill-antialias': fillAntialias,
       },
     });
+    // Subtle architectural building footprints in Drafting, Topo, and Native modes at high zoom
+    if (
+      isNativeSmooth ||
+      preset === 'parchment' ||
+      preset === 'watercolor' ||
+      preset === 'blueprint' ||
+      preset === 'woodcut' ||
+      preset === 'topo'
+    ) {
+      const bldgFill =
+        preset === 'parchment'
+          ? scheme === 'dark'
+            ? '#33281c'
+            : '#e6d6b3'
+          : preset === 'watercolor'
+            ? scheme === 'dark'
+              ? '#262d38'
+              : '#ede6d8'
+            : preset === 'blueprint'
+              ? scheme === 'dark'
+                ? '#0d2e5c'
+                : '#19549c'
+              : preset === 'woodcut'
+                ? scheme === 'dark'
+                  ? '#2b2824'
+                  : '#dfd7c5'
+                : scheme === 'dark'
+                  ? '#1a241f'
+                  : '#e5e2d8';
+      const bldgOutline =
+        preset === 'blueprint'
+          ? scheme === 'dark'
+            ? '#4d8fd1'
+            : '#7ec0f5'
+          : preset === 'woodcut'
+            ? p.waterLine
+            : preset === 'parchment'
+              ? scheme === 'dark'
+                ? '#5c4832'
+                : '#b59d78'
+              : scheme === 'dark'
+                ? '#2d3b33'
+                : '#cbc5b8';
+      layers.push({
+        id: 'drafting-buildings',
+        type: 'fill',
+        source: 'openmaptiles',
+        'source-layer': 'building',
+        minzoom: 13.5,
+        paint: {
+          'fill-color': bldgFill,
+          'fill-outline-color': bldgOutline,
+          'fill-opacity': isNativeSmooth ? 0.85 : 0.7,
+          'fill-antialias': fillAntialias,
+        },
+      });
+    }
     if (
       (preset === 'parchment' ||
         preset === 'watercolor' ||
@@ -1233,6 +1380,7 @@ export function resolveMapStyle(
     preset === 'webmaps2005' ||
     preset === 'streetatlas' ||
     preset === 'indash99' ||
+    preset === 'topo' ||
     preset === 'parchment' ||
     preset === 'watercolor' ||
     preset === 'blueprint' ||
@@ -1403,8 +1551,16 @@ export function resolveMapStyle(
     });
   }
 
-  // Anchor layers so MapLibre decodes place/poi/aerodrome_label for 1-bit post-scale labels & major stations
+  // Anchor layers so MapLibre decodes place/poi/aerodrome_label/building for labels & 3D game modes
   layers.push(
+    {
+      id: 'decode-buildings-anchor',
+      type: 'fill',
+      source: 'openmaptiles',
+      'source-layer': 'building',
+      minzoom: 12,
+      paint: { 'fill-opacity': 0 },
+    },
     {
       id: 'decode-places-anchor',
       type: 'circle',

@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>bitmaps.app - Quake 1 Engine (WebQuake GPLv2)</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #14100d;
+    color: #d8c29a;
+    font-family: monospace;
+  }
+  canvas#mainwindow {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100vw;
+    height: 100vh;
+    display: none;
+    image-rendering: pixelated;
+    cursor: crosshair;
+  }
+  #progress {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #e6c67c;
+  }
+  #loading, #end {
+    display: none;
+  }
+</style>
+</head>
+<body>
+<span id="progress">Initializing Quake 1 Engine...</span>
+<div id="end"><span id="end1"></span><span id="end2"></span></div>
+<canvas id="mainwindow"></canvas>
+<img id="loading" alt="Loading">
+
+<!-- Triang3l/WebQuake (GPLv2, see GNU.md) -->
+<script src="engine/CDAudio.js"></script>
+<script src="engine/Chase.js"></script>
+<script src="engine/CL.js"></script>
+<script src="engine/Cmd.js"></script>
+<script src="engine/COM.js"></script>
+<script src="engine/Console.js"></script>
+<script src="engine/CRC.js"></script>
+<script src="engine/Cvar.js"></script>
+<script src="engine/Def.js"></script>
+<script src="engine/Draw.js"></script>
+<script src="engine/ED.js"></script>
+<script src="engine/GL.js"></script>
+<script src="engine/Host.js"></script>
+<script src="engine/IN.js"></script>
+<script src="engine/Key.js"></script>
+<script src="engine/M.js"></script>
+<script src="engine/Mod.js"></script>
+<script src="engine/MSG.js"></script>
+<script src="engine/NET.js"></script>
+<script src="engine/NET_Loop.js"></script>
+<script src="engine/NET_WEBS.js"></script>
+<script src="engine/PF.js"></script>
+<script src="engine/PR.js"></script>
+<script src="engine/Protocol.js"></script>
+<script src="engine/Q.js"></script>
+<script src="engine/R.js"></script>
+<script src="engine/S.js"></script>
+<script src="engine/Sbar.js"></script>
+<script src="engine/SCR.js"></script>
+<script src="engine/SV.js"></script>
+<script src="engine/Sys.js"></script>
+<script src="engine/SZ.js"></script>
+<script src="engine/V.js"></script>
+<script src="engine/Vec.js"></script>
+<script src="engine/VID.js"></script>
+<script src="engine/W.js"></script>
+
+<!-- WebQuake WebGL Shaders -->
+<script type="x-shader/x-vertex" id="vshAlias">
+uniform vec3 uOrigin;
+uniform mat3 uAngles;
+uniform vec3 uViewOrigin;
+uniform mat3 uViewAngles;
+uniform mat4 uPerspective;
+uniform vec3 uLightVec;
+attribute vec3 aPosition;
+attribute vec3 aNormal;
+attribute vec2 aTexCoord;
+varying vec2 vTexCoord;
+varying float vLightDot;
+void main(void)
+{
+	vec3 position = uViewAngles * (uAngles * aPosition + uOrigin - uViewOrigin);
+	gl_Position = uPerspective * vec4(position.xz, -position.y, 1.0);
+	vTexCoord = aTexCoord;
+	vLightDot = dot(aNormal, uLightVec);
+}
+</script>
+<script type="x-shader/x-fragment" id="fshAlias">
+precision mediump float;
+uniform float uGamma;
+uniform float uAmbientLight;
+uniform float uShadeLight;
+uniform sampler2D tTexture;
+varying vec2 vTexCoord;
+varying float vLightDot;
+void main(void)
+{
+	vec4 texture = texture2D(tTexture, vTexCoord);
+	gl_FragColor = vec4(texture.rgb * mix(1.0, vLightDot * uShadeLight + uAmbientLight, texture.a), 1.0);
+	gl_FragColor.r = pow(gl_FragColor.r, uGamma);
+	gl_FragColor.g = pow(gl_FragColor.g, uGamma);
+	gl_FragColor.b = pow(gl_FragColor.b, uGamma);
+}
+</script>
+<script type="x-shader/x-vertex" id="vshBrush">
+uniform vec3 uOrigin;
+uniform mat3 uAngles;
+uniform vec3 uViewOrigin;
+uniform mat3 uViewAngles;
+uniform mat4 uPerspective;
+attribute vec3 aPosition;
+attribute vec4 aTexCoord;
+attribute vec4 aLightStyle;
+varying vec4 vTexCoord;
+varying vec4 vLightStyle;
+void main(void)
+{
+	vec3 position = uViewAngles * (uAngles * aPosition + uOrigin - uViewOrigin);
+	gl_Position = uPerspective * vec4(position.xz, -position.y, 1.0);
+	vTexCoord = aTexCoord;
+	vLightStyle = aLightStyle;
+}
+</script>
+<script type="x-shader/x-fragment" id="fshBrush">
+precision mediump float;
+uniform float uGamma;
+uniform sampler2D tTexture;
+uniform sampler2D tLightmap;
+uniform sampler2D tDlight;
+uniform sampler2D tLightStyle;
+varying vec4 vTexCoord;
+varying vec4 vLightStyle;
+void main(void)
+{
+	vec4 texture = texture2D(tTexture, vTexCoord.xy);
+	gl_FragColor = vec4(texture.rgb *
+		mix(1.0, dot(texture2D(tLightmap, vTexCoord.zw), vec4(
+			texture2D(tLightStyle, vec2(vLightStyle.x, 0.0)).a,
+			texture2D(tLightStyle, vec2(vLightStyle.y, 0.0)).a,
+			texture2D(tLightStyle, vec2(vLightStyle.z, 0.0)).a,
+			texture2D(tLightStyle, vec2(vLightStyle.w, 0.0)).a)
+		* 43.828125) + texture2D(tDlight, vTexCoord.zw).a, texture.a), 1.0);
+	gl_FragColor.r = pow(gl_FragColor.r, uGamma);
+	gl_FragColor.g = pow(gl_FragColor.g, uGamma);
+	gl_FragColor.b = pow(gl_FragColor.b, uGamma);
+}
+</script>
+<script type="x-shader/x-vertex" id="vshCharacter">
+uniform vec2 uCharacter;
+uniform vec2 uDest;
+uniform mat4 uOrtho;
+attribute vec2 aPosition;
+varying vec2 vTexCoord;
+void main(void)
+{
+	gl_Position = uOrtho * vec4(aPosition * 8.0 + uDest, 0.0, 1.0);
+	vTexCoord = (aPosition + uCharacter) * 0.0625;
+}
+</script>
+<script type="x-shader/x-fragment" id="fshCharacter">
+precision mediump float;
+uniform sampler2D tTexture;
+varying vec2 vTexCoord;
+void main(void)
+{
+	gl_FragColor = texture2D(tTexture, vTexCoord);
+}
+</script>
+<script type="x-shader/x-vertex" id="vshDlight">
+uniform vec3 uOrigin;
+uniform vec3 uViewOrigin;
+uniform mat3 uViewAngles;
+uniform mat4 uPerspective;
+uniform float uRadius;
+attribute vec3 aPosition;
+varying float vAlpha;
+void main(void)
+{
+	vec3 position = aPosition * 0.35 * uRadius + uViewAngles * (uOrigin - uViewOrigin);
+	gl_Position = uPerspective * vec4(position.xz, -position.y, 1.0);
+	vAlpha = aPosition.y * -0.2;
+}
+</script>
+<script type="x-shader/x-fragment" id="fshDlight">
+precision mediump float;
+uniform float uGamma;
+varying float vAlpha;
+void main(void)
+{
+	gl_FragColor = vec4(pow(1.0, uGamma), pow(0.5, uGamma), 0.0, vAlpha);
+}
+</script>
+<script type="x-shader/x-vertex" id="vshFill">
+uniform mat4 uOrtho;
+attribute vec2 aPosition;
+attribute vec4 aColor;
+varying vec4 vColor;
+void main(void)
+{
+	gl_Position = uOrtho * vec4(aPosition, 0.0, 1.0);
+	vColor = aColor;
+}
+</script>
+<script type="x-shader/x-fragment" id="fshFill">
+precision mediump float;
+varying vec4 vColor;
+void main(void)
+{
+	gl_FragColor = vColor;
+}
+</script>
+<script type="x-shader/x-vertex" id="vshParticle">
+uniform vec3 uViewOrigin;
+uniform mat3 uViewAngles;
+uniform mat4 uPerspective;
+uniform float uScale;
+attribute vec3 aOrigin;
+attribute vec2 aCoord;
+attribute float aScale;
+attribute vec3 aColor;
+varying vec2 vCoord;
+varying vec3 vColor;
+void main(void)
+{
+	vec2 point = aCoord * aScale;
+	vec3 position = vec3(point.x, 0.0, point.y) + uViewAngles * (aOrigin - uViewOrigin);
+	gl_Position = uPerspective * vec4(position.xz, -position.y, 1.0);
+	vCoord = aCoord;
+	vColor = aColor;
+}
+</script>
+<script type="x-shader/x-fragment" id="fshParticle">
+precision mediump float;
+uniform float uGamma;
+varying vec2 vCoord;
+varying vec3 vColor;
+void main(void)
+{
+	gl_FragColor = vec4(vColor, 1.0 - smoothstep(0.75, 1.0, length(vCoord)));
+	gl_FragColor.r = pow(gl_FragColor.r, uGamma);
+	gl_FragColor.g = pow(gl_FragColor.g, uGamma);
+	gl_FragColor.b = pow(gl_FragColor.b, uGamma);
+}
+</script>
+<script type="x-shader/x-vertex" id="vshPic">
+uniform mat4 uOrtho;
+attribute vec2 aPosition;
+attribute vec2 aTexCoord;
+varying vec2 vTexCoord;
+void main(void)
+{
+	gl_Position = uOrtho * vec4(aPosition, 0.0, 1.0);
+	vTexCoord = aTexCoord;
+}
+</script>
+<script type="x-shader/x-fragment" id="fshPic">
+precision mediump float;
+uniform sampler2D tTexture;
+varying vec2 vTexCoord;
+void main(void)
+{
+	gl_FragColor = texture2D(tTexture, vTexCoord);
+}
+</script>
+<script type="x-shader/x-vertex" id="vshPicTranslate">
+uniform mat4 uOrtho;
+attribute vec2 aPosition;
+attribute vec2 aTexCoord;
+varying vec2 vTexCoord;
+void main(void)
+{
+	gl_Position = uOrtho * vec4(aPosition, 0.0, 1.0);
+	vTexCoord = aTexCoord;
+}
+</script>
+<script type="x-shader/x-fragment" id="fshPicTranslate">
+precision mediump float;
+uniform vec3 uTop;
+uniform vec3 uBottom;
+uniform sampler2D tTexture;
+uniform sampler2D tTrans;
+varying vec2 vTexCoord;
+void main(void)
+{
+	vec4 texture = texture2D(tTexture, vTexCoord);
+	vec4 trans = texture2D(tTrans, vTexCoord);
+	gl_FragColor = vec4(mix(mix(texture.rgb, uTop * trans.x, trans.y), uBottom * trans.z, trans.w), texture.a);
+}
+</script>
+<script type="x-shader/x-vertex" id="vshPlayer">
+uniform vec3 uOrigin;
+uniform mat3 uAngles;
+uniform vec3 uViewOrigin;
+uniform mat3 uViewAngles;
+uniform mat4 uPerspective;
+uniform vec3 uLightVec;
+attribute vec3 aPosition;
+attribute vec3 aNormal;
+attribute vec2 aTexCoord;
+varying vec2 vTexCoord;
+varying float vLightDot;
+void main(void)
+{
+	vec3 position = uViewAngles * (uAngles * aPosition + uOrigin - uViewOrigin);
+	gl_Position = uPerspective * vec4(position.xz, -position.y, 1.0);
+	vTexCoord = aTexCoord;
+	vLightDot = dot(aNormal, uLightVec);
+}
+</script>
+<script type="x-shader/x-fragment" id="fshPlayer">
+precision mediump float;
+uniform float uGamma;
+uniform float uAmbientLight;
+uniform float uShadeLight;
+uniform vec3 uTop;
+uniform vec3 uBottom;
+uniform sampler2D tTexture;
+uniform sampler2D tPlayer;
+varying vec2 vTexCoord;
+varying float vLightDot;
+void main(void)
+{
+	vec4 texture = texture2D(tTexture, vTexCoord);
+	vec4 player = texture2D(tPlayer, vTexCoord);
+	gl_FragColor = vec4(
+		mix(mix(texture.rgb, uTop * (1.0 / 191.25) * player.x, player.y), uBottom * (1.0 / 191.25) * player.z, player.w)
+		* mix(1.0, vLightDot * uShadeLight + uAmbientLight, texture.a), 1.0);
+	gl_FragColor.r = pow(gl_FragColor.r, uGamma);
+	gl_FragColor.g = pow(gl_FragColor.g, uGamma);
+	gl_FragColor.b = pow(gl_FragColor.b, uGamma);
+}
+</script>
+<script type="x-shader/x-vertex" id="vshSky">
+uniform mat3 uViewAngles;
+uniform mat4 uPerspective;
+uniform vec3 uScale;
+attribute vec3 aPosition;
+varying vec2 vTexCoord;
+void main(void)
+{
+	vec3 position = uViewAngles * (aPosition * uScale * 18918.0);
+	gl_Position = uPerspective * vec4(position.xz, -position.y, 1.0);
+	vTexCoord = aPosition.xy * uScale.xy * 1.5;
+}
+</script>
+<script type="x-shader/x-fragment" id="fshSky">
+precision mediump float;
+uniform float uGamma;
+uniform vec2 uTime;
+uniform sampler2D tSolid;
+uniform sampler2D tAlpha;
+varying vec2 vTexCoord;
+void main(void)
+{
+	vec4 alpha = texture2D(tAlpha, vTexCoord + uTime.x);
+	gl_FragColor = vec4(mix(texture2D(tSolid, vTexCoord + uTime.y).rgb, alpha.rgb, alpha.a), 1.0);
+	gl_FragColor.r = pow(gl_FragColor.r, uGamma);
+	gl_FragColor.g = pow(gl_FragColor.g, uGamma);
+	gl_FragColor.b = pow(gl_FragColor.b, uGamma);
+}
+</script>
+<script type="x-shader/x-vertex" id="vshSkyChain">
+uniform vec3 uViewOrigin;
+uniform mat3 uViewAngles;
+uniform mat4 uPerspective;
+attribute vec3 aPosition;
+void main(void)
+{
+	vec3 position = uViewAngles * (aPosition - uViewOrigin);
+	gl_Position = uPerspective * vec4(position.xz, -position.y, 1.0);
+}
+</script>
+<script type="x-shader/x-fragment" id="fshSkyChain">
+precision mediump float;
+void main(void)
+{
+}
+</script>
+<script type="x-shader/x-vertex" id="vshSprite">
+uniform vec4 uRect;
+uniform vec3 uViewOrigin;
+uniform mat3 uViewAngles;
+uniform mat4 uPerspective;
+attribute vec3 aPosition;
+attribute vec2 aTexCoord;
+varying vec2 vTexCoord;
+void main(void)
+{
+	vec3 position = uViewAngles * (aPosition - uViewOrigin);
+	gl_Position = uPerspective * vec4(position.xz, -position.y, 1.0);
+	vTexCoord = aTexCoord;
+}
+</script>
+<script type="x-shader/x-fragment" id="fshSprite">
+precision mediump float;
+uniform float uGamma;
+uniform sampler2D tTexture;
+varying vec2 vTexCoord;
+void main(void)
+{
+	gl_FragColor = texture2D(tTexture, vTexCoord);
+	gl_FragColor.r = pow(gl_FragColor.r, uGamma);
+	gl_FragColor.g = pow(gl_FragColor.g, uGamma);
+	gl_FragColor.b = pow(gl_FragColor.b, uGamma);
+}
+</script>
+<script type="x-shader/x-vertex" id="vshTurbulent">
+uniform vec3 uOrigin;
+uniform mat3 uAngles;
+uniform vec3 uViewOrigin;
+uniform mat3 uViewAngles;
+uniform mat4 uPerspective;
+attribute vec3 aPosition;
+attribute vec2 aTexCoord;
+varying vec2 vTexCoord;
+void main(void)
+{
+	vec3 position = uViewAngles * (uAngles * aPosition + uOrigin - uViewOrigin);
+	gl_Position = uPerspective * vec4(position.xz, -position.y, 1.0);
+	vTexCoord = aTexCoord;
+}
+</script>
+<script type="x-shader/x-fragment" id="fshTurbulent">
+precision mediump float;
+uniform float uGamma;
+uniform float uTime;
+uniform sampler2D tTexture;
+varying vec2 vTexCoord;
+void main(void)
+{
+	gl_FragColor = vec4(texture2D(tTexture, vTexCoord + vec2(sin(vTexCoord.t * 3.141593 + uTime), sin(vTexCoord.s * 3.141593 + uTime)) * 0.125).rgb, 1.0);
+	gl_FragColor.r = pow(gl_FragColor.r, uGamma);
+	gl_FragColor.g = pow(gl_FragColor.g, uGamma);
+	gl_FragColor.b = pow(gl_FragColor.b, uGamma);
+}
+</script>
+<script type="x-shader/x-vertex" id="vshWarp">
+uniform mat4 uOrtho;
+attribute vec2 aPosition;
+attribute vec2 aTexCoord;
+varying vec2 vTexCoord;
+void main(void)
+{
+	gl_Position = uOrtho * vec4(aPosition, 0.0, 1.0);
+	vTexCoord = aTexCoord;
+}
+</script>
+<script type="x-shader/x-fragment" id="fshWarp">
+precision mediump float;
+uniform float uTime;
+uniform sampler2D tTexture;
+varying vec2 vTexCoord;
+void main(void)
+{
+	gl_FragColor = texture2D(tTexture, vTexCoord + vec2(sin(vTexCoord.t * 15.70796 + uTime) * 0.003125, sin(vTexCoord.s * 9.817477 + uTime) * 0.005));
+}
+</script>
+
+<!-- bitmaps.app in-memory VFS bridge -->
+<script>
+(function() {
+  var VFS = {};
+  var booted = false;
+  var telemetryTimer = null;
+
+  // Suppress WebQuake's default window.onload auto-boot and leave-page confirm dialog
+  window.onload = null;
+  Sys.onbeforeunload = null;
+
+  function postParent(msg) {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(msg, window.location.origin);
+      }
+    } catch (e) {}
+  }
+
+  Sys.Error = function(text) {
+    if (Sys.frame != null) clearInterval(Sys.frame);
+    if (telemetryTimer != null) clearInterval(telemetryTimer);
+    console.error('[WebQuake Sys.Error]', text);
+    postParent({ type: 'webquake:error', message: String(text) });
+    throw new Error(text);
+  };
+
+  Sys.Quit = function() {
+    if (Sys.frame != null) clearInterval(Sys.frame);
+    if (telemetryTimer != null) clearInterval(telemetryTimer);
+    postParent({ type: 'webquake:quit' });
+  };
+
+  // In-memory VFS shims (zero network XHRs)
+  COM.InitFilesystem = function() {
+    COM.searchpaths = [{ filename: 'id1', pack: [] }];
+    COM.modified = false;
+  };
+
+  COM.CheckRegistered = function() {
+    Cvar.Set('registered', '0');
+  };
+
+  COM.WriteFile = function() { return true; };
+  COM.WriteTextFile = function() { return true; };
+
+  COM.LoadFile = function(filename) {
+    var key = String(filename).toLowerCase().replace(/^\/+/, '');
+    var buf = VFS[key];
+    if (buf != null) {
+      return buf.slice(0);
+    }
+    return undefined;
+  };
+
+  // Fallback pic builder in case any menu/hud lump is ever requested unexpectedly
+  var origGetLump = W.GetLumpName;
+  W.GetLumpName = function(name) {
+    var upper = String(name).toUpperCase();
+    if (W.lumps[upper] != null) return origGetLump(upper);
+    var fb = new ArrayBuffer(8 + 16 * 16);
+    var v = new DataView(fb);
+    v.setUint32(0, 16, true);
+    v.setUint32(4, 16, true);
+    new Uint8Array(fb, 8).fill(20);
+    W.lumps[upper] = fb;
+    return fb;
+  };
+
+  var origCachePic = Draw.CachePic;
+  Draw.CachePic = function(path) {
+    var key = 'gfx/' + String(path).toLowerCase() + '.lmp';
+    if (VFS[key] == null) {
+      var fb = new ArrayBuffer(8 + 16 * 16);
+      var v = new DataView(fb);
+      v.setUint32(0, 16, true);
+      v.setUint32(4, 16, true);
+      new Uint8Array(fb, 8).fill(20);
+      VFS[key] = fb;
+    }
+    return origCachePic(path);
+  };
+
+  function setupScancodes() {
+    Sys.scantokey = [];
+    Sys.scantokey[8] = Key.k.backspace;
+    Sys.scantokey[9] = Key.k.tab;
+    Sys.scantokey[13] = Key.k.enter;
+    Sys.scantokey[16] = Key.k.shift;
+    Sys.scantokey[17] = Key.k.ctrl;
+    Sys.scantokey[18] = Key.k.alt;
+    Sys.scantokey[19] = Key.k.pause;
+    Sys.scantokey[27] = Key.k.escape;
+    Sys.scantokey[32] = Key.k.space;
+    Sys.scantokey[33] = Sys.scantokey[105] = Key.k.pgup;
+    Sys.scantokey[34] = Sys.scantokey[99] = Key.k.pgdn;
+    Sys.scantokey[35] = Sys.scantokey[97] = Key.k.end;
+    Sys.scantokey[36] = Sys.scantokey[103] = Key.k.home;
+    Sys.scantokey[37] = Sys.scantokey[100] = Key.k.leftarrow;
+    Sys.scantokey[38] = Sys.scantokey[104] = Key.k.uparrow;
+    Sys.scantokey[39] = Sys.scantokey[102] = Key.k.rightarrow;
+    Sys.scantokey[40] = Sys.scantokey[98] = Key.k.downarrow;
+    Sys.scantokey[45] = Sys.scantokey[96] = Key.k.ins;
+    Sys.scantokey[46] = Sys.scantokey[110] = Key.k.del;
+    for (var i = 48; i <= 57; ++i) Sys.scantokey[i] = i;
+    Sys.scantokey[59] = Sys.scantokey[186] = 59;
+    Sys.scantokey[61] = Sys.scantokey[187] = 61;
+    for (var j = 65; j <= 90; ++j) Sys.scantokey[j] = j + 32;
+    Sys.scantokey[106] = 42;
+    Sys.scantokey[107] = 43;
+    Sys.scantokey[109] = Sys.scantokey[173] = Sys.scantokey[189] = 45;
+    Sys.scantokey[111] = Sys.scantokey[191] = 47;
+    for (var k = 112; k <= 123; ++k) Sys.scantokey[k] = k - 112 + Key.k.f1;
+    Sys.scantokey[188] = 44;
+    Sys.scantokey[190] = 46;
+    Sys.scantokey[192] = 96;
+    Sys.scantokey[219] = 91;
+    Sys.scantokey[220] = 92;
+    Sys.scantokey[221] = 93;
+    Sys.scantokey[222] = 39;
+  }
+
+  function bootEngine(files) {
+    if (booted) return;
+    booted = true;
+    for (var k in files) {
+      if (Object.prototype.hasOwnProperty.call(files, k)) {
+        VFS[k.toLowerCase()] = files[k];
+      }
+    }
+    try {
+      Q.isNaN = Number.isNaN || isNaN;
+      COM.InitArgv(['webquake', '-nosound', '-nocdaudio']);
+
+      var elem = document.documentElement;
+      VID.width = Math.max(320, elem.clientWidth || window.innerWidth || 640);
+      VID.height = Math.max(200, elem.clientHeight || window.innerHeight || 480);
+
+      setupScancodes();
+      Sys.oldtime = Date.now() * 0.001;
+      Host.Init();
+
+      // Bind window events (skip onbeforeunload)
+      for (var i = 0; i < Sys.events.length; ++i) {
+        var ev = Sys.events[i];
+        if (ev === 'onbeforeunload') continue;
+        window[ev] = Sys[ev];
+      }
+
+      // Support click-drag look even if pointer lock is unavailable/declined
+      var dragging = false;
+      var lastX = 0;
+      var lastY = 0;
+      VID.mainwindow.addEventListener('mousedown', function(e) {
+        dragging = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        window.focus();
+      });
+      window.addEventListener('mouseup', function() { dragging = false; });
+      window.addEventListener('mousemove', function(e) {
+        if (!dragging) return;
+        if (document.pointerLockElement === VID.mainwindow) return;
+        IN.mouse_x += (e.clientX - lastX) * 1.6;
+        IN.mouse_y += (e.clientY - lastY) * 1.6;
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+
+      Sys.frame = setInterval(Host.Frame, 1000.0 / 60.0);
+
+      telemetryTimer = setInterval(function() {
+        if (SV.server && SV.server.active && SV.server.edicts && SV.server.edicts[1]) {
+          var p = SV.server.edicts[1];
+          postParent({
+            type: 'webquake:telemetry',
+            x: p.v_float[PR.entvars.origin],
+            y: p.v_float[PR.entvars.origin1],
+            z: p.v_float[PR.entvars.origin2],
+            yaw: CL.state.viewangles ? CL.state.viewangles[1] : 90,
+            noclip: p.v_float[PR.entvars.movetype] === SV.movetype.noclip
+          });
+        }
+      }, 250);
+
+      postParent({ type: 'webquake:booted' });
+    } catch (err) {
+      console.error('[WebQuake boot failed]', err);
+      postParent({ type: 'webquake:error', message: err && err.message ? err.message : String(err) });
+    }
+  }
+
+  window.addEventListener('message', function(e) {
+    if (e.origin !== window.location.origin) return;
+    var d = e.data;
+    if (!d || typeof d !== 'object') return;
+    if (d.type === 'webquake:boot') {
+      bootEngine(d.vfs || {});
+    } else if (d.type === 'webquake:reloadBsp' && d.bsp) {
+      VFS['maps/bitmaps.bsp'] = d.bsp;
+      // Clear cached world model so Mod.ForName reloads the new BSP cleanly
+      if (Mod && Mod.known) {
+        for (var i = 0; i < Mod.known.length; i++) {
+          if (Mod.known[i] && Mod.known[i].name === 'maps/bitmaps.bsp') {
+            Mod.known[i].needload = true;
+          }
+        }
+      }
+      if (typeof Cmd !== 'undefined') {
+        Cmd.text += 'map bitmaps\n';
+      }
+      postParent({ type: 'webquake:reloaded' });
+    } else if (d.type === 'webquake:cmd' && typeof d.cmd === 'string') {
+      if (typeof Cmd !== 'undefined') {
+        Cmd.text += d.cmd + '\n';
+      }
+    } else if (d.type === 'webquake:focus') {
+      window.focus();
+      if (VID && VID.mainwindow && VID.mainwindow.requestPointerLock) {
+        try { VID.mainwindow.requestPointerLock(); } catch (err) {}
+      }
+    }
+  });
+
+  postParent({ type: 'webquake:ready' });
+})();
+</script>
+</body>
+</html>

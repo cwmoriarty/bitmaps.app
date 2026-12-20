@@ -16,6 +16,8 @@ import {
   stampCp437Label,
   type AnsiPaletteQuantizer,
 } from '../lib/cp437';
+import { renderDraftingOverlay } from '../lib/draftingCanvas';
+import { renderCalTopoTerrainOverlay } from '../lib/elevation';
 import {
   getEmulatorPalette,
   getLabelColors,
@@ -26,14 +28,15 @@ import {
   resolveMapStyle,
 } from '../lib/mapStyles';
 import type { ColorScheme } from '../lib/theme';
-import type {
-  DisplayMode,
-  LngLat,
-  MapStylePreset,
-  Place,
-  ResolutionMode,
-  RouteResult,
-  SavedPlace,
+import {
+  isDraftingPreset,
+  type DisplayMode,
+  type LngLat,
+  type MapStylePreset,
+  type Place,
+  type ResolutionMode,
+  type RouteResult,
+  type SavedPlace,
 } from '../types/map';
 
 interface MapViewProps {
@@ -42,6 +45,8 @@ interface MapViewProps {
   resolutionMode: ResolutionMode;
   ansiMode: boolean;
   showTrainStations: boolean;
+  showSlopeShading?: boolean;
+  showContours?: boolean;
   colorScheme: ColorScheme;
   pmtilesUrl: string;
   initialCenter?: LngLat;
@@ -432,7 +437,7 @@ const displayLutCache = new Map<DisplayMode, Uint32Array>();
 let cachedZxTables: ReturnType<typeof buildZxIndexTables> | null = null;
 
 function getDisplayLut(mode: DisplayMode): Uint32Array | null {
-  if (mode === 'svga' || mode === 'mac1bit' || mode === 'zxclash') return null;
+  if (mode === 'svga' || mode === 'native' || mode === 'mac1bit' || mode === 'zxclash') return null;
   const cached = displayLutCache.get(mode);
   if (cached) return cached;
 
@@ -658,7 +663,7 @@ const ansiQuantizerCache = new Map<string, AnsiPaletteQuantizer>();
 
 function getAnsiQuantizer(mode: DisplayMode): AnsiPaletteQuantizer {
   const key =
-    mode === 'svga' || mode === 'ocs12'
+    mode === 'svga' || mode === 'native' || mode === 'ocs12'
       ? 'svga'
       : mode === 'vga' || mode === 'ega'
         ? 'ega'
@@ -1266,43 +1271,104 @@ function drawCrosshair2d(
   ctx.fillRect(cx - 1, cy - 1, 3, 3);
 }
 
-function installPixelVectorShaders(map: MapLibreMap): void {
+type PatchedGL = (WebGLRenderingContext | WebGL2RenderingContext) & {
+  __pixelVectorPatched?: boolean;
+  __bitmapsHardPixels?: boolean;
+};
+
+type PatchedProgram = WebGLProgram & {
+  __bitmapsHardLoc?: WebGLUniformLocation | null;
+};
+
+function injectHardUniformDecl(source: string): string {
+  const precisionRe = /precision\s+(highp|mediump|lowp)\s+float\s*;/;
+  if (precisionRe.test(source)) {
+    return source.replace(precisionRe, '$&\nuniform float u_bitmaps_hard;');
+  }
+  if (source.startsWith('#version')) {
+    const nl = source.indexOf('\n');
+    if (nl !== -1) {
+      return `${source.slice(0, nl + 1)}uniform float u_bitmaps_hard;\n${source.slice(nl + 1)}`;
+    }
+  }
+  return `uniform float u_bitmaps_hard;\n${source}`;
+}
+
+function setHardPixelShadersEnabled(map: MapLibreMap, enabled: boolean): void {
   const gl = (map.getCanvas().getContext('webgl2') ||
-    map.getCanvas().getContext('webgl')) as
-    | ((WebGLRenderingContext | WebGL2RenderingContext) & { __pixelVectorPatched?: boolean })
-    | null;
+    map.getCanvas().getContext('webgl')) as PatchedGL | null;
+  if (!gl) return;
+  if (gl.__bitmapsHardPixels !== enabled) {
+    gl.__bitmapsHardPixels = enabled;
+    map.triggerRepaint();
+  }
+}
+
+function installPixelVectorShaders(map: MapLibreMap, initialHard: boolean): void {
+  const gl = (map.getCanvas().getContext('webgl2') ||
+    map.getCanvas().getContext('webgl')) as PatchedGL | null;
   if (!gl || gl.__pixelVectorPatched) return;
   gl.__pixelVectorPatched = true;
+  gl.__bitmapsHardPixels = initialHard;
 
   const origShaderSource = gl.shaderSource.bind(gl);
   gl.shaderSource = (shader: WebGLShader, source: string) => {
     let patched = source;
     if (patched.includes('blur2=')) {
-      // Eliminate MapLibre SDF line edge & dash feathering for hard 1-bit pixel vectors
+      // Toggleable hard 1-bit pixel vectors for retro adapters vs smooth antialiased lines for NATIVE/Drafting
+      let replaced = false;
       if (patched.includes('dash_alpha*opacity')) {
         patched = patched.replace(
           /(gl_FragColor|fragColor)=color\*\(alpha\*dash_alpha\*opacity\);/,
-          'alpha*=dash_alpha;if(alpha<0.46){discard;}alpha=1.0;$1=color*(alpha*opacity);'
+          'if(u_bitmaps_hard>0.5){alpha*=dash_alpha;if(alpha<0.46){discard;}alpha=1.0;$1=color*(alpha*opacity);}else{$1=color*(alpha*dash_alpha*opacity);}'
         );
+        replaced = patched.includes('u_bitmaps_hard');
       } else if (patched.includes('(alpha*opacity)')) {
         patched = patched.replace(
           /(gl_FragColor|fragColor)=color\*\(alpha\*opacity\);/,
-          'if(alpha<0.46){discard;}alpha=1.0;$1=color*(alpha*opacity);'
+          'if(u_bitmaps_hard>0.5){if(alpha<0.46){discard;}alpha=1.0;}$1=color*(alpha*opacity);'
         );
+        replaced = patched.includes('u_bitmaps_hard');
       } else {
         patched = patched.replace(
           /(gl_FragColor|fragColor)=color\*alpha\*opacity;/,
-          'if(alpha<0.46){discard;}alpha=1.0;$1=color*alpha*opacity;'
+          'if(u_bitmaps_hard>0.5){if(alpha<0.46){discard;}alpha=1.0;}$1=color*alpha*opacity;'
         );
+        replaced = patched.includes('u_bitmaps_hard');
+      }
+      if (replaced) {
+        patched = injectHardUniformDecl(patched);
       }
     } else if (patched.includes('extrude_length') && patched.includes('antialiased_blur')) {
-      // Eliminate circle marker outer smoothstep feathering
       patched = patched.replace(
         /(gl_FragColor|fragColor)=v_visibility\*opacity_t\*mix\(color\*opacity,stroke_color\*stroke_opacity,color_t\);/,
-        'if(extrude_length>1.0){discard;}opacity_t=1.0;color_t=step(0.5,color_t);$1=v_visibility*opacity_t*mix(color*opacity,stroke_color*stroke_opacity,color_t);'
+        'if(u_bitmaps_hard>0.5){if(extrude_length>1.0){discard;}opacity_t=1.0;color_t=step(0.5,color_t);}$1=v_visibility*opacity_t*mix(color*opacity,stroke_color*stroke_opacity,color_t);'
       );
+      if (patched.includes('u_bitmaps_hard')) {
+        patched = injectHardUniformDecl(patched);
+      }
     }
     origShaderSource(shader, patched);
+  };
+
+  const origLinkProgram = gl.linkProgram.bind(gl);
+  gl.linkProgram = (program: WebGLProgram) => {
+    origLinkProgram(program);
+    (program as PatchedProgram).__bitmapsHardLoc = gl.getUniformLocation(program, 'u_bitmaps_hard');
+  };
+
+  const origUseProgram = gl.useProgram.bind(gl);
+  gl.useProgram = (program: WebGLProgram | null) => {
+    origUseProgram(program);
+    if (program) {
+      const p = program as PatchedProgram;
+      if (p.__bitmapsHardLoc === undefined) {
+        p.__bitmapsHardLoc = gl.getUniformLocation(program, 'u_bitmaps_hard');
+      }
+      if (p.__bitmapsHardLoc) {
+        gl.uniform1f(p.__bitmapsHardLoc, gl.__bitmapsHardPixels ? 1.0 : 0.0);
+      }
+    }
   };
 }
 
@@ -1312,6 +1378,8 @@ export function MapView({
   resolutionMode,
   ansiMode,
   showTrainStations,
+  showSlopeShading = false,
+  showContours = false,
   colorScheme,
   pmtilesUrl,
   initialCenter = { lng: -74.006, lat: 40.7128 },
@@ -1333,6 +1401,8 @@ export function MapView({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const vramStageRef = useRef<HTMLDivElement | null>(null);
   const hwCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const terrainCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const draftingCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const ansiCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const basicCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const labelsCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1391,7 +1461,7 @@ export function MapView({
       attributionControl: false,
     });
 
-    installPixelVectorShaders(map);
+    installPixelVectorShaders(map, displayMode !== 'native');
 
     const enforceMercator = () => {
       if (map.isStyleLoaded()) {
@@ -1499,14 +1569,37 @@ export function MapView({
     map.setStyle(resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl, resolutionMode));
   }, [stylePreset, displayMode, resolutionMode, colorScheme, pmtilesUrl]);
 
-  // Vintage Computer Input Controller:
+  // Update hard-pixel WebGL shader mode & native smooth interaction handlers
+  const isNativeSmooth = displayMode === 'native' && !ansiMode && stylePreset !== 'basic';
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    setHardPixelShadersEnabled(map, displayMode !== 'native');
+
+    if (isNativeSmooth && !isFlightSimPreset) {
+      map.dragPan.enable();
+      map.scrollZoom.enable();
+      map.doubleClickZoom.enable();
+      map.touchZoomRotate.enable();
+      map.keyboard.enable();
+    } else {
+      map.dragPan.disable();
+      map.scrollZoom.disable();
+      map.doubleClickZoom.disable();
+      map.touchZoomRotate.disable();
+      map.keyboard.disable();
+    }
+  }, [displayMode, isNativeSmooth, isFlightSimPreset]);
+
+  // Vintage Computer Input Controller (retro hardware modes only — native mode uses smooth 60fps MapLibre controls):
   // 1. VRAM BitBlt integer-grid drag (zero subpixel shimmer, zero inertial coasting)
   // 2. Discrete 0.5-zoom stepped wheel / pinch scrolling (zero fractional zoom jitter)
   // 3. Discrete 64px keyboard arrow steps
   useEffect(() => {
     const host = wrapperRef.current;
     const map = mapRef.current;
-    if (!host || !map || isFlightSimPreset) return;
+    if (!host || !map || isFlightSimPreset || isNativeSmooth) return;
 
     const pointers = new Map<number, { x: number; y: number }>();
     let dragStart: { x: number; y: number } | null = null;
@@ -1680,10 +1773,104 @@ export function MapView({
       host.removeEventListener('wheel', onWheel);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [displayMode, resolutionMode, stylePreset, isFlightSimPreset]);
+  }, [displayMode, resolutionMode, stylePreset, isFlightSimPreset, isNativeSmooth]);
 
-  // Unified Pixel Framebuffer + Vintage 486 CRT Scanband Plotter
-  const useUnifiedFramebuffer = !ansiMode && stylePreset !== 'basic';
+  // CalTopo-style Terrarium DEM Terrain Overlay (Multidirectional Hillshade, Slope Angle Shading, Marching-Squares Contours)
+  const effectiveHillshade = stylePreset === 'topo';
+  const effectiveContours = showContours || stylePreset === 'topo';
+  const showTerrainOverlay =
+    !ansiMode &&
+    stylePreset !== 'basic' &&
+    !isFlightSimPreset &&
+    (effectiveHillshade || showSlopeShading || effectiveContours);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const canvas = terrainCanvasRef.current;
+    if (!map || !canvas) return;
+    if (!showTerrainOverlay) {
+      const ctx = canvas.getContext('2d');
+      ctx?.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+
+    let controller: AbortController | null = null;
+    let debounceTimer = 0;
+
+    const triggerTerrainRender = (delayMs: number) => {
+      window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        controller?.abort();
+        controller = new AbortController();
+        void renderCalTopoTerrainOverlay(
+          canvas,
+          map,
+          {
+            showHillshade: effectiveHillshade,
+            showSlopeShading,
+            showContours: effectiveContours,
+            colorScheme,
+          },
+          controller.signal
+        );
+      }, delayMs);
+    };
+
+    const onMoveEnd = () => triggerTerrainRender(90);
+    const onIdle = () => triggerTerrainRender(60);
+    const onResize = () => triggerTerrainRender(120);
+
+    triggerTerrainRender(0);
+    map.on('load', onIdle);
+    map.on('moveend', onMoveEnd);
+    map.on('idle', onIdle);
+    map.on('resize', onResize);
+    window.addEventListener('resize', onResize);
+
+    return () => {
+      window.clearTimeout(debounceTimer);
+      controller?.abort();
+      map.off('load', onIdle);
+      map.off('moveend', onMoveEnd);
+      map.off('idle', onIdle);
+      map.off('resize', onResize);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [showTerrainOverlay, effectiveHillshade, showSlopeShading, effectiveContours, colorScheme]);
+
+  // Smooth Native Drafting Overlay (paper grain, watercolor tooth, cyanotype grid + zones, woodcut double frame)
+  const showNativeDraftingOverlay = isNativeSmooth && isDraftingPreset(stylePreset);
+
+  useEffect(() => {
+    const canvas = draftingCanvasRef.current;
+    const host = containerRef.current;
+    if (!canvas || !host || !showNativeDraftingOverlay) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const paintOverlay = () => {
+      const w = host.clientWidth;
+      const h = host.clientHeight;
+      if (!w || !h) return;
+      const dpr = getNativePixelRatio();
+      const pw = Math.round(w * dpr);
+      const ph = Math.round(h * dpr);
+      if (canvas.width !== pw || canvas.height !== ph) {
+        canvas.width = pw;
+        canvas.height = ph;
+      }
+      renderDraftingOverlay(ctx, w, h, dpr, stylePreset, colorScheme);
+    };
+
+    paintOverlay();
+    window.addEventListener('resize', paintOverlay);
+    return () => {
+      window.removeEventListener('resize', paintOverlay);
+    };
+  }, [showNativeDraftingOverlay, stylePreset, colorScheme]);
+
+  // Unified Pixel Framebuffer + Vintage 486 CRT Scanband Plotter (skipped in smooth NATIVE mode)
+  const useUnifiedFramebuffer = !ansiMode && stylePreset !== 'basic' && !isNativeSmooth;
 
   useEffect(() => {
     const map = mapRef.current;
@@ -2300,36 +2487,48 @@ export function MapView({
     const [hr, hg, hb] = parseHexRgb(haloColor);
 
     const isModernMixedCase =
-      displayMode === 'svga' &&
-      (stylePreset === 'webmaps2005' ||
-        stylePreset === 'encarta98' ||
-        stylePreset === 'streetatlas' ||
-        stylePreset === 'parchment' ||
-        stylePreset === 'watercolor' ||
-        stylePreset === 'woodcut');
+      displayMode === 'native' ||
+      (displayMode === 'svga' &&
+        (stylePreset === 'webmaps2005' ||
+          stylePreset === 'encarta98' ||
+          stylePreset === 'streetatlas' ||
+          stylePreset === 'topo' ||
+          stylePreset === 'parchment' ||
+          stylePreset === 'watercolor' ||
+          stylePreset === 'woodcut'));
 
-    // Exact 1:1 native ROM bitmap sizes (16px for 8x16/9x16 fonts, 14px for EGA 8x14) — zero fractional scaling
+    const isSmoothAntialiasedLabels = displayMode === 'native';
+
+    // Exact 1:1 native ROM bitmap sizes in retro modes; refined cartographic typography in NATIVE mode
     const fontSpec =
-      displayMode === 'mono' ||
-      displayMode === 'amber' ||
-      displayMode === 'cga' ||
-      displayMode === 'cgarg' ||
-      displayMode === 'zxclash'
-        ? '16px "IBM QBasic 9x16", monospace'
-        : displayMode === 'ega' || displayMode === 'stnlcd'
-          ? '14px "IBM EGA 8x14", monospace'
-          : displayMode === 'svga' && (stylePreset === 'webmaps2005' || stylePreset === 'streetatlas')
-            ? '700 16px Arial, Helvetica, sans-serif'
-            : displayMode === 'svga' &&
-                (stylePreset === 'encarta98' ||
-                  stylePreset === 'parchment' ||
-                  stylePreset === 'woodcut')
-              ? '700 16px Georgia, "Palatino Linotype", "Times New Roman", serif'
-              : displayMode === 'svga' && stylePreset === 'watercolor'
-                ? '700 16px "Trebuchet MS", Georgia, serif'
-                : displayMode === 'svga' && stylePreset === 'blueprint'
-                  ? '700 15px "Courier New", Consolas, monospace'
-                  : '16px "IBM VGA 8x16", monospace';
+      displayMode === 'native'
+        ? stylePreset === 'parchment' || stylePreset === 'woodcut' || stylePreset === 'encarta98'
+          ? '600 14px Georgia, "Palatino Linotype", "Times New Roman", serif'
+          : stylePreset === 'watercolor'
+            ? '600 14px "Trebuchet MS", Georgia, serif'
+            : stylePreset === 'blueprint'
+              ? '600 13px "Courier New", Consolas, monospace'
+              : '600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
+        : displayMode === 'mono' ||
+            displayMode === 'amber' ||
+            displayMode === 'cga' ||
+            displayMode === 'cgarg' ||
+            displayMode === 'zxclash'
+          ? '16px "IBM QBasic 9x16", monospace'
+          : displayMode === 'ega' || displayMode === 'stnlcd'
+            ? '14px "IBM EGA 8x14", monospace'
+            : displayMode === 'svga' && (stylePreset === 'webmaps2005' || stylePreset === 'streetatlas')
+              ? '700 16px Arial, Helvetica, sans-serif'
+              : displayMode === 'svga' &&
+                  (stylePreset === 'encarta98' ||
+                    stylePreset === 'parchment' ||
+                    stylePreset === 'woodcut')
+                ? '700 16px Georgia, "Palatino Linotype", "Times New Roman", serif'
+                : displayMode === 'svga' && stylePreset === 'watercolor'
+                  ? '700 16px "Trebuchet MS", Georgia, serif'
+                  : displayMode === 'svga' && stylePreset === 'blueprint'
+                    ? '700 15px "Courier New", Consolas, monospace'
+                    : '16px "IBM VGA 8x16", monospace';
 
     // Offscreen 1-bit glyph stamp cache so BIOS bitmap labels have ZERO grayscale anti-aliasing
     const stampCache = new Map<string, HTMLCanvasElement>();
@@ -2452,7 +2651,7 @@ export function MapView({
       }
 
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.imageSmoothingEnabled = false;
+      ctx.imageSmoothingEnabled = isSmoothAntialiasedLabels;
       ctx.clearRect(0, 0, cols, rows);
 
       if (
@@ -2623,14 +2822,30 @@ export function MapView({
               ? subLabelColor
               : labelColor;
 
-        const stamp = get1BitStamp(item.name, fgHex, stampScale);
-        if (stamp) {
-          ctx.setTransform(1, 0, 0, 1, 0, 0);
-          ctx.drawImage(
-            stamp,
-            Math.round(snapX * stampScale - stamp.width / 2),
-            Math.round(labelY * stampScale - stamp.height / 2)
-          );
+        if (isSmoothAntialiasedLabels) {
+          ctx.setTransform(stampScale, 0, 0, stampScale, 0, 0);
+          ctx.font =
+            item.kind === 'street' || item.kind === 'poi'
+              ? fontSpec.replace(/\b14px\b|\b13px\b/, '11.5px')
+              : fontSpec;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.lineJoin = 'round';
+          ctx.lineWidth = 3.2;
+          ctx.strokeStyle = haloColor;
+          ctx.strokeText(item.name, snapX, labelY);
+          ctx.fillStyle = fgHex;
+          ctx.fillText(item.name, snapX, labelY);
+        } else {
+          const stamp = get1BitStamp(item.name, fgHex, stampScale);
+          if (stamp) {
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.drawImage(
+              stamp,
+              Math.round(snapX * stampScale - stamp.width / 2),
+              Math.round(labelY * stampScale - stamp.height / 2)
+            );
+          }
         }
       }
 
@@ -2657,6 +2872,15 @@ export function MapView({
     };
 
     let disposed = false;
+    let labelRafId = 0;
+    const scheduleNativeLabels = () => {
+      if (labelRafId) return;
+      labelRafId = window.requestAnimationFrame(() => {
+        labelRafId = 0;
+        if (!disposed) drawLabels();
+      });
+    };
+
     drawLabelsNowRef.current = drawLabels;
     clearLabelsNowRef.current = clearLabels;
 
@@ -2672,13 +2896,30 @@ export function MapView({
     }
     drawLabels();
 
+    if (isNativeSmooth) {
+      map.on('move', scheduleNativeLabels);
+      map.on('idle', scheduleNativeLabels);
+      map.on('style.load', scheduleNativeLabels);
+      map.on('resize', scheduleNativeLabels);
+      window.addEventListener('resize', scheduleNativeLabels);
+    }
+
     return () => {
       disposed = true;
+      window.cancelAnimationFrame(labelRafId);
+      if (isNativeSmooth) {
+        map.off('move', scheduleNativeLabels);
+        map.off('idle', scheduleNativeLabels);
+        map.off('style.load', scheduleNativeLabels);
+        map.off('resize', scheduleNativeLabels);
+        window.removeEventListener('resize', scheduleNativeLabels);
+      }
       if (drawLabelsNowRef.current === drawLabels) drawLabelsNowRef.current = null;
       if (clearLabelsNowRef.current === clearLabels) clearLabelsNowRef.current = null;
     };
   }, [
     useUnifiedFramebuffer,
+    isNativeSmooth,
     stylePreset,
     displayMode,
     resolutionMode,
@@ -3418,11 +3659,13 @@ export function MapView({
   return (
     <div ref={wrapperRef} className={`map-container ${isPanning ? 'is-panning' : ''}`}>
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
-      <div
-        className="vram-backdrop"
-        style={{ background: stylePreset === 'basic' && !ansiMode ? '#1b1f1d' : activeBg }}
-        aria-hidden="true"
-      />
+      {!isNativeSmooth && (
+        <div
+          className="vram-backdrop"
+          style={{ background: stylePreset === 'basic' && !ansiMode ? '#1b1f1d' : activeBg }}
+          aria-hidden="true"
+        />
+      )}
       <div ref={vramStageRef} className="vram-stage" aria-hidden="true">
         {useUnifiedFramebuffer && (
           <>
@@ -3438,8 +3681,16 @@ export function MapView({
                 }
               />
             )}
-            <canvas ref={labelsCanvasRef} className="crisp-labels-overlay" />
           </>
+        )}
+        {showTerrainOverlay && (
+          <canvas ref={terrainCanvasRef} className="terrain-dem-overlay" />
+        )}
+        {showNativeDraftingOverlay && (
+          <canvas ref={draftingCanvasRef} className="drafting-paper-overlay" />
+        )}
+        {!ansiMode && stylePreset !== 'basic' && (
+          <canvas ref={labelsCanvasRef} className="crisp-labels-overlay" />
         )}
         {ansiMode && <canvas ref={ansiCanvasRef} className="ansi-overlay" />}
         {stylePreset === 'basic' && !ansiMode && (

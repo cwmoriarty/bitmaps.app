@@ -5,6 +5,7 @@ import {
   CRT_RESOLUTIONS,
   DISPLAY_MODE_LABELS,
   DISPLAY_MODES,
+  isDraftingPreset,
   MAX_RESOLUTION_FOR_DISPLAY,
   type DisplayMode,
   type MapStylePreset,
@@ -27,6 +28,8 @@ interface SavedDrawerProps {
   resolutionMode: ResolutionMode;
   ansiMode: boolean;
   showTrainStations: boolean;
+  showSlopeShading: boolean;
+  showContours: boolean;
   pmtilesUrl: string;
   colorScheme: ColorScheme;
   onClose: () => void;
@@ -40,6 +43,8 @@ interface SavedDrawerProps {
   onChangeResolutionMode: (mode: ResolutionMode) => void;
   onToggleAnsiMode: () => void;
   onToggleTrainStations: () => void;
+  onToggleSlopeShading: () => void;
+  onToggleContours: () => void;
   onChangePmtilesUrl: (url: string) => void;
   onToggleColorScheme: () => void;
 }
@@ -53,6 +58,7 @@ function tagIcon(tag: SavedPlaceTag) {
 
 const SUITE_TITLES: Record<MapStylePreset, string> = {
   tiger: 'BITMAPS // TIGER 90',
+  topo: 'BITMAPS // TOPO 3DEP',
   encarta98: 'ENCARTA 98 ATLAS',
   arcinfo: 'ARC/INFO X11',
   webmaps2005: 'WEB MAPS 2005',
@@ -69,6 +75,10 @@ const SUITE_TITLES: Record<MapStylePreset, string> = {
   f15: 'F-15 SE III',
   falcon4: 'FALCON 4.0',
   owlfly2: 'OWL FLY II',
+  quakefps: 'QUAKE FPS // LIVE',
+  quake1: 'QUAKE 1 // WEBQUAKE',
+  doom1: 'DOOM 1 // SECTOR',
+  simcity2000: 'SIMCITY 2000 // ISO',
   pmtiles: 'BITMAPS // PMTILES',
 };
 
@@ -82,6 +92,8 @@ export function SavedDrawer({
   resolutionMode,
   ansiMode,
   showTrainStations,
+  showSlopeShading,
+  showContours,
   pmtilesUrl,
   colorScheme,
   onClose,
@@ -95,6 +107,8 @@ export function SavedDrawer({
   onChangeResolutionMode,
   onToggleAnsiMode,
   onToggleTrainStations,
+  onToggleSlopeShading,
+  onToggleContours,
   onChangePmtilesUrl,
   onToggleColorScheme,
 }: SavedDrawerProps) {
@@ -103,6 +117,7 @@ export function SavedDrawer({
   const isWebMaps2005 =
     stylePreset === 'webmaps2005' && (displayMode === 'vga' || displayMode === 'svga');
   const isBasic = stylePreset === 'basic' && (displayMode === 'vga' || displayMode === 'svga');
+  const isDrafting = isDraftingPreset(stylePreset);
 
   return (
     <>
@@ -167,6 +182,7 @@ export function SavedDrawer({
               {(
                 [
                   ['tiger', 'TIGER'],
+                  ['topo', 'TOPO 3DEP'],
                   ['encarta98', 'ENCARTA 98'],
                   ['arcinfo', 'ARC/INFO'],
                   ['webmaps2005', 'WEB MAPS 05'],
@@ -174,11 +190,6 @@ export function SavedDrawer({
                   ['atlas86', '8-BIT ATLAS 86'],
                   ['indash99', 'IN-DASH GPS 99'],
                   ['basic', 'BASIC PRINT'],
-                  ['flightsim', 'MS FLIGHT SIM'],
-                  ['battlehawks', 'BATTLEHAWKS 42'],
-                  ['f15', 'F-15 SE III'],
-                  ['falcon4', 'FALCON 4.0'],
-                  ['owlfly2', 'OWL FLY II'],
                   ['pmtiles', 'R2 PMTILES'],
                 ] as const
               ).map(([preset, label], idx) => (
@@ -211,7 +222,38 @@ export function SavedDrawer({
                   className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
                   onClick={() => onChangeStylePreset(preset)}
                 >
-                  {isBasic ? `${150 + idx * 10} ${label}` : label}
+                  {isBasic ? `${110 + idx * 10} ${label}` : label}
+                </button>
+              ))}
+            </div>
+
+            <p className="section-label" style={{ marginTop: 12 }}>
+              Games
+            </p>
+            <div className="pill-group">
+              {(
+                [
+                  ['quakefps', 'QUAKE FPS'],
+                  ['quake1', 'QUAKE 1'],
+                  ['doom1', 'DOOM 1'],
+                  ['simcity2000', 'SIMCITY 2000'],
+                  ['flightsim', 'MS FLIGHT SIM'],
+                  ['battlehawks', 'BATTLEHAWKS 42'],
+                  ['f15', 'F-15 SE III'],
+                  ['falcon4', 'FALCON 4.0'],
+                  ['owlfly2', 'OWL FLY II'],
+                ] as const
+              ).map(([preset, label]) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
+                  onClick={() => {
+                    onChangeStylePreset(preset);
+                    onClose();
+                  }}
+                >
+                  {label}
                 </button>
               ))}
             </div>
@@ -229,45 +271,49 @@ export function SavedDrawer({
               </div>
             )}
 
-            <p className="section-label" style={{ marginTop: 12 }}>
-              Adapter
-            </p>
-            <div className="adapter-tabs">
-              {DISPLAY_MODES.map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  className={`mode-tab ${displayMode === mode ? 'active' : ''}`}
-                  onClick={() => onChangeDisplayMode(mode)}
-                  title={`${DISPLAY_MODE_LABELS[mode]} (defaults to ${MAX_RESOLUTION_FOR_DISPLAY[mode]})`}
-                >
-                  {DISPLAY_MODE_LABELS[mode]}
-                </button>
-              ))}
-            </div>
+            {!isDrafting && (
+              <>
+                <p className="section-label" style={{ marginTop: 12 }}>
+                  Adapter
+                </p>
+                <div className="adapter-tabs">
+                  {DISPLAY_MODES.map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      className={`mode-tab ${displayMode === mode ? 'active' : ''}`}
+                      onClick={() => onChangeDisplayMode(mode)}
+                      title={`${DISPLAY_MODE_LABELS[mode]} (defaults to ${MAX_RESOLUTION_FOR_DISPLAY[mode]})`}
+                    >
+                      {DISPLAY_MODE_LABELS[mode]}
+                    </button>
+                  ))}
+                </div>
 
-            <p className="section-label" style={{ marginTop: 12 }}>
-              Resolution
-            </p>
-            <div className="pill-group">
-              {CRT_RESOLUTIONS.map((res) => {
-                const nativeTitle =
-                  res.id === 'native' && typeof window !== 'undefined'
-                    ? `Native 1:1 display pixels (${Math.round(window.innerWidth * (window.devicePixelRatio || 1))}×${Math.round(window.innerHeight * (window.devicePixelRatio || 1))} @ ${Number((window.devicePixelRatio || 1).toFixed(2))}x)`
-                    : undefined;
-                return (
-                  <button
-                    key={res.id}
-                    type="button"
-                    className={`mode-tab ${resolutionMode === res.id ? 'active' : ''}`}
-                    onClick={() => onChangeResolutionMode(res.id)}
-                    title={nativeTitle}
-                  >
-                    {res.label}
-                  </button>
-                );
-              })}
-            </div>
+                <p className="section-label" style={{ marginTop: 12 }}>
+                  Resolution
+                </p>
+                <div className="pill-group">
+                  {CRT_RESOLUTIONS.map((res) => {
+                    const nativeTitle =
+                      res.id === 'native' && typeof window !== 'undefined'
+                        ? `Native 1:1 display pixels (${Math.round(window.innerWidth * (window.devicePixelRatio || 1))}×${Math.round(window.innerHeight * (window.devicePixelRatio || 1))} @ ${Number((window.devicePixelRatio || 1).toFixed(2))}x)`
+                        : undefined;
+                    return (
+                      <button
+                        key={res.id}
+                        type="button"
+                        className={`mode-tab ${resolutionMode === res.id ? 'active' : ''}`}
+                        onClick={() => onChangeResolutionMode(res.id)}
+                        title={nativeTitle}
+                      >
+                        {res.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
 
             <p className="section-label" style={{ marginTop: 12 }}>
               Render
@@ -283,11 +329,29 @@ export function SavedDrawer({
               </button>
               <button
                 type="button"
-                className={`btn btn-sm ${ansiMode ? 'btn-primary' : ''}`}
-                onClick={onToggleAnsiMode}
+                className={`btn btn-sm ${showSlopeShading ? 'btn-primary' : ''}`}
+                onClick={onToggleSlopeShading}
+                title="CalTopo-style 27–51°+ slope angle shading from Terrarium 3DEP DEM"
               >
-                ANSI ART: {ansiMode ? 'ON' : 'OFF'}
+                SLOPE: {showSlopeShading ? 'ON' : 'OFF'}
               </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${showContours || stylePreset === 'topo' ? 'btn-primary' : ''}`}
+                onClick={onToggleContours}
+                title="Elevation contour lines from Terrarium 3DEP DEM"
+              >
+                CONTOURS: {showContours || stylePreset === 'topo' ? 'ON' : 'OFF'}
+              </button>
+              {!isDrafting && (
+                <button
+                  type="button"
+                  className={`btn btn-sm ${ansiMode ? 'btn-primary' : ''}`}
+                  onClick={onToggleAnsiMode}
+                >
+                  ANSI ART: {ansiMode ? 'ON' : 'OFF'}
+                </button>
+              )}
               <button type="button" className="btn btn-sm" onClick={onToggleColorScheme}>
                 <PixelIcon name={colorScheme === 'dark' ? 'sun' : 'moon'} size={16} />
                 {colorScheme === 'dark' ? 'Light' : 'Dark'}

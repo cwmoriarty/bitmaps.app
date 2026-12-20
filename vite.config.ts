@@ -62,6 +62,7 @@ export default defineConfig({
         skipWaiting: true,
         navigateFallback: null,
         globPatterns: ['**/*.{js,css,svg,png,woff2}'],
+        globIgnores: ['webquake/**'],
         runtimeCaching: [
           {
             urlPattern: ({ request }) => request.mode === 'navigate',

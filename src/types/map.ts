@@ -49,6 +49,7 @@ export interface RouteResult {
 
 export type MapStylePreset =
   | 'tiger'
+  | 'topo'
   | 'encarta98'
   | 'arcinfo'
   | 'webmaps2005'
@@ -65,7 +66,47 @@ export type MapStylePreset =
   | 'f15'
   | 'falcon4'
   | 'owlfly2'
+  | 'quakefps'
+  | 'quake1'
+  | 'doom1'
+  | 'simcity2000'
   | 'pmtiles';
+
+export const DRAFTING_PRESETS: readonly MapStylePreset[] = [
+  'parchment',
+  'watercolor',
+  'blueprint',
+  'woodcut',
+];
+
+export function isDraftingPreset(preset: MapStylePreset): boolean {
+  return (
+    preset === 'parchment' ||
+    preset === 'watercolor' ||
+    preset === 'blueprint' ||
+    preset === 'woodcut'
+  );
+}
+
+export function isFlightSimPreset(preset: MapStylePreset): boolean {
+  return (
+    preset === 'flightsim' ||
+    preset === 'battlehawks' ||
+    preset === 'f15' ||
+    preset === 'falcon4' ||
+    preset === 'owlfly2'
+  );
+}
+
+export function isInteractiveWorldPreset(preset: MapStylePreset): boolean {
+  return (
+    preset === 'quakefps' ||
+    preset === 'quake1' ||
+    preset === 'doom1' ||
+    preset === 'simcity2000'
+  );
+}
+
 export type DisplayMode =
   | 'mono'
   | 'amber'
@@ -80,7 +121,8 @@ export type DisplayMode =
   | 'vfd'
   | 'vga'
   | 'xyvector'
-  | 'svga';
+  | 'svga'
+  | 'native';
 
 export type ResolutionMode =
   | '256x192'
@@ -111,6 +153,7 @@ export const DISPLAY_MODES: readonly DisplayMode[] = [
   'vga',
   'xyvector',
   'svga',
+  'native',
 ];
 
 export const DISPLAY_MODE_LABELS: Record<DisplayMode, string> = {
@@ -128,6 +171,7 @@ export const DISPLAY_MODE_LABELS: Record<DisplayMode, string> = {
   vga: 'VGA 256',
   xyvector: 'XY VECTOR',
   svga: 'SVGA 24B',
+  native: 'NATIVE',
 };
 
 export const CRT_RESOLUTIONS: ReadonlyArray<{ id: ResolutionMode; label: string }> = [
@@ -161,4 +205,5 @@ export const MAX_RESOLUTION_FOR_DISPLAY: Record<DisplayMode, ResolutionMode> = {
   ocs12: '640x512',
   xyvector: '1024x768',
   svga: '1024x768',
+  native: 'native',
 };

@@ -1,0 +1,210 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type maplibregl from 'maplibre-gl';
+import type { DisplayMode, ResolutionMode } from '../types/map';
+import { ensureMapTilesReady, extractOsmWorld, type OsmWorldData } from '../lib/osmWorld';
+import { compileOsmWorldToQuakeBsp, QUAKE_UNITS_PER_METER } from '../lib/quakeBspCompiler';
+import { buildQuakeBaseVfs } from '../lib/quakeAssetsBuilder';
+
+interface WebQuakeModeProps {
+  mapRef: React.MutableRefObject<maplibregl.Map | null>;
+  initialCenter: { lng: number; lat: number };
+  displayMode: DisplayMode;
+  resolutionMode: ResolutionMode;
+  onExit: () => void;
+  onOpenMenu: () => void;
+  onMoveCenter?: (lon: number, lat: number, bearing: number) => void;
+}
+
+export function WebQuakeMode({
+  mapRef,
+  initialCenter,
+  onExit,
+  onOpenMenu,
+  onMoveCenter,
+}: WebQuakeModeProps) {
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const iframeReadyRef = useRef(false);
+  const bootedRef = useRef(false);
+  const worldRef = useRef<OsmWorldData | null>(null);
+  const playerQuRef = useRef<{ x: number; y: number; z: number; yaw: number }>({
+    x: 0,
+    y: 0,
+    z: 36,
+    yaw: 90,
+  });
+
+  const [status, setStatus] = useState('Extracting OSM + 3DEP DEM & compiling BSP v29...');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [noclipOn, setNoclipOn] = useState(false);
+  const [hudStats, setHudStats] = useState({
+    place: 'BITMAPS',
+    buildings: 0,
+    faces: 0,
+    elevM: 0,
+    distFromCenterM: 0,
+  });
+
+  const compileAndSend = useCallback(
+    async (isReload: boolean, targetCenter?: [number, number]) => {
+      // Wait briefly if cold-booting directly from a deep link before MapView finishes mounting
+      let map = mapRef.current;
+      for (let i = 0; !map && i < 20; i++) {
+        await new Promise((r) => setTimeout(r, 75));
+        map = mapRef.current;
+      }
+      if (!map) return;
+      setErrorMsg(null);
+      setStatus(isReload ? 'Rebuilding Quake 1 BSP around current position...' : 'Compiling OSM + 3DEP DEM into Quake 1 BSP v29...');
+      try {
+        const c = targetCenter ?? [initialCenter.lng, initialCenter.lat];
+        await ensureMapTilesReady(map, c[0], c[1], 16.0);
+        const world = await extractOsmWorld(map, c[0], c[1], { radiusM: 120, gridSize: 64, maxBuildings: 96 });
+        const compiled = compileOsmWorldToQuakeBsp(world);
+        worldRef.current = world;
+        const placeName = world.labels.find((l) => l.kind === 'place')?.name || world.labels[0]?.name || 'BITMAPS';
+        setHudStats({
+          place: placeName,
+          buildings: compiled.buildingCount,
+          faces: compiled.faceCount,
+          elevM: Math.round(world.baseElev),
+          distFromCenterM: 0,
+        });
+
+        const win = iframeRef.current?.contentWindow;
+        if (!win) return;
+
+        if (!isReload || !bootedRef.current) {
+          const baseVfs = buildQuakeBaseVfs();
+          const vfsPayload: Record<string, ArrayBuffer> = {};
+          for (const [k, buf] of Object.entries(baseVfs)) {
+            vfsPayload[k] = buf.slice(0);
+          }
+          vfsPayload['maps/bitmaps.bsp'] = compiled.buffer.slice(0);
+          win.postMessage({ type: 'webquake:boot', vfs: vfsPayload }, window.location.origin);
+        } else {
+          win.postMessage({ type: 'webquake:reloadBsp', bsp: compiled.buffer.slice(0) }, window.location.origin);
+        }
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [initialCenter.lat, initialCenter.lng, mapRef]
+  );
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin) return;
+      const d = e.data;
+      if (!d || typeof d !== 'object') return;
+      if (d.type === 'webquake:ready') {
+        iframeReadyRef.current = true;
+        void compileAndSend(false);
+      } else if (d.type === 'webquake:booted') {
+        bootedRef.current = true;
+        setStatus('');
+      } else if (d.type === 'webquake:reloaded') {
+        setStatus('');
+      } else if (d.type === 'webquake:error') {
+        setErrorMsg(String(d.message || 'WebQuake engine error'));
+        setStatus('');
+      } else if (d.type === 'webquake:quit') {
+        onExit();
+      } else if (d.type === 'webquake:telemetry') {
+        const qx = Number(d.x) || 0;
+        const qy = Number(d.y) || 0;
+        const qz = Number(d.z) || 0;
+        const yaw = Number(d.yaw) || 90;
+        playerQuRef.current = { x: qx, y: qy, z: qz, yaw };
+        setNoclipOn(Boolean(d.noclip));
+        const xM = qx / QUAKE_UNITS_PER_METER;
+        const yM = qy / QUAKE_UNITS_PER_METER;
+        const baseElev = worldRef.current?.baseElev ?? 0;
+        const elevM = Math.round(baseElev + (qz - 24) / QUAKE_UNITS_PER_METER);
+        setHudStats((prev) => ({
+          ...prev,
+          elevM,
+          distFromCenterM: Math.round(Math.hypot(xM, yM)),
+        }));
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [compileAndSend, onExit]);
+
+  const sendCmd = useCallback((cmd: string) => {
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: 'webquake:cmd', cmd },
+      window.location.origin
+    );
+  }, []);
+
+  const handleRebuildHere = useCallback(() => {
+    if (!mapRef.current || !worldRef.current) return;
+    const xM = playerQuRef.current.x / QUAKE_UNITS_PER_METER;
+    const yM = playerQuRef.current.y / QUAKE_UNITS_PER_METER;
+    const [lon, lat] = worldRef.current.localToLngLat(xM, yM);
+    const bearing = ((90 - playerQuRef.current.yaw) % 360 + 360) % 360;
+    onMoveCenter?.(lon, lat, bearing);
+    void compileAndSend(true, [lon, lat]);
+  }, [compileAndSend, mapRef, onMoveCenter]);
+
+  return (
+    <div className="game-mode-root webquake-mode">
+      <iframe
+        ref={iframeRef}
+        src="/webquake/host.html"
+        title="Quake 1 Engine (WebQuake GPLv2)"
+        className="webquake-iframe"
+        allow="pointer-lock"
+      />
+
+      <div className="game-top-bar">
+        <button type="button" className="game-btn" onClick={onOpenMenu}>
+          MENU
+        </button>
+        <span className="game-title">
+          QUAKE 1 (WEBQUAKE) · {hudStats.place} · {hudStats.buildings} BLDG · {hudStats.faces} FACES · {hudStats.elevM}M
+        </span>
+        <div className="game-actions">
+          <button
+            type="button"
+            className="game-btn"
+            onClick={handleRebuildHere}
+            title="Compile a fresh BSP centered on your current position"
+          >
+            REBUILD HERE{hudStats.distFromCenterM > 55 ? ' *' : ''}
+          </button>
+          <button
+            type="button"
+            className={`game-btn${noclipOn ? ' active' : ''}`}
+            onClick={() => sendCmd('noclip')}
+          >
+            {noclipOn ? 'NOCLIP: ON' : 'NOCLIP'}
+          </button>
+          <button type="button" className="game-btn" onClick={() => sendCmd('toggleconsole')}>
+            CONSOLE
+          </button>
+          <button type="button" className="game-btn" onClick={onExit}>
+            EXIT 2D
+          </button>
+        </div>
+      </div>
+
+      {status && (
+        <div className="game-overlay-status">
+          <div>{status}</div>
+          <div className="game-overlay-hint">CLICK VIEWPORT FOR MOUSELOOK · WASD MOVE · SPACE JUMP · ` CONSOLE</div>
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="game-overlay-status game-overlay-error">
+          <div>QUAKE 1 ERROR: {errorMsg}</div>
+          <button type="button" className="game-btn" onClick={() => void compileAndSend(false)}>
+            RETRY BSP
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

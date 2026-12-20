@@ -1,0 +1,618 @@
+import type { Map as MapLibreMap } from 'maplibre-gl';
+import type { ColorScheme } from './theme';
+
+const TERRARIUM_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
+const TILE_SIZE = 256;
+const MAX_CACHED_TILES = 96;
+
+const tileCache = new Map<string, Float32Array>();
+const inFlight = new Map<string, Promise<Float32Array | null>>();
+
+export function lngLatToTileFrac(
+  lng: number,
+  lat: number,
+  z: number
+): { tx: number; ty: number } {
+  const n = 2 ** z;
+  const clampedLat = Math.max(-85.0511, Math.min(85.0511, lat));
+  const latRad = (clampedLat * Math.PI) / 180;
+  const tx = ((lng + 180) / 360) * n;
+  const ty =
+    ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+  return { tx, ty };
+}
+
+export function decodeTerrariumRgb(r: number, g: number, b: number): number {
+  return r * 256 + g + b / 256 - 32768;
+}
+
+function getCachedTile(key: string): Float32Array | undefined {
+  const hit = tileCache.get(key);
+  if (!hit) return undefined;
+  // Touch LRU
+  tileCache.delete(key);
+  tileCache.set(key, hit);
+  return hit;
+}
+
+function setCachedTile(key: string, data: Float32Array): void {
+  if (tileCache.size >= MAX_CACHED_TILES) {
+    const oldest = tileCache.keys().next().value;
+    if (oldest !== undefined) tileCache.delete(oldest);
+  }
+  tileCache.set(key, data);
+}
+
+let decodeCanvas: HTMLCanvasElement | null = null;
+let decodeCtx: CanvasRenderingContext2D | null = null;
+
+function ensureDecodeCtx(): CanvasRenderingContext2D | null {
+  if (decodeCtx) return decodeCtx;
+  if (typeof document === 'undefined') return null;
+  decodeCanvas = document.createElement('canvas');
+  decodeCanvas.width = TILE_SIZE;
+  decodeCanvas.height = TILE_SIZE;
+  decodeCtx = decodeCanvas.getContext('2d', { willReadFrequently: true });
+  return decodeCtx;
+}
+
+export function fetchTerrariumTile(
+  z: number,
+  x: number,
+  y: number
+): Promise<Float32Array | null> {
+  const cz = Math.max(0, Math.min(15, Math.round(z)));
+  const n = 2 ** cz;
+  const wx = ((x % n) + n) % n;
+  if (y < 0 || y >= n) return Promise.resolve(null);
+
+  const key = `${cz}/${wx}/${y}`;
+  const cached = getCachedTile(key);
+  if (cached) return Promise.resolve(cached);
+
+  const pending = inFlight.get(key);
+  if (pending) return pending;
+
+  const p = new Promise<Float32Array | null>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.decoding = 'async';
+    img.onload = () => {
+      try {
+        const ctx = ensureDecodeCtx();
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
+        ctx.drawImage(img, 0, 0, TILE_SIZE, TILE_SIZE);
+        const rgba = ctx.getImageData(0, 0, TILE_SIZE, TILE_SIZE).data;
+        const elev = new Float32Array(TILE_SIZE * TILE_SIZE);
+        for (let i = 0; i < elev.length; i++) {
+          const off = i << 2;
+          elev[i] = decodeTerrariumRgb(rgba[off], rgba[off + 1], rgba[off + 2]);
+        }
+        setCachedTile(key, elev);
+        resolve(elev);
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = `${TERRARIUM_URL}/${cz}/${wx}/${y}.png`;
+  }).finally(() => {
+    inFlight.delete(key);
+  });
+
+  inFlight.set(key, p);
+  return p;
+}
+
+export function sampleCachedElevationMeters(
+  lng: number,
+  lat: number,
+  z: number
+): number | null {
+  const cz = Math.max(0, Math.min(15, Math.round(z)));
+  const n = 2 ** cz;
+  const { tx, ty } = lngLatToTileFrac(lng, lat, cz);
+  const pxGlobal = tx * TILE_SIZE;
+  const pyGlobal = ty * TILE_SIZE;
+
+  const x0 = Math.floor(pxGlobal);
+  const y0 = Math.floor(pyGlobal);
+  const fx = pxGlobal - x0;
+  const fy = pyGlobal - y0;
+
+  const readPx = (gx: number, gy: number): number | null => {
+    const tileX = ((Math.floor(gx / TILE_SIZE) % n) + n) % n;
+    const tileY = Math.floor(gy / TILE_SIZE);
+    if (tileY < 0 || tileY >= n) return null;
+    const tile = tileCache.get(`${cz}/${tileX}/${tileY}`);
+    if (!tile) return null;
+    const lx = ((gx % TILE_SIZE) + TILE_SIZE) % TILE_SIZE;
+    const ly = ((gy % TILE_SIZE) + TILE_SIZE) % TILE_SIZE;
+    return tile[ly * TILE_SIZE + lx];
+  };
+
+  const v00 = readPx(x0, y0);
+  if (v00 === null) return null;
+  const v10 = readPx(x0 + 1, y0) ?? v00;
+  const v01 = readPx(x0, y0 + 1) ?? v00;
+  const v11 = readPx(x0 + 1, y0 + 1) ?? v00;
+
+  const top = v00 + (v10 - v00) * fx;
+  const bot = v01 + (v11 - v01) * fx;
+  return top + (bot - top) * fy;
+}
+
+export interface ElevationGrid {
+  cols: number;
+  rows: number;
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+  cellMetersX: number;
+  cellMetersY: number;
+  heights: Float32Array; // row 0 = north (maxLat), row rows-1 = south (minLat)
+  minElev: number;
+  maxElev: number;
+  sampleAtLngLat: (lng: number, lat: number) => number;
+  sampleAtLocalMeters: (mx: number, my: number, centerLng: number, centerLat: number) => number;
+  sampleSlopeDegAt: (col: number, row: number) => number;
+}
+
+export async function sampleElevationGrid(opts: {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+  cols: number;
+  rows: number;
+  zoom?: number;
+}): Promise<ElevationGrid> {
+  const { west, south, east, north, cols, rows } = opts;
+  const midLat = (south + north) * 0.5;
+  const spanMetersX = Math.max(
+    1,
+    Math.abs(east - west) * 111320 * Math.max(0.15, Math.cos((midLat * Math.PI) / 180))
+  );
+  const spanMetersY = Math.max(1, Math.abs(north - south) * 110540);
+  const cellMetersX = spanMetersX / Math.max(1, cols - 1);
+  const cellMetersY = spanMetersY / Math.max(1, rows - 1);
+
+  const z =
+    opts.zoom !== undefined
+      ? Math.max(4, Math.min(14, Math.round(opts.zoom)))
+      : spanMetersX < 1800
+        ? 14
+        : spanMetersX < 6000
+          ? 13
+          : spanMetersX < 20000
+            ? 12
+            : 11;
+
+  const nw = lngLatToTileFrac(west, north, z);
+  const se = lngLatToTileFrac(east, south, z);
+  const minTx = Math.floor(nw.tx);
+  const maxTx = Math.floor(se.tx);
+  const minTy = Math.floor(nw.ty);
+  const maxTy = Math.floor(se.ty);
+
+  const tilePromises: Array<Promise<Float32Array | null>> = [];
+  for (let ty = minTy; ty <= maxTy; ty++) {
+    for (let tx = minTx; tx <= maxTx; tx++) {
+      if (tilePromises.length < 25) {
+        tilePromises.push(fetchTerrariumTile(z, tx, ty));
+      }
+    }
+  }
+  await Promise.all(tilePromises);
+
+  const heights = new Float32Array(cols * rows);
+  let minElev = Infinity;
+  let maxElev = -Infinity;
+
+  for (let r = 0; r < rows; r++) {
+    const tLat = r / Math.max(1, rows - 1);
+    const lat = north + (south - north) * tLat;
+    const rowOff = r * cols;
+    for (let c = 0; c < cols; c++) {
+      const tLng = c / Math.max(1, cols - 1);
+      const lng = west + (east - west) * tLng;
+      const h = sampleCachedElevationMeters(lng, lat, z) ?? 0;
+      heights[rowOff + c] = h;
+      if (h < minElev) minElev = h;
+      if (h > maxElev) maxElev = h;
+    }
+  }
+
+  if (!Number.isFinite(minElev)) {
+    minElev = 0;
+    maxElev = 0;
+  }
+
+  const sampleAtLngLat = (lng: number, lat: number): number => {
+    const u = ((lng - west) / Math.max(1e-9, east - west)) * (cols - 1);
+    const v = ((north - lat) / Math.max(1e-9, north - south)) * (rows - 1);
+    const c0 = Math.max(0, Math.min(cols - 1, Math.floor(u)));
+    const r0 = Math.max(0, Math.min(rows - 1, Math.floor(v)));
+    const c1 = Math.min(cols - 1, c0 + 1);
+    const r1 = Math.min(rows - 1, r0 + 1);
+    const fc = Math.max(0, Math.min(1, u - c0));
+    const fr = Math.max(0, Math.min(1, v - r0));
+    const h00 = heights[r0 * cols + c0];
+    const h10 = heights[r0 * cols + c1];
+    const h01 = heights[r1 * cols + c0];
+    const h11 = heights[r1 * cols + c1];
+    const top = h00 + (h10 - h00) * fc;
+    const bot = h01 + (h11 - h01) * fc;
+    return top + (bot - top) * fr;
+  };
+
+  const sampleAtLocalMeters = (
+    mx: number,
+    my: number,
+    centerLng: number,
+    centerLat: number
+  ): number => {
+    const mPerDegLat = 110540;
+    const mPerDegLng = 111320 * Math.max(0.15, Math.cos((centerLat * Math.PI) / 180));
+    const lng = centerLng + mx / mPerDegLng;
+    const lat = centerLat + my / mPerDegLat;
+    return sampleAtLngLat(lng, lat);
+  };
+
+  const sampleSlopeDegAt = (col: number, row: number): number => {
+    const cL = Math.max(0, col - 1);
+    const cR = Math.min(cols - 1, col + 1);
+    const rU = Math.max(0, row - 1);
+    const rD = Math.min(rows - 1, row + 1);
+    const dzdx = (heights[row * cols + cR] - heights[row * cols + cL]) / (Math.max(1, cR - cL) * cellMetersX);
+    const dzdy = (heights[rU * cols + col] - heights[rD * cols + col]) / (Math.max(1, rD - rU) * cellMetersY);
+    return (Math.atan(Math.hypot(dzdx, dzdy)) * 180) / Math.PI;
+  };
+
+  return {
+    cols,
+    rows,
+    west,
+    south,
+    east,
+    north,
+    cellMetersX,
+    cellMetersY,
+    heights,
+    minElev,
+    maxElev,
+    sampleAtLngLat,
+    sampleAtLocalMeters,
+    sampleSlopeDegAt,
+  };
+}
+
+/**
+ * CalTopo-style Slope Angle Shading RGBA ramp (degrees -> [R, G, B, A]).
+ * Matches standard backcountry avalanche terrain slope angle bands (27° through 51°+).
+ */
+export function slopeDegreesToCalTopoRgba(deg: number): [number, number, number, number] {
+  if (deg < 27) return [0, 0, 0, 0];
+  if (deg < 30) return [244, 224, 77, 138]; // 27-29° yellow
+  if (deg < 32) return [245, 159, 42, 154]; // 30-31° orange
+  if (deg < 35) return [238, 91, 43, 168]; // 32-34° red-orange
+  if (deg < 46) return [217, 38, 38, 182]; // 35-45° crimson avalanche prime
+  if (deg < 51) return [147, 51, 234, 188]; // 46-50° purple
+  return [59, 91, 219, 196]; // 51°+ steep cliff blue
+}
+
+export interface CalTopoOverlayOptions {
+  showHillshade: boolean;
+  showSlopeShading: boolean;
+  showContours: boolean;
+  colorScheme: ColorScheme;
+}
+
+// Reusable scratch canvas for smooth upscaling of hillshade & slope-angle rasters
+let rasterCanvas: HTMLCanvasElement | null = null;
+let rasterCtx: CanvasRenderingContext2D | null = null;
+
+function ensureRasterScratch(cols: number, rows: number): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') return null;
+  if (!rasterCanvas) {
+    rasterCanvas = document.createElement('canvas');
+  }
+  if (rasterCanvas.width !== cols || rasterCanvas.height !== rows) {
+    rasterCanvas.width = cols;
+    rasterCanvas.height = rows;
+    rasterCtx = rasterCanvas.getContext('2d');
+  }
+  return rasterCtx;
+}
+
+/**
+ * Computes and renders CalTopo-style terrain overlays directly from AWS Terrarium DEM tiles:
+ * - Multidirectional Horn-gradient hillshade
+ * - Slope Angle Shading (27°–51°+ avalanche terrain bands)
+ * - Marching-squares elevation contours (auto-interval with bold 5x index contours)
+ */
+export async function renderCalTopoTerrainOverlay(
+  canvas: HTMLCanvasElement,
+  map: MapLibreMap,
+  opts: CalTopoOverlayOptions,
+  signal?: AbortSignal
+): Promise<void> {
+  const ctx = canvas.getContext('2d');
+  const mapCanvas = map.getCanvas();
+  const w = mapCanvas.clientWidth;
+  const h = mapCanvas.clientHeight;
+  if (!ctx || !w || !h) return;
+
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const pw = Math.round(w * dpr);
+  const ph = Math.round(h * dpr);
+  if (canvas.width !== pw || canvas.height !== ph) {
+    canvas.width = pw;
+    canvas.height = ph;
+  }
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  if (!opts.showHillshade && !opts.showSlopeShading && !opts.showContours) {
+    return;
+  }
+
+  const zoom = map.getZoom();
+  const demZ = Math.max(4, Math.min(14, Math.floor(zoom) + 1));
+
+  // Pre-fetch visible Terrarium DEM tiles
+  const bounds = map.getBounds();
+  const nw = lngLatToTileFrac(bounds.getWest(), bounds.getNorth(), demZ);
+  const se = lngLatToTileFrac(bounds.getEast(), bounds.getSouth(), demZ);
+  const minTx = Math.floor(nw.tx);
+  const maxTx = Math.floor(se.tx);
+  const minTy = Math.floor(nw.ty);
+  const maxTy = Math.floor(se.ty);
+
+  const fetches: Array<Promise<Float32Array | null>> = [];
+  for (let ty = minTy; ty <= maxTy; ty++) {
+    for (let tx = minTx; tx <= maxTx; tx++) {
+      if (fetches.length < 30) {
+        fetches.push(fetchTerrariumTile(demZ, tx, ty));
+      }
+    }
+  }
+  await Promise.all(fetches);
+  if (signal?.aborted) return;
+
+  // Adaptive screen grid (~280x180 samples) for crisp contours & fast <6ms computation
+  const step = Math.max(3, Math.ceil(Math.max(w, h) / 280));
+  const cols = Math.ceil(w / step) + 1;
+  const rows = Math.ceil(h / step) + 1;
+  const elev = new Float32Array(cols * rows);
+  let minE = Infinity;
+  let maxE = -Infinity;
+
+  // Sample exact screen-projected coordinates (works even when rotated or tilted!)
+  for (let r = 0; r < rows; r++) {
+    const sy = Math.min(h, r * step);
+    const rowOff = r * cols;
+    for (let c = 0; c < cols; c++) {
+      const sx = Math.min(w, c * step);
+      const ll = map.unproject([sx, sy]);
+      const zVal = sampleCachedElevationMeters(ll.lng, ll.lat, demZ) ?? 0;
+      elev[rowOff + c] = zVal;
+      if (zVal < minE) minE = zVal;
+      if (zVal > maxE) maxE = zVal;
+    }
+  }
+
+  // Approximate meters per sample grid step from viewport center
+  const center = map.getCenter();
+  const metersPerCssPx =
+    (156543.03392 * Math.max(0.15, Math.cos((center.lat * Math.PI) / 180))) / 2 ** zoom;
+  const cellM = Math.max(0.5, metersPerCssPx * step);
+  const inv8Cell = 1 / (8 * cellM);
+
+  // 1. Multidirectional Hillshade + CalTopo Slope Angle Shading raster
+  if (opts.showHillshade || opts.showSlopeShading) {
+    const rCtx = ensureRasterScratch(cols, rows);
+    if (rCtx && rasterCanvas) {
+      const img = rCtx.createImageData(cols, rows);
+      const d = img.data;
+      const isDark = opts.colorScheme === 'dark';
+
+      // Multidirectional sun vectors (NW 315°, W 270°, N 360°, SW 225° at 38° elevation)
+      const sinAlt = Math.sin((38 * Math.PI) / 180);
+      const cosAlt = Math.cos((38 * Math.PI) / 180);
+      const suns: ReadonlyArray<[number, number, number]> = [
+        [Math.cos((315 * Math.PI) / 180) * cosAlt, Math.sin((315 * Math.PI) / 180) * cosAlt, 0.45],
+        [Math.cos((270 * Math.PI) / 180) * cosAlt, Math.sin((270 * Math.PI) / 180) * cosAlt, 0.25],
+        [Math.cos((360 * Math.PI) / 180) * cosAlt, Math.sin((360 * Math.PI) / 180) * cosAlt, 0.18],
+        [Math.cos((225 * Math.PI) / 180) * cosAlt, Math.sin((225 * Math.PI) / 180) * cosAlt, 0.12],
+      ];
+
+      for (let r = 1; r < rows - 1; r++) {
+        const rPrev = (r - 1) * cols;
+        const rCur = r * cols;
+        const rNext = (r + 1) * cols;
+        for (let c = 1; c < cols - 1; c++) {
+          // Horn's 3x3 weighted gradient
+          const dzdx =
+            (elev[rPrev + c + 1] +
+              2 * elev[rCur + c + 1] +
+              elev[rNext + c + 1] -
+              (elev[rPrev + c - 1] + 2 * elev[rCur + c - 1] + elev[rNext + c - 1])) *
+            inv8Cell;
+          const dzdy =
+            (elev[rPrev + c - 1] +
+              2 * elev[rPrev + c] +
+              elev[rPrev + c + 1] -
+              (elev[rNext + c - 1] + 2 * elev[rNext + c] + elev[rNext + c + 1])) *
+            inv8Cell;
+
+          const gradMag = Math.hypot(dzdx, dzdy);
+          const off = (rCur + c) << 2;
+
+          let outR = 0;
+          let outG = 0;
+          let outB = 0;
+          let outA = 0;
+
+          if (opts.showHillshade && gradMag > 0.015) {
+            const invLen = 1 / Math.hypot(dzdx, dzdy, 1);
+            const nx = -dzdx * invLen;
+            const ny = -dzdy * invLen;
+            const nz = invLen;
+            let shade = 0;
+            for (const [sx, sy, weight] of suns) {
+              shade += Math.max(0, nx * sx + ny * sy + nz * sinAlt) * weight;
+            }
+            const delta = shade - 0.62;
+            if (delta < 0) {
+              // Shadow side
+              outR = isDark ? 0 : 28;
+              outG = isDark ? 0 : 38;
+              outB = isDark ? 6 : 34;
+              outA = Math.min(110, Math.round(-delta * 210));
+            } else {
+              // Sunlit highlight side
+              outR = 255;
+              outG = isDark ? 250 : 252;
+              outB = isDark ? 236 : 240;
+              outA = Math.min(isDark ? 48 : 62, Math.round(delta * 150));
+            }
+          }
+
+          if (opts.showSlopeShading) {
+            const slopeDeg = (Math.atan(gradMag) * 180) / Math.PI;
+            if (slopeDeg >= 27) {
+              const [sr, sg, sb, sa] = slopeDegreesToCalTopoRgba(slopeDeg);
+              outR = sr;
+              outG = sg;
+              outB = sb;
+              outA = sa;
+            }
+          }
+
+          d[off] = outR;
+          d[off + 1] = outG;
+          d[off + 2] = outB;
+          d[off + 3] = outA;
+        }
+      }
+
+      rCtx.putImageData(img, 0, 0);
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(rasterCanvas, 0, 0, cols - 1, rows - 1, 0, 0, (cols - 1) * step, (rows - 1) * step);
+      ctx.restore();
+    }
+  }
+
+  // 2. Marching-Squares Elevation Contours (auto interval + bold 5x index contours)
+  if (opts.showContours && maxE - minE >= 4) {
+    const interval =
+      zoom >= 14.5 ? 10 : zoom >= 13 ? 20 : zoom >= 11.5 ? 40 : zoom >= 10 ? 100 : 250;
+    const firstLevel = Math.ceil(Math.max(1, minE) / interval) * interval;
+    const lastLevel = Math.floor(maxE / interval) * interval;
+    const maxLevels = 60;
+    const effectiveStep =
+      (lastLevel - firstLevel) / interval > maxLevels
+        ? Math.ceil((lastLevel - firstLevel) / maxLevels / interval) * interval
+        : interval;
+
+    const isDark = opts.colorScheme === 'dark';
+    const minorStroke = isDark ? 'rgba(186, 168, 134, 0.34)' : 'rgba(130, 88, 46, 0.38)';
+    const indexStroke = isDark ? 'rgba(222, 198, 152, 0.65)' : 'rgba(110, 68, 28, 0.72)';
+
+    const interp = (a: number, b: number, level: number): number => {
+      const denom = b - a;
+      if (Math.abs(denom) < 1e-6) return 0.5;
+      return Math.max(0, Math.min(1, (level - a) / denom));
+    };
+
+    const drawLevelSet = (isIndexPass: boolean) => {
+      ctx.beginPath();
+      for (let level = firstLevel; level <= lastLevel; level += effectiveStep) {
+        const isIndex = Math.round(level / effectiveStep) % 5 === 0;
+        if (isIndex !== isIndexPass) continue;
+
+        for (let r = 0; r < rows - 1; r++) {
+          const y0 = r * step;
+          const y1 = y0 + step;
+          const r0 = r * cols;
+          const r1 = r0 + cols;
+          for (let c = 0; c < cols - 1; c++) {
+            const v0 = elev[r0 + c]; // TL
+            const v1 = elev[r0 + c + 1]; // TR
+            const v2 = elev[r1 + c + 1]; // BR
+            const v3 = elev[r1 + c]; // BL
+
+            const mask =
+              (v0 >= level ? 8 : 0) |
+              (v1 >= level ? 4 : 0) |
+              (v2 >= level ? 2 : 0) |
+              (v3 >= level ? 1 : 0);
+            if (mask === 0 || mask === 15) continue;
+
+            const x0 = c * step;
+            const x1 = x0 + step;
+            // Edge midpoints: top(0), right(1), bottom(2), left(3)
+            const tx = x0 + interp(v0, v1, level) * step;
+            const ry = y0 + interp(v1, v2, level) * step;
+            const bx = x0 + interp(v3, v2, level) * step;
+            const ly = y0 + interp(v0, v3, level) * step;
+
+            const seg = (ax: number, ay: number, ex: number, ey: number) => {
+              ctx.moveTo(ax, ay);
+              ctx.lineTo(ex, ey);
+            };
+
+            switch (mask) {
+              case 1:
+              case 14:
+                seg(x0, ly, bx, y1);
+                break;
+              case 2:
+              case 13:
+                seg(bx, y1, x1, ry);
+                break;
+              case 3:
+              case 12:
+                seg(x0, ly, x1, ry);
+                break;
+              case 4:
+              case 11:
+                seg(tx, y0, x1, ry);
+                break;
+              case 5:
+                seg(x0, ly, tx, y0);
+                seg(bx, y1, x1, ry);
+                break;
+              case 6:
+              case 9:
+                seg(tx, y0, bx, y1);
+                break;
+              case 7:
+              case 8:
+                seg(x0, ly, tx, y0);
+                break;
+              case 10:
+                seg(x0, ly, bx, y1);
+                seg(tx, y0, x1, ry);
+                break;
+            }
+          }
+        }
+      }
+      ctx.strokeStyle = isIndexPass ? indexStroke : minorStroke;
+      ctx.lineWidth = isIndexPass ? 1.45 : 0.75;
+      ctx.stroke();
+    };
+
+    drawLevelSet(false);
+    drawLevelSet(true);
+  }
+}
