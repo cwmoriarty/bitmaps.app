@@ -1,7 +1,9 @@
 import type { LngLat, Place, RouteManeuver, RouteResult, TravelMode } from '../types/map';
 
-const DEFAULT_WORKER_PROXY = 'https://bitmaps-api-proxy.cwm-853.workers.dev';
-const PROXY_BASE = (import.meta.env.VITE_API_PROXY_URL as string | undefined)?.replace(/\/+$/, '') || '';
+const DEFAULT_WORKER_PROXY = 'https://api.bitmaps.app';
+const PROXY_BASE =
+  (import.meta.env.VITE_API_PROXY_URL as string | undefined)?.replace(/\/+$/, '') ||
+  DEFAULT_WORKER_PROXY;
 const DIRECT_PHOTON = 'https://photon.komoot.io';
 const DIRECT_OSRM = 'https://router.project-osrm.org';
 

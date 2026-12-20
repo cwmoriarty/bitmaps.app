@@ -5,6 +5,7 @@ import {
   onAuthStateChanged,
   signInAnonymously,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type Auth,
   type User,
@@ -57,8 +58,17 @@ export function subscribeAuth(callback: (user: User | null) => void): () => void
 export async function signInWithAccount(): Promise<User | null> {
   if (!auth) return null;
   const provider = new GoogleAuthProvider();
-  const result = await signInWithPopup(auth, provider);
-  return result.user;
+  try {
+    const result = await signInWithPopup(auth, provider);
+    return result.user;
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code === 'auth/popup-blocked') {
+      await signInWithRedirect(auth, provider);
+      return null;
+    }
+    throw err;
+  }
 }
 
 export async function signInAsGuest(): Promise<User | null> {
@@ -143,10 +153,21 @@ export async function recordRecentSearch(
   const trimmed = searchQuery.trim().slice(0, 200);
   if (!trimmed) return;
   const id = sanitizeDocId(place?.id ?? trimmed.toLowerCase());
+  const cleanPlace: Place | undefined = place
+    ? {
+        id: place.id.slice(0, 256),
+        name: place.name.slice(0, 200),
+        subtitle: place.subtitle.slice(0, 400),
+        coords: { lng: place.coords.lng, lat: place.coords.lat },
+        ...(typeof place.category === 'string' && place.category.length > 0
+          ? { category: place.category.slice(0, 100) }
+          : {}),
+      }
+    : undefined;
   const record: RecentSearch = {
     id,
     query: trimmed,
-    ...(place ? { place } : {}),
+    ...(cleanPlace ? { place: cleanPlace } : {}),
     searchedAt: Date.now(),
   };
   await setDoc(doc(db, 'users', userId, 'recentSearches', id), record);

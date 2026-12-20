@@ -48,6 +48,118 @@ function checkRateLimit(request: Request, env: Env): { ok: boolean; retryAfter: 
   return { ok: true, retryAfter: 0 };
 }
 
+interface NominatimItem {
+  osm_id?: number;
+  lat?: string;
+  lon?: string;
+  name?: string;
+  display_name?: string;
+  type?: string;
+  address?: {
+    house_number?: string;
+    road?: string;
+    city?: string;
+    town?: string;
+    village?: string;
+    municipality?: string;
+    state?: string;
+    country?: string;
+  };
+}
+
+function nominatimToPhotonFeature(item: NominatimItem) {
+  const lat = Number.parseFloat(item.lat ?? '');
+  const lon = Number.parseFloat(item.lon ?? '');
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  const addr = item.address ?? {};
+  const fallbackName = item.display_name?.split(',')[0]?.trim();
+  return {
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: [lon, lat] },
+    properties: {
+      osm_id: item.osm_id,
+      name: item.name || fallbackName,
+      housenumber: addr.house_number,
+      street: addr.road,
+      city: addr.city || addr.town || addr.village || addr.municipality,
+      state: addr.state,
+      country: addr.country,
+      osm_value: item.type,
+    },
+  };
+}
+
+async function geocodeWithFallback(
+  cacheUrl: string,
+  photonUrl: string,
+  nominatimUrl: string,
+  isReverse: boolean,
+  ttlSeconds: number,
+  corsHeaders: Record<string, string>,
+  ctx: ExecutionContext
+): Promise<Response> {
+  const cache = caches.default;
+  const cacheKey = new Request(cacheUrl, { method: 'GET' });
+  const cached = await cache.match(cacheKey);
+  if (cached) {
+    const headers = new Headers(cached.headers);
+    for (const [k, v] of Object.entries(corsHeaders)) {
+      headers.set(k, v);
+    }
+    headers.set('X-Cache', 'HIT');
+    return new Response(cached.body, { status: cached.status, headers });
+  }
+
+  const reqHeaders = {
+    'User-Agent': 'bitmaps.app/0.1 (+https://bitmaps.app; contact@cwmoriarty.com)',
+    Accept: 'application/json',
+  };
+
+  // Try configured Photon backend first; fall back to OSM Nominatim normalized to Photon GeoJSON
+  try {
+    const photonRes = await fetch(photonUrl, { headers: reqHeaders });
+    if (photonRes.ok) {
+      const body = await photonRes.arrayBuffer();
+      const headers = new Headers({
+        'Content-Type': photonRes.headers.get('Content-Type') || 'application/json; charset=utf-8',
+        'Cache-Control': `public, max-age=${ttlSeconds}`,
+        'X-Cache': 'MISS',
+        'X-Geocoder': 'photon',
+        ...corsHeaders,
+      });
+      const response = new Response(body, { status: 200, headers });
+      ctx.waitUntil(cache.put(cacheKey, response.clone()));
+      return response;
+    }
+  } catch {
+    // Fall through to Nominatim fallback
+  }
+
+  const nomRes = await fetch(nominatimUrl, { headers: reqHeaders });
+  if (!nomRes.ok) {
+    return new Response(JSON.stringify({ error: `Geocoding upstream error (${nomRes.status})` }), {
+      status: nomRes.status,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders },
+    });
+  }
+
+  const raw = (await nomRes.json()) as NominatimItem | NominatimItem[];
+  const items = isReverse ? (raw && !Array.isArray(raw) ? [raw] : []) : Array.isArray(raw) ? raw : [];
+  const features = items.map(nominatimToPhotonFeature).filter((f): f is NonNullable<typeof f> => f !== null);
+  const body = JSON.stringify({ type: 'FeatureCollection', features });
+
+  const headers = new Headers({
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': `public, max-age=${ttlSeconds}`,
+    'X-Cache': 'MISS',
+    'X-Geocoder': 'nominatim',
+    ...corsHeaders,
+  });
+  const response = new Response(body, { status: 200, headers });
+  ctx.waitUntil(cache.put(cacheKey, response.clone()));
+  return response;
+}
+
 async function proxyWithEdgeCache(
   request: Request,
   upstreamUrl: string,
@@ -208,18 +320,26 @@ export default {
           headers: { 'Content-Type': 'application/json', ...corsHeaders },
         });
       }
-      const params = new URLSearchParams({
-        q,
-        limit: url.searchParams.get('limit') || '6',
-      });
+      const limit = url.searchParams.get('limit') || '6';
+      const params = new URLSearchParams({ q, limit });
       const lat = url.searchParams.get('lat');
       const lon = url.searchParams.get('lon');
       if (lat && lon) {
         params.set('lat', lat);
         params.set('lon', lon);
       }
-      const upstream = `${photonBase}/api?${params.toString()}`;
-      return proxyWithEdgeCache(request, upstream, 300, corsHeaders, ctx);
+      const photonUrl = `${photonBase}/api?${params.toString()}`;
+      const nomParams = new URLSearchParams({ q, limit, format: 'jsonv2', addressdetails: '1' });
+      const nomUrl = `https://nominatim.openstreetmap.org/search?${nomParams.toString()}`;
+      return geocodeWithFallback(
+        `https://cache.bitmaps.app/geocode?${params.toString()}`,
+        photonUrl,
+        nomUrl,
+        false,
+        300,
+        corsHeaders,
+        ctx
+      );
     }
 
     if (url.pathname === '/api/reverse') {
@@ -231,8 +351,17 @@ export default {
           headers: { 'Content-Type': 'application/json', ...corsHeaders },
         });
       }
-      const upstream = `${photonBase}/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`;
-      return proxyWithEdgeCache(request, upstream, 600, corsHeaders, ctx);
+      const photonUrl = `${photonBase}/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`;
+      const nomUrl = `https://nominatim.openstreetmap.org/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&format=jsonv2&addressdetails=1`;
+      return geocodeWithFallback(
+        `https://cache.bitmaps.app/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`,
+        photonUrl,
+        nomUrl,
+        true,
+        600,
+        corsHeaders,
+        ctx
+      );
     }
 
     if (url.pathname === '/api/route') {

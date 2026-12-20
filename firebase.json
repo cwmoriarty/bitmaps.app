@@ -1,5 +1,22 @@
 {
+  "auth": {
+    "providers": {
+      "anonymous": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "bitmaps.app",
+        "supportEmail": "cwm@cwmoriarty.com",
+        "authorizedRedirectUris": [
+          "https://bitmaps-app.firebaseapp.com/__/auth/handler",
+          "https://bitmaps.app/__/auth/handler",
+          "http://localhost:5173"
+        ]
+      }
+    }
+  },
   "firestore": {
-    "rules": "firestore.rules"
+    "database": "(default)",
+    "location": "nam5",
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
   }
 }

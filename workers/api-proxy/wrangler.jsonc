@@ -2,7 +2,14 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "bitmaps-api-proxy",
   "main": "src/index.ts",
-  "compatibility_date": "2025-02-14",
+  "compatibility_date": "2026-12-19",
+  "workers_dev": true,
+  "routes": [
+    {
+      "pattern": "api.bitmaps.app",
+      "custom_domain": true
+    }
+  ],
   "observability": {
     "enabled": true,
     "traces": {
@@ -10,7 +17,7 @@
     }
   },
   "vars": {
-    "ALLOWED_ORIGINS": "https://bitmaps.app,http://localhost:5173",
+    "ALLOWED_ORIGINS": "https://bitmaps.app,https://www.bitmaps.app,http://localhost:5173,http://127.0.0.1:4173",
     "PHOTON_BASE_URL": "https://photon.komoot.io",
     "OSRM_BASE_URL": "https://router.project-osrm.org",
     "RATE_LIMIT_PER_MINUTE": "90"
