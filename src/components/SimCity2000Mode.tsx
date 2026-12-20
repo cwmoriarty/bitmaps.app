@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type maplibregl from 'maplibre-gl';
 import type { DisplayMode, ResolutionMode } from '../types/map';
+import { slopeDegreesToCalTopoRgba } from '../lib/elevation';
 import {
   ensureMapTilesReady,
   extractOsmWorld,
@@ -207,6 +208,66 @@ const ZONE_PALETTES: Record<BuildingZone, { left: string; right: string; roof: s
   civic: { left: '#d8d2c3', right: '#a9a292', roof: '#4e786c', win: '#f8f0c8', label: 'Civic' },
 };
 
+interface Sc2kBuildingStyle {
+  left: string;
+  right: string;
+  roof: string;
+  win: string;
+  winDark: string;
+  kind:
+    | 'artdeco'
+    | 'glass'
+    | 'slate'
+    | 'granite'
+    | 'obsidian'
+    | 'brickloft'
+    | 'stucco'
+    | 'gable'
+    | 'factory'
+    | 'warehouse'
+    | 'dome'
+    | 'atrium';
+}
+
+const COM_STYLES: readonly Sc2kBuildingStyle[] = [
+  { left: '#d9ceb8', right: '#a49880', roof: '#c4ba9e', win: '#fff1b8', winDark: '#5b5548', kind: 'artdeco' },
+  { left: '#5b90a4', right: '#366173', roof: '#7c8f99', win: '#c8f0ff', winDark: '#244554', kind: 'glass' },
+  { left: '#96aec2', right: '#657d94', roof: '#b5c0ca', win: '#e2f4ff', winDark: '#3f5266', kind: 'slate' },
+  { left: '#c4927c', right: '#8f6350', roof: '#a88474', win: '#ffe7a6', winDark: '#52382e', kind: 'granite' },
+  { left: '#6a7482', right: '#434b57', roof: '#7c848e', win: '#ffd878', winDark: '#282e38', kind: 'obsidian' },
+];
+
+const RES_STYLES: readonly Sc2kBuildingStyle[] = [
+  { left: '#ba6c54', right: '#8c4b39', roof: '#6e5248', win: '#ffeb9e', winDark: '#472820', kind: 'brickloft' },
+  { left: '#ddd2bc', right: '#afa48e', roof: '#9c6854', win: '#fff0b5', winDark: '#5e5648', kind: 'stucco' },
+  { left: '#c9b38c', right: '#9b8662', roof: '#8c4434', win: '#ffe999', winDark: '#4d4132', kind: 'gable' },
+  { left: '#a8b89b', right: '#7b8c6e', roof: '#605b54', win: '#fff2ba', winDark: '#424d3b', kind: 'gable' },
+];
+
+const IND_STYLES: readonly Sc2kBuildingStyle[] = [
+  { left: '#a6967e', right: '#786a56', roof: '#7b8085', win: '#e8c978', winDark: '#3f3a32', kind: 'factory' },
+  { left: '#a87d5c', right: '#7a583d', roof: '#6e6a62', win: '#e8c87a', winDark: '#3e2d20', kind: 'warehouse' },
+];
+
+const CIVIC_STYLES: readonly Sc2kBuildingStyle[] = [
+  { left: '#e3ded0', right: '#b2aca0', roof: '#4e8c78', win: '#fff3c4', winDark: '#585c56', kind: 'dome' },
+  { left: '#d4dade', right: '#9fa8b0', roof: '#5282a8', win: '#d8f2ff', winDark: '#405262', kind: 'atrium' },
+];
+
+function pickBuildingStyle(b: WorldBuilding): Sc2kBuildingStyle {
+  const h = (b.id * 2654435761) >>> 0;
+  if (b.zone === 'civic') return CIVIC_STYLES[h % CIVIC_STYLES.length];
+  if (b.zone === 'ind') return IND_STYLES[h % IND_STYLES.length];
+  if (b.zone === 'res') {
+    if (b.height >= 16) return RES_STYLES[h % 2]; // Brick loft or cream mid-rise
+    return RES_STYLES[h % RES_STYLES.length];
+  }
+  // Commercial: mix limestone Art Deco, teal glass, granite, dark obsidian, and slate towers
+  // Also slip occasional brick lofts / cream mid-rises into shorter commercial parcels for organic skyline
+  if (b.height < 14 && (h & 3) === 0) return RES_STYLES[0];
+  return COM_STYLES[h % COM_STYLES.length];
+}
+
 export function SimCity2000Mode({
   mapRef,
   initialCenter,
@@ -217,6 +278,7 @@ export function SimCity2000Mode({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const cityRef = useRef<Sc2kCity | null>(null);
+  const mountCenterRef = useRef(initialCenter);
 
   const camRef = useRef({
     panX: 0,
@@ -275,8 +337,8 @@ export function SimCity2000Mode({
   );
 
   useEffect(() => {
-    void loadCityAt(initialCenter.lng, initialCenter.lat);
-  }, [initialCenter.lat, initialCenter.lng, loadCityAt]);
+    void loadCityAt(mountCenterRef.current.lng, mountCenterRef.current.lat);
+  }, [loadCityAt]);
 
   // Isometric projection helper (view space -> screen px)
   const getIsoProjector = useCallback((width: number, height: number, size: number) => {
@@ -345,6 +407,360 @@ export function SimCity2000Mode({
     const isRoadLike = (s: number) =>
       s === SURFACE_ROAD_MINOR || s === SURFACE_ROAD_MAJOR || s === SURFACE_HIGHWAY;
 
+    // Pre-pass in view space: group contiguous 2x2 same-building (or tall commercial) blocks
+    // into unified SimCity 2000 2x2 landmark skyscrapers!
+    // 0 = normal 1x1, 1 = covered back tile of a 2x2 building (skip), 2 = front-most anchor of a 2x2 building
+    const bldgMerge = new Uint8Array(N * N);
+    if (!xrayMode) {
+      const getBIdAtView = (rx: number, ry: number): number => {
+        const [tx, ty] = unrotateTileCoord(rx, ry, N, rot);
+        return city.buildingAt[ty * N + tx];
+      };
+      for (let ry = 0; ry < N - 1; ry++) {
+        for (let rx = 0; rx < N - 1; rx++) {
+          const idx00 = ry * N + rx;
+          const idx10 = ry * N + (rx + 1);
+          const idx01 = (ry + 1) * N + rx;
+          const idx11 = (ry + 1) * N + (rx + 1);
+          if (bldgMerge[idx00] || bldgMerge[idx10] || bldgMerge[idx01] || bldgMerge[idx11]) continue;
+          const id00 = getBIdAtView(rx, ry);
+          if (id00 <= 0) continue;
+          const id10 = getBIdAtView(rx + 1, ry);
+          const id01 = getBIdAtView(rx, ry + 1);
+          const id11 = getBIdAtView(rx + 1, ry + 1);
+          if (id10 <= 0 || id01 <= 0 || id11 <= 0) continue;
+          const b0 = city.buildings[id00 - 1];
+          const b1 = city.buildings[id10 - 1];
+          const b2 = city.buildings[id01 - 1];
+          const b3 = city.buildings[id11 - 1];
+          if (!b0 || !b1 || !b2 || !b3) continue;
+          const sameFootprint = id00 === id10 && id00 === id01 && id00 === id11;
+          const sameTallZone =
+            b0.zone === b1.zone &&
+            b0.zone === b2.zone &&
+            b0.zone === b3.zone &&
+            b0.height >= 15 &&
+            Math.max(b0.height, b1.height, b2.height, b3.height) -
+              Math.min(b0.height, b1.height, b2.height, b3.height) <= 10;
+          if (!sameFootprint && !sameTallZone) continue;
+          // Ensure gentle terrain across 2x2 footprint
+          const eMin = Math.min(
+            getCornerElev(rx, ry),
+            getCornerElev(rx + 2, ry),
+            getCornerElev(rx, ry + 2),
+            getCornerElev(rx + 2, ry + 2)
+          );
+          const eMax = Math.max(
+            getCornerElev(rx, ry),
+            getCornerElev(rx + 2, ry),
+            getCornerElev(rx, ry + 2),
+            getCornerElev(rx + 2, ry + 2)
+          );
+          if (eMax - eMin > 1) continue;
+          bldgMerge[idx00] = 1;
+          bldgMerge[idx10] = 1;
+          bldgMerge[idx01] = 1;
+          bldgMerge[idx11] = 2; // Draw unified 2x2 structure when painter reaches front-most tile (rx+1, ry+1)
+        }
+      }
+    }
+
+    // Helper: draw a crisp isometric box prism given 4 base corners (TL, TR, BR, BL) and height in px
+    const drawIsoPrism = (
+      bTL: [number, number],
+      bTR: [number, number],
+      bBR: [number, number],
+      bBL: [number, number],
+      heightPx: number,
+      leftCol: string,
+      rightCol: string,
+      roofCol: string,
+      drawOutline = true
+    ): {
+      tTL: [number, number];
+      tTR: [number, number];
+      tBR: [number, number];
+      tBL: [number, number];
+    } => {
+      const tTL: [number, number] = [bTL[0], bTL[1] - heightPx];
+      const tTR: [number, number] = [bTR[0], bTR[1] - heightPx];
+      const tBR: [number, number] = [bBR[0], bBR[1] - heightPx];
+      const tBL: [number, number] = [bBL[0], bBL[1] - heightPx];
+
+      ctx.fillStyle = leftCol;
+      ctx.beginPath();
+      ctx.moveTo(bBL[0], bBL[1]);
+      ctx.lineTo(bBR[0], bBR[1]);
+      ctx.lineTo(tBR[0], tBR[1]);
+      ctx.lineTo(tBL[0], tBL[1]);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = rightCol;
+      ctx.beginPath();
+      ctx.moveTo(bBR[0], bBR[1]);
+      ctx.lineTo(bTR[0], bTR[1]);
+      ctx.lineTo(tTR[0], tTR[1]);
+      ctx.lineTo(tBR[0], tBR[1]);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = roofCol;
+      ctx.beginPath();
+      ctx.moveTo(tTL[0], tTL[1]);
+      ctx.lineTo(tTR[0], tTR[1]);
+      ctx.lineTo(tBR[0], tBR[1]);
+      ctx.lineTo(tBL[0], tBL[1]);
+      ctx.closePath();
+      ctx.fill();
+
+      if (drawOutline) {
+        ctx.strokeStyle = 'rgba(18, 22, 26, 0.58)';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(bBL[0], bBL[1]);
+        ctx.lineTo(bBR[0], bBR[1]);
+        ctx.lineTo(bTR[0], bTR[1]);
+        ctx.lineTo(tTR[0], tTR[1]);
+        ctx.lineTo(tTL[0], tTL[1]);
+        ctx.lineTo(tBL[0], tBL[1]);
+        ctx.closePath();
+        ctx.stroke();
+        // Front vertical corner crease
+        ctx.beginPath();
+        ctx.moveTo(bBR[0], bBR[1]);
+        ctx.lineTo(tBR[0], tBR[1]);
+        ctx.stroke();
+      }
+      return { tTL, tTR, tBR, tBL };
+    };
+
+    const drawFacadeWindows = (
+      bBL: [number, number],
+      bBR: [number, number],
+      bTR: [number, number],
+      tBL: [number, number],
+      tBR: [number, number],
+      tTR: [number, number],
+      heightPx: number,
+      style: Sc2kBuildingStyle,
+      seed: number,
+      colsPerFace: number
+    ) => {
+      if (heightPx < 12 || tileW < 22) return;
+      const floors = Math.min(12, Math.max(1, Math.floor(heightPx / (6.2 * cam.zoom))));
+      if (style.kind === 'glass' || style.kind === 'obsidian') {
+        // Horizontal glass curtain-wall spandrel bands
+        ctx.lineWidth = Math.max(1.2, 2.1 * cam.zoom);
+        for (let fl = 0; fl < floors; fl++) {
+          const fy = (fl + 0.5) / floors;
+          const yL = bBL[1] + (tBL[1] - bBL[1]) * fy;
+          const yC = bBR[1] + (tBR[1] - bBR[1]) * fy;
+          const yR = bTR[1] + (tTR[1] - bTR[1]) * fy;
+          ctx.strokeStyle = ((fl + seed) % 3 === 0) ? style.win : style.winDark;
+          ctx.beginPath();
+          ctx.moveTo(bBL[0] + (bBR[0] - bBL[0]) * 0.08, yL + (yC - yL) * 0.08);
+          ctx.lineTo(bBL[0] + (bBR[0] - bBL[0]) * 0.92, yL + (yC - yL) * 0.92);
+          ctx.stroke();
+          ctx.strokeStyle = style.winDark;
+          ctx.beginPath();
+          ctx.moveTo(bBR[0] + (bTR[0] - bBR[0]) * 0.08, yC + (yR - yC) * 0.08);
+          ctx.lineTo(bBR[0] + (bTR[0] - bBR[0]) * 0.92, yC + (yR - yC) * 0.92);
+          ctx.stroke();
+        }
+        return;
+      }
+
+      const wSize = Math.max(1.6, 2.3 * cam.zoom);
+      for (let fl = 0; fl < floors; fl++) {
+        const fy = (fl + 0.5) / floors;
+        const yL = bBL[1] + (tBL[1] - bBL[1]) * fy;
+        const yC = bBR[1] + (tBR[1] - bBR[1]) * fy;
+        const yR = bTR[1] + (tTR[1] - bTR[1]) * fy;
+        for (let col = 1; col <= colsPerFace; col++) {
+          const ct = col / (colsPerFace + 1);
+          const litL = ((seed + fl * 7 + col * 13) & 3) !== 0;
+          const litR = ((seed + fl * 11 + col * 5) & 3) === 0;
+          const wxL = bBL[0] + (bBR[0] - bBL[0]) * ct;
+          const wyL = yL + (yC - yL) * ct;
+          ctx.fillStyle = litL ? style.win : style.winDark;
+          ctx.fillRect(wxL - wSize * 0.5, wyL - wSize * 0.5, wSize, wSize * 1.15);
+
+          const wxR = bBR[0] + (bTR[0] - bBR[0]) * ct;
+          const wyR = yC + (yR - yC) * ct;
+          ctx.fillStyle = litR ? style.win : style.winDark;
+          ctx.fillRect(wxR - wSize * 0.5, wyR - wSize * 0.5, wSize, wSize * 1.15);
+        }
+      }
+    };
+
+    const drawSc2kBuilding = (
+      b: WorldBuilding,
+      bTL: [number, number],
+      bTR: [number, number],
+      bBR: [number, number],
+      bBL: [number, number],
+      is2x2: boolean
+    ) => {
+      const style = pickBuildingStyle(b);
+      const scaleMult = is2x2 ? 1.25 : 1.0;
+      const bHeightPx = Math.max(
+        tileH * 0.65,
+        Math.min(tileH * (is2x2 ? 6.8 : 4.6), b.height * 2.05 * cam.zoom * scaleMult)
+      );
+      const insetPt = (p: [number, number], center: [number, number], t: number): [number, number] => [
+        p[0] + (center[0] - p[0]) * t,
+        p[1] + (center[1] - p[1]) * t,
+      ];
+      const baseCx = (bTL[0] + bTR[0] + bBR[0] + bBL[0]) * 0.25;
+      const cols = is2x2 ? 4 : 2;
+
+      // Ground concrete plinth for large 2x2 buildings
+      if (is2x2) {
+        ctx.fillStyle = '#7e8388';
+        ctx.beginPath();
+        ctx.moveTo(bTL[0], bTL[1]);
+        ctx.lineTo(bTR[0], bTR[1]);
+        ctx.lineTo(bBR[0], bBR[1]);
+        ctx.lineTo(bBL[0], bBL[1]);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      if (style.kind === 'gable' && !is2x2 && b.height < 13) {
+        // Classic SC2K pitched-roof residential house
+        const { tTL, tTR, tBR, tBL } = drawIsoPrism(bTL, bTR, bBR, bBL, bHeightPx, style.left, style.right, style.roof);
+        drawFacadeWindows(bBL, bBR, bTR, tBL, tBR, tTR, bHeightPx, style, b.id, 2);
+        const peak: [number, number] = [baseCx, (tTL[1] + tBR[1]) * 0.5 - tileH * 0.45];
+        ctx.fillStyle = style.roof;
+        ctx.beginPath();
+        ctx.moveTo(tBL[0], tBL[1]);
+        ctx.lineTo(tBR[0], tBR[1]);
+        ctx.lineTo(peak[0], peak[1]);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#5e2e24';
+        ctx.beginPath();
+        ctx.moveTo(tBR[0], tBR[1]);
+        ctx.lineTo(tTR[0], tTR[1]);
+        ctx.lineTo(peak[0], peak[1]);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(20,24,28,0.55)';
+        ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        ctx.moveTo(tBL[0], tBL[1]);
+        ctx.lineTo(peak[0], peak[1]);
+        ctx.lineTo(tTR[0], tTR[1]);
+        ctx.moveTo(tBR[0], tBR[1]);
+        ctx.lineTo(peak[0], peak[1]);
+        ctx.stroke();
+        return;
+      }
+
+      if (style.kind === 'artdeco' && (is2x2 || b.height >= 20)) {
+        // Stepped 3-tier Art Deco skyscraper + radio spire
+        const h1 = bHeightPx * 0.58;
+        const h2 = bHeightPx * 0.28;
+        const h3 = bHeightPx * 0.16;
+        const tier1 = drawIsoPrism(bTL, bTR, bBR, bBL, h1, style.left, style.right, style.roof);
+        drawFacadeWindows(bBL, bBR, bTR, tier1.tBL, tier1.tBR, tier1.tTR, h1, style, b.id, cols);
+
+        const c1: [number, number] = [baseCx, (tier1.tTL[1] + tier1.tBR[1]) * 0.5];
+        const mTL = insetPt(tier1.tTL, c1, 0.24);
+        const mTR = insetPt(tier1.tTR, c1, 0.24);
+        const mBR = insetPt(tier1.tBR, c1, 0.24);
+        const mBL = insetPt(tier1.tBL, c1, 0.24);
+        const tier2 = drawIsoPrism(mTL, mTR, mBR, mBL, h2, style.left, style.right, style.roof);
+        drawFacadeWindows(mBL, mBR, mTR, tier2.tBL, tier2.tBR, tier2.tTR, h2, style, b.id + 3, Math.max(2, cols - 1));
+
+        const c2: [number, number] = [baseCx, (tier2.tTL[1] + tier2.tBR[1]) * 0.5];
+        const sTL = insetPt(tier2.tTL, c2, 0.42);
+        const sTR = insetPt(tier2.tTR, c2, 0.42);
+        const sBR = insetPt(tier2.tBR, c2, 0.42);
+        const sBL = insetPt(tier2.tBL, c2, 0.42);
+        const tier3 = drawIsoPrism(sTL, sTR, sBR, sBL, h3, '#e4dac4', '#b0a48c', '#c8c0ac');
+        const spireBaseY = (tier3.tTL[1] + tier3.tBR[1]) * 0.5;
+        ctx.strokeStyle = '#ece6d4';
+        ctx.lineWidth = Math.max(1.2, 1.5 * cam.zoom);
+        ctx.beginPath();
+        ctx.moveTo(baseCx, spireBaseY);
+        ctx.lineTo(baseCx, spireBaseY - tileH * (is2x2 ? 1.15 : 0.72));
+        ctx.stroke();
+        return;
+      }
+
+      if (style.kind === 'dome') {
+        // Classical Civic Hall with copper-verdigris dome
+        const baseH = bHeightPx * 0.72;
+        const { tTL, tBR, tBL, tTR } = drawIsoPrism(bTL, bTR, bBR, bBL, baseH, style.left, style.right, '#c9c4b6');
+        drawFacadeWindows(bBL, bBR, bTR, tBL, tBR, tTR, baseH, style, b.id, cols);
+        const domeCy = (tTL[1] + tBR[1]) * 0.5;
+        const domeR = tileW * (is2x2 ? 0.34 : 0.2);
+        ctx.fillStyle = '#4c8c78';
+        ctx.beginPath();
+        ctx.arc(baseCx, domeCy, domeR, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#6db39c';
+        ctx.beginPath();
+        ctx.arc(baseCx - domeR * 0.22, domeCy - domeR * 0.28, domeR * 0.42, Math.PI, 0);
+        ctx.fill();
+        ctx.strokeStyle = '#26473d';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.arc(baseCx, domeCy, domeR, Math.PI, 0);
+        ctx.stroke();
+        return;
+      }
+
+      // Standard prism body + archetype rooftop details
+      const { tTL, tTR, tBR, tBL } = drawIsoPrism(bTL, bTR, bBR, bBL, bHeightPx, style.left, style.right, style.roof);
+      drawFacadeWindows(bBL, bBR, bTR, tBL, tBR, tTR, bHeightPx, style, b.id, cols);
+
+      const roofCy = (tTL[1] + tBR[1]) * 0.5;
+      if (style.kind === 'glass' && (is2x2 || b.height >= 22)) {
+        // Helipad circle + H on glass skyscraper roof
+        const hr = tileW * (is2x2 ? 0.22 : 0.12);
+        ctx.strokeStyle = '#f2e8a0';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(baseCx, roofCy, hr, hr * 0.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (style.kind === 'brickloft' && (b.id & 1) === 0) {
+        // Iconic wooden rooftop water tower
+        const wtX = baseCx + tileW * 0.08;
+        const wtY = roofCy - tileH * 0.1;
+        ctx.fillStyle = '#382a1e';
+        ctx.fillRect(wtX - 2, wtY - 2, 4, 4);
+        ctx.fillStyle = '#8c623d';
+        ctx.fillRect(wtX - 3.5 * cam.zoom, wtY - 8 * cam.zoom, 7 * cam.zoom, 6 * cam.zoom);
+        ctx.fillStyle = '#5c4028';
+        ctx.beginPath();
+        ctx.moveTo(wtX - 4 * cam.zoom, wtY - 8 * cam.zoom);
+        ctx.lineTo(wtX, wtY - 12 * cam.zoom);
+        ctx.lineTo(wtX + 4 * cam.zoom, wtY - 8 * cam.zoom);
+        ctx.closePath();
+        ctx.fill();
+      } else if (style.kind === 'factory') {
+        // Industrial smokestack
+        const sx = baseCx - tileW * 0.1;
+        const sh = tileH * (is2x2 ? 1.25 : 0.78);
+        ctx.fillStyle = '#7c4838';
+        ctx.fillRect(sx - 2.5 * cam.zoom, roofCy - sh, 5 * cam.zoom, sh);
+        ctx.fillStyle = '#d4d0c8';
+        ctx.fillRect(sx - 2.5 * cam.zoom, roofCy - sh + 2, 5 * cam.zoom, 2 * cam.zoom);
+      } else if (b.height >= 16) {
+        // Mechanical penthouse box on roof
+        const cR: [number, number] = [baseCx, roofCy];
+        const pTL = insetPt(tTL, cR, 0.55);
+        const pTR = insetPt(tTR, cR, 0.55);
+        const pBR = insetPt(tBR, cR, 0.55);
+        const pBL = insetPt(tBL, cR, 0.55);
+        drawIsoPrism(pTL, pTR, pBR, pBL, tileH * 0.28, '#7e8894', '#58626e', '#9aa4b0', false);
+      }
+    };
+
     // Draw isometric earth cutaway pedestal along the two front-facing borders (rx = N-1 and ry = N-1)
     const drawSkirt = (pA: [number, number], pB: [number, number], shade: string) => {
       const drop = elevH * 3.5;
@@ -396,9 +812,9 @@ export function SimCity2000Mode({
         } else if (surf === SURFACE_PARK) {
           fill = sunDot > 0.1 ? '#6fa452' : sunDot < -0.1 ? '#4d7c38' : '#5e9044';
         } else if (isRoadLike(surf)) {
-          fill = '#5c6066';
+          fill = '#8d9298'; // Light concrete sidewalk edge around asphalt road
         } else if (surf === SURFACE_RAIL) {
-          fill = '#7a6c58';
+          fill = '#7c7264';
         } else if (surf === SURFACE_BUILDING) {
           fill = '#8d9184';
         } else {
@@ -409,6 +825,19 @@ export function SimCity2000Mode({
             sunDot < -0.25 ? '#6d7c4c' :
             sunDot < -0.05 ? '#809158' :
             '#94a564';
+        }
+
+        // In SLOPES mode, tint steep terrain tiles with CalTopo avalanche slope angle bands!
+        if (showContours && isSloped && surf !== SURFACE_WATER) {
+          const mx = -city.world.radiusM + ((tx + 0.5) / N) * (city.world.radiusM * 2);
+          const my = city.world.radiusM - ((ty + 0.5) / N) * (city.world.radiusM * 2);
+          const dzx = (city.world.sampleRelHeight(mx + 6, my) - city.world.sampleRelHeight(mx - 6, my)) / 12;
+          const dzy = (city.world.sampleRelHeight(mx, my + 6) - city.world.sampleRelHeight(mx, my - 6)) / 12;
+          const deg = (Math.atan(Math.hypot(dzx, dzy)) * 180) / Math.PI;
+          if (deg >= 27) {
+            const [sr, sg, sb] = slopeDegreesToCalTopoRgba(deg);
+            fill = `rgb(${sr}, ${sg}, ${sb})`;
+          }
         }
 
         // Render tile diamond (split into 2 shaded triangles if sloped for authentic SC2K faceted hills!)
@@ -471,7 +900,7 @@ export function SimCity2000Mode({
           ctx.stroke();
         }
 
-        // Auto-connecting roads, highways, and rail lines
+        // Auto-connecting SC2K roads, highways, and rail (clean asphalt + sidewalks, no yellow X-mark clutter!)
         if (isRoadLike(surf) || surf === SURFACE_RAIL) {
           const midN: [number, number] = [(pTL[0] + pTR[0]) * 0.5, (pTL[1] + pTR[1]) * 0.5];
           const midE: [number, number] = [(pTR[0] + pBR[0]) * 0.5, (pTR[1] + pBR[1]) * 0.5];
@@ -486,30 +915,86 @@ export function SimCity2000Mode({
           const conE = checkMatch(rx + 1, ry);
           const conS = checkMatch(rx, ry + 1);
           const conW = checkMatch(rx - 1, ry);
+          const conCount = (conN ? 1 : 0) + (conE ? 1 : 0) + (conS ? 1 : 0) + (conW ? 1 : 0);
 
-          const isHwy = surf === SURFACE_HIGHWAY;
-          ctx.strokeStyle = surf === SURFACE_RAIL ? '#4d3a2c' : isHwy ? '#3c4048' : '#43464c';
-          ctx.lineWidth = Math.max(2, tileW * (isHwy ? 0.24 : 0.16));
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          if (conN) { ctx.moveTo(pcx, pcy); ctx.lineTo(midN[0], midN[1]); }
-          if (conE) { ctx.moveTo(pcx, pcy); ctx.lineTo(midE[0], midE[1]); }
-          if (conS) { ctx.moveTo(pcx, pcy); ctx.lineTo(midS[0], midS[1]); }
-          if (conW) { ctx.moveTo(pcx, pcy); ctx.lineTo(midW[0], midW[1]); }
-          if (!conN && !conE && !conS && !conW) {
-            ctx.moveTo(midW[0], midW[1]); ctx.lineTo(midE[0], midE[1]);
+          if (surf === SURFACE_RAIL) {
+            // Narrow dark gravel rail bed + crisp twin steel tracks
+            ctx.strokeStyle = '#52463a';
+            ctx.lineWidth = Math.max(2, tileW * 0.11);
+            ctx.lineCap = 'butt';
+            ctx.beginPath();
+            if (conN) { ctx.moveTo(pcx, pcy); ctx.lineTo(midN[0], midN[1]); }
+            if (conE) { ctx.moveTo(pcx, pcy); ctx.lineTo(midE[0], midE[1]); }
+            if (conS) { ctx.moveTo(pcx, pcy); ctx.lineTo(midS[0], midS[1]); }
+            if (conW) { ctx.moveTo(pcx, pcy); ctx.lineTo(midW[0], midW[1]); }
+            if (conCount === 0) { ctx.moveTo(midW[0], midW[1]); ctx.lineTo(midE[0], midE[1]); }
+            ctx.stroke();
+
+            ctx.strokeStyle = '#adb5bf';
+            ctx.lineWidth = Math.max(0.9, tileW * 0.025);
+            ctx.setLineDash([Math.max(2, tileW * 0.08), Math.max(1.5, tileW * 0.05)]);
+            ctx.beginPath();
+            if (conN && conS) { ctx.moveTo(midN[0], midN[1]); ctx.lineTo(midS[0], midS[1]); }
+            else if (conE && conW) { ctx.moveTo(midW[0], midW[1]); ctx.lineTo(midE[0], midE[1]); }
+            else {
+              if (conN) { ctx.moveTo(pcx, pcy); ctx.lineTo(midN[0], midN[1]); }
+              if (conE) { ctx.moveTo(pcx, pcy); ctx.lineTo(midE[0], midE[1]); }
+              if (conS) { ctx.moveTo(pcx, pcy); ctx.lineTo(midS[0], midS[1]); }
+              if (conW) { ctx.moveTo(pcx, pcy); ctx.lineTo(midW[0], midW[1]); }
+            }
+            ctx.stroke();
+            ctx.setLineDash([]);
+          } else {
+            const isHwy = surf === SURFACE_HIGHWAY;
+            // Fill central asphalt pad (wider on intersections & highways, leaving crisp sidewalk curb on edges)
+            const asphaltInset = conCount >= 3 || isHwy ? 0.14 : 0.24;
+            const aPt = (p: [number, number]): [number, number] => [
+              p[0] + (pcx - p[0]) * asphaltInset,
+              p[1] + (pcy - p[1]) * asphaltInset,
+            ];
+            const aTL = aPt(pTL), aTR = aPt(pTR), aBR = aPt(pBR), aBL = aPt(pBL);
+            ctx.fillStyle = isHwy ? '#3c4048' : '#4a4e56';
+            ctx.beginPath();
+            ctx.moveTo(aTL[0], aTL[1]);
+            ctx.lineTo(aTR[0], aTR[1]);
+            ctx.lineTo(aBR[0], aBR[1]);
+            ctx.lineTo(aBL[0], aBL[1]);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.strokeStyle = isHwy ? '#3c4048' : '#4a4e56';
+            ctx.lineWidth = Math.max(3, tileW * (isHwy ? 0.34 : 0.26));
+            ctx.lineCap = 'butt';
+            ctx.beginPath();
+            if (conN) { ctx.moveTo(pcx, pcy); ctx.lineTo(midN[0], midN[1]); }
+            if (conE) { ctx.moveTo(pcx, pcy); ctx.lineTo(midE[0], midE[1]); }
+            if (conS) { ctx.moveTo(pcx, pcy); ctx.lineTo(midS[0], midS[1]); }
+            if (conW) { ctx.moveTo(pcx, pcy); ctx.lineTo(midW[0], midW[1]); }
+            ctx.stroke();
+
+            // Subtle dashed yellow lane stripe ONLY on straight / 2-way road segments (clean intersections!)
+            const isStraightNS = conN && conS && !conE && !conW;
+            const isStraightEW = conE && conW && !conN && !conS;
+            if (isStraightNS || isStraightEW) {
+              ctx.strokeStyle = isHwy ? '#ebd05a' : '#c9bc78';
+              ctx.lineWidth = Math.max(0.8, tileW * 0.024);
+              ctx.setLineDash([Math.max(2, tileW * 0.09), Math.max(2, tileW * 0.09)]);
+              ctx.beginPath();
+              if (isStraightNS) {
+                ctx.moveTo(midN[0], midN[1]);
+                ctx.lineTo(midS[0], midS[1]);
+              } else {
+                ctx.moveTo(midW[0], midW[1]);
+                ctx.lineTo(midE[0], midE[1]);
+              }
+              ctx.stroke();
+              ctx.setLineDash([]);
+            } else if (conCount === 3 || conCount === 4) {
+              // Subtle SC2K white intersection dot/stop-mark instead of noisy yellow X
+              ctx.fillStyle = 'rgba(215, 220, 224, 0.35)';
+              ctx.fillRect(pcx - 1, pcy - 1, 2, 2);
+            }
           }
-          ctx.stroke();
-
-          // Center yellow lane dashes on roads/highways or steel rails
-          ctx.strokeStyle = surf === SURFACE_RAIL ? '#b5bbc4' : isHwy ? '#f0c83c' : '#d6c478';
-          ctx.lineWidth = Math.max(1, tileW * 0.035);
-          ctx.beginPath();
-          if (conN) { ctx.moveTo(pcx, pcy); ctx.lineTo(midN[0], midN[1]); }
-          if (conE) { ctx.moveTo(pcx, pcy); ctx.lineTo(midE[0], midE[1]); }
-          if (conS) { ctx.moveTo(pcx, pcy); ctx.lineTo(midS[0], midS[1]); }
-          if (conW) { ctx.moveTo(pcx, pcy); ctx.lineTo(midW[0], midW[1]); }
-          ctx.stroke();
         }
 
         // Park trees (classic SC2K crisp pixel foliage clusters)
@@ -527,119 +1012,47 @@ export function SimCity2000Mode({
           ctx.fill();
         }
 
-        // Isometric SC2K Building Sprite (skip when underground/X-ray mode enabled)
+        // Isometric SC2K Building Sprite (supports unified 2x2 landmarks + 12 architectural archetypes!)
         const bId = city.buildingAt[tileIdx];
-        if (bId > 0 && !xrayMode) {
+        const mergeState = bldgMerge[ry * N + rx];
+        if (bId > 0 && !xrayMode && mergeState !== 1) {
           const b = city.buildings[bId - 1];
           if (b) {
-            const pal = ZONE_PALETTES[b.zone];
-            const bHeightPx = Math.max(tileH * 0.65, Math.min(tileH * 5.2, b.height * 2.1 * cam.zoom));
-            const inset = 0.14;
             const lerpPt = (a: [number, number], bPt: [number, number], t: number): [number, number] => [
               a[0] + (bPt[0] - a[0]) * t,
               a[1] + (bPt[1] - a[1]) * t,
             ];
-            const baseAvgY = pcy;
-            // Base diamond slightly inset inside tile
-            const bTL: [number, number] = lerpPt(pTL, [pcx, baseAvgY], inset);
-            const bTR: [number, number] = lerpPt(pTR, [pcx, baseAvgY], inset);
-            const bBR: [number, number] = lerpPt(pBR, [pcx, baseAvgY], inset);
-            const bBL: [number, number] = lerpPt(pBL, [pcx, baseAvgY], inset);
-
-            // Top diamond shifted straight up by bHeightPx
-            const tTL: [number, number] = [bTL[0], bTL[1] - bHeightPx];
-            const tTR: [number, number] = [bTR[0], bTR[1] - bHeightPx];
-            const tBR: [number, number] = [bBR[0], bBR[1] - bHeightPx];
-            const tBL: [number, number] = [bBL[0], bBL[1] - bHeightPx];
-
-            // Left sunlit facade (bBL -> bBR -> tBR -> tBL)
-            ctx.fillStyle = pal.left;
-            ctx.beginPath();
-            ctx.moveTo(bBL[0], bBL[1]);
-            ctx.lineTo(bBR[0], bBR[1]);
-            ctx.lineTo(tBR[0], tBR[1]);
-            ctx.lineTo(tBL[0], tBL[1]);
-            ctx.closePath();
-            ctx.fill();
-
-            // Right shaded facade (bBR -> bTR -> tTR -> tBR)
-            ctx.fillStyle = pal.right;
-            ctx.beginPath();
-            ctx.moveTo(bBR[0], bBR[1]);
-            ctx.lineTo(bTR[0], bTR[1]);
-            ctx.lineTo(tTR[0], tTR[1]);
-            ctx.lineTo(tBR[0], tBR[1]);
-            ctx.closePath();
-            ctx.fill();
-
-            // Rooftop (pitched gable for short residential, flat parapet + penthouse for commercial/tall)
-            if (b.zone === 'res' && b.height < 11) {
-              const peak: [number, number] = [pcx, (tTL[1] + tBR[1]) * 0.5 - tileH * 0.42];
-              ctx.fillStyle = pal.roof;
-              ctx.beginPath();
-              ctx.moveTo(tBL[0], tBL[1]);
-              ctx.lineTo(tBR[0], tBR[1]);
-              ctx.lineTo(peak[0], peak[1]);
-              ctx.closePath();
-              ctx.fill();
-              ctx.fillStyle = '#6d3428';
-              ctx.beginPath();
-              ctx.moveTo(tBR[0], tBR[1]);
-              ctx.lineTo(tTR[0], tTR[1]);
-              ctx.lineTo(peak[0], peak[1]);
-              ctx.closePath();
-              ctx.fill();
+            if (mergeState === 2 && rx > 0 && ry > 0) {
+              // Unified 2x2 skyscraper footprint spanning [rx-1..rx+1] x [ry-1..ry+1]
+              const qTL = project(rx - 1, ry - 1, getCornerElev(rx - 1, ry - 1));
+              const qTR = project(rx + 1, ry - 1, getCornerElev(rx + 1, ry - 1));
+              const qBR = project(rx + 1, ry + 1, getCornerElev(rx + 1, ry + 1));
+              const qBL = project(rx - 1, ry + 1, getCornerElev(rx - 1, ry + 1));
+              const qCenter: [number, number] = [
+                (qTL[0] + qTR[0] + qBR[0] + qBL[0]) * 0.25,
+                (qTL[1] + qTR[1] + qBR[1] + qBL[1]) * 0.25,
+              ];
+              const inset2 = 0.08;
+              drawSc2kBuilding(
+                b,
+                lerpPt(qTL, qCenter, inset2),
+                lerpPt(qTR, qCenter, inset2),
+                lerpPt(qBR, qCenter, inset2),
+                lerpPt(qBL, qCenter, inset2),
+                true
+              );
             } else {
-              ctx.fillStyle = pal.roof;
-              ctx.beginPath();
-              ctx.moveTo(tTL[0], tTL[1]);
-              ctx.lineTo(tTR[0], tTR[1]);
-              ctx.lineTo(tBR[0], tBR[1]);
-              ctx.lineTo(tBL[0], tBL[1]);
-              ctx.closePath();
-              ctx.fill();
-
-              // Crisp rooftop mechanical box on tall buildings
-              if (b.height >= 16) {
-                const pH = tileH * 0.25;
-                ctx.fillStyle = '#6c7682';
-                ctx.fillRect(pcx - tileW * 0.08, (tTL[1] + tBR[1]) * 0.5 - pH, tileW * 0.16, pH);
-              }
+              const inset1 = 0.13;
+              const center1: [number, number] = [pcx, pcy];
+              drawSc2kBuilding(
+                b,
+                lerpPt(pTL, center1, inset1),
+                lerpPt(pTR, center1, inset1),
+                lerpPt(pBR, center1, inset1),
+                lerpPt(pBL, center1, inset1),
+                false
+              );
             }
-
-            // Facade window rows on buildings tall enough to see clearly
-            if (bHeightPx >= 14 && tileW >= 24) {
-              const floors = Math.min(8, Math.max(1, Math.floor(bHeightPx / (6.5 * cam.zoom))));
-              ctx.fillStyle = pal.win;
-              for (let fl = 0; fl < floors; fl++) {
-                const fy = (fl + 0.5) / floors;
-                const yL = bBL[1] + (tBL[1] - bBL[1]) * fy;
-                const yC = bBR[1] + (tBR[1] - bBR[1]) * fy;
-                const yR = bTR[1] + (tTR[1] - bTR[1]) * fy;
-                for (let col = 1; col <= 2; col++) {
-                  const ct = col / 3;
-                  const wxL = bBL[0] + (bBR[0] - bBL[0]) * ct;
-                  const wyL = yL + (yC - yL) * ct;
-                  ctx.fillRect(wxL - 1.2, wyL - 1.2, Math.max(1.5, 2.2 * cam.zoom), Math.max(1.5, 2.2 * cam.zoom));
-                  const wxR = bBR[0] + (bTR[0] - bBR[0]) * ct;
-                  const wyR = yC + (yR - yC) * ct;
-                  ctx.fillRect(wxR - 1.2, wyR - 1.2, Math.max(1.5, 2.2 * cam.zoom), Math.max(1.5, 2.2 * cam.zoom));
-                }
-              }
-            }
-
-            // Crisp dark SC2K pixel silhouette outline
-            ctx.strokeStyle = 'rgba(20, 24, 28, 0.55)';
-            ctx.lineWidth = 0.8;
-            ctx.beginPath();
-            ctx.moveTo(bBL[0], bBL[1]);
-            ctx.lineTo(bBR[0], bBR[1]);
-            ctx.lineTo(bTR[0], bTR[1]);
-            ctx.lineTo(tTR[0], tTR[1]);
-            ctx.lineTo(tTL[0], tTL[1]);
-            ctx.lineTo(tBL[0], tBL[1]);
-            ctx.closePath();
-            ctx.stroke();
           }
         }
 
@@ -663,28 +1076,51 @@ export function SimCity2000Mode({
     }
 
     // Draw OSM neighborhood/street signs hovering cleanly above the isometric terrain
+    // (strictly avoiding left toolbar, bottom-right minimap, top-right query box, and overlapping signs)
     ctx.font = 'bold 10px monospace';
     ctx.textAlign = 'center';
-    let drawnLabels = 0;
+    const placedSignBoxes: Array<[number, number, number, number]> = [];
     for (const lbl of city.world.labels) {
-      if (drawnLabels >= 8) break;
+      if (placedSignBoxes.length >= 8) break;
       const gx = ((lbl.x + city.world.radiusM) / (city.world.radiusM * 2)) * N;
       const gy = ((city.world.radiusM - lbl.y) / (city.world.radiusM * 2)) * N;
       if (gx < 2 || gx > N - 2 || gy < 2 || gy > N - 2) continue;
       const [rx, ry] = rotateTileCoord(Math.floor(gx), Math.floor(gy), N, rot);
       const lvl = getCornerElev(rx, ry);
       const [sx, sy] = project(rx + 0.5, ry + 0.5, lvl + 2.5);
-      if (sx < 60 || sx > w - 60 || sy < 50 || sy > h - 40) continue;
       const text = lbl.name.toUpperCase().slice(0, 22);
-      const tw = ctx.measureText(text).width + 8;
-      ctx.fillStyle = 'rgba(245, 240, 212, 0.92)';
-      ctx.fillRect(sx - tw * 0.5, sy - 9, tw, 14);
+      const tw = ctx.measureText(text).width + 10;
+      const x0 = sx - tw * 0.5;
+      const y0 = sy - 9;
+      const x1 = x0 + tw;
+      const y1 = y0 + 15;
+      if (x0 < 12 || x1 > w - 12 || y0 < 48 || y1 > h - 18) continue;
+      // Avoid left SC2K tool palette
+      if (x0 < 118 && y0 < 340) continue;
+      // Avoid bottom-right CITY MAP minimap frame
+      if (x1 > w - 172 && y1 > h - 178) continue;
+      // Avoid top-right TILE QUERY dialog when open
+      if (queryInfo && x1 > w - 260 && y0 < 192) continue;
+      let overlaps = false;
+      for (const [bx0, by0, bx1, by1] of placedSignBoxes) {
+        if (x0 < bx1 + 8 && x1 > bx0 - 8 && y0 < by1 + 6 && y1 > by0 - 6) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (overlaps) continue;
+      placedSignBoxes.push([x0, y0, x1, y1]);
+
+      // Classic SC2K sign plaque with hard 2px shadow
+      ctx.fillStyle = 'rgba(18, 26, 22, 0.45)';
+      ctx.fillRect(x0 + 2, y0 + 2, tw, 15);
+      ctx.fillStyle = 'rgba(246, 240, 214, 0.94)';
+      ctx.fillRect(x0, y0, tw, 15);
       ctx.strokeStyle = '#2d3b32';
       ctx.lineWidth = 1;
-      ctx.strokeRect(sx - tw * 0.5, sy - 9, tw, 14);
+      ctx.strokeRect(x0 + 0.5, y0 + 0.5, tw - 1, 14);
       ctx.fillStyle = '#18241d';
       ctx.fillText(text, sx, sy + 1.5);
-      drawnLabels++;
     }
 
     ctx.restore();
@@ -831,20 +1267,27 @@ export function SimCity2000Mode({
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const step = 36;
       if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
         onExit();
         return;
       }
-      if (e.key === 'ArrowLeft' || e.code === 'KeyA') { camRef.current.panX += step; drawCity(); }
-      else if (e.key === 'ArrowRight' || e.code === 'KeyD') { camRef.current.panX -= step; drawCity(); }
-      else if (e.key === 'ArrowUp' || e.code === 'KeyW') { camRef.current.panY += step; drawCity(); }
-      else if (e.key === 'ArrowDown' || e.code === 'KeyS') { camRef.current.panY -= step; drawCity(); }
+      if (e.key === 'ArrowLeft' || e.code === 'KeyA') { e.preventDefault(); e.stopPropagation(); camRef.current.panX += step; drawCity(); }
+      else if (e.key === 'ArrowRight' || e.code === 'KeyD') { e.preventDefault(); e.stopPropagation(); camRef.current.panX -= step; drawCity(); }
+      else if (e.key === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); e.stopPropagation(); camRef.current.panY += step; drawCity(); }
+      else if (e.key === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); e.stopPropagation(); camRef.current.panY -= step; drawCity(); }
       else if (e.code === 'KeyQ') {
+        e.preventDefault();
+        e.stopPropagation();
         camRef.current.rot = (camRef.current.rot + 3) & 3;
         setRotDeg(camRef.current.rot * 90);
         drawCity();
       } else if (e.code === 'KeyE') {
+        e.preventDefault();
+        e.stopPropagation();
         camRef.current.rot = (camRef.current.rot + 1) & 3;
         setRotDeg(camRef.current.rot * 90);
         drawCity();
@@ -855,13 +1298,13 @@ export function SimCity2000Mode({
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
     canvas.addEventListener('wheel', onWheel, { passive: false });
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
       canvas.removeEventListener('mousedown', onDown);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
       canvas.removeEventListener('wheel', onWheel);
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [drawCity, getIsoProjector, onExit, tool]);
 

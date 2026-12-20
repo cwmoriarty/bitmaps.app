@@ -563,7 +563,7 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
         surf === SURFACE_WATER ? TEX_IDX.water :
         surf === SURFACE_ROAD_MINOR || surf === SURFACE_ROAD_MAJOR || surf === SURFACE_HIGHWAY ? TEX_IDX.roadCobble :
         surf === SURFACE_PARK ? TEX_IDX.groundMoss :
-        TEX_IDX.roadCobble;
+        TEX_IDX.roofSlate;
 
       const p00: Vec3 = [x0, y0, z00];
       const p10: Vec3 = [x1, y0, z10];
@@ -627,21 +627,32 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
     bMinY = Math.max(-HALF_QU + margin, Math.round(bMinY / 4) * 4);
     bMaxY = Math.min(HALF_QU - margin, Math.round(bMaxY / 4) * 4);
 
-    if (bMaxX - bMinX < 64 || bMaxY - bMinY < 64) continue;
-    // Cap giant megablocks so they don't eat half the arena or budget
-    if (bMaxX - bMinX > 768) {
-      const mid = (bMinX + bMaxX) * 0.5;
-      bMinX = Math.round((mid - 384) / 4) * 4;
-      bMaxX = Math.round((mid + 384) / 4) * 4;
+    if (bMaxX - bMinX < 56 || bMaxY - bMinY < 56) continue;
+    // Gently inset wide AABBs (handles 45°-rotated downtown blocks so streets & alleys stay navigable!)
+    if (bMaxX - bMinX > 144) {
+      const insetX = Math.min(48, Math.round(((bMaxX - bMinX) * 0.11) / 4) * 4);
+      bMinX += insetX;
+      bMaxX -= insetX;
     }
-    if (bMaxY - bMinY > 768) {
+    if (bMaxY - bMinY > 144) {
+      const insetY = Math.min(48, Math.round(((bMaxY - bMinY) * 0.11) / 4) * 4);
+      bMinY += insetY;
+      bMaxY -= insetY;
+    }
+    // Cap giant megablocks so they don't eat half the arena or lightmap budget
+    if (bMaxX - bMinX > 576) {
+      const mid = (bMinX + bMaxX) * 0.5;
+      bMinX = Math.round((mid - 288) / 4) * 4;
+      bMaxX = Math.round((mid + 288) / 4) * 4;
+    }
+    if (bMaxY - bMinY > 576) {
       const mid = (bMinY + bMaxY) * 0.5;
-      bMinY = Math.round((mid - 384) / 4) * 4;
-      bMaxY = Math.round((mid + 384) / 4) * 4;
+      bMinY = Math.round((mid - 288) / 4) * 4;
+      bMaxY = Math.round((mid + 288) / 4) * 4;
     }
 
     // Skip any building whose expanded hull would enclose or trap player spawn
-    const spawnPad = 88;
+    const spawnPad = 64;
     if (
       spawnQuX >= bMinX - spawnPad &&
       spawnQuX <= bMaxX + spawnPad &&
@@ -655,10 +666,10 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
     let overlaps = false;
     for (const other of buildingBoxes) {
       if (
-        bMinX < other.maxX - 8 &&
-        bMaxX > other.minX + 8 &&
-        bMinY < other.maxY - 8 &&
-        bMaxY > other.minY + 8
+        bMinX < other.maxX - 24 &&
+        bMaxX > other.minX + 24 &&
+        bMinY < other.maxY - 24 &&
+        bMaxY > other.minY + 24
       ) {
         overlaps = true;
         break;
@@ -1003,7 +1014,7 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
   const spawnGy = Math.max(0, Math.min(GRID_CELLS - 1, Math.floor((spawnQuY + HALF_QU) / CELL_QU)));
   const spawnGroundZ = cellFloorZ[spawnGy * GRID_CELLS + spawnGx];
   const spawnQuZ = Math.round(spawnGroundZ + PLAYER_FOOT_QU + 12);
-  const spawnYawDeg = 90; // Facing North (+Y)
+  const spawnYawDeg = world.spawnQuakeYawDeg; // Aligned down open street corridor
 
   // 8. Entities text lump
   const rawPlace = world.labels.find((l) => l.kind === 'place')?.name || world.labels[0]?.name || 'BITMAPS CITY';

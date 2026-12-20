@@ -214,7 +214,10 @@ function readInitialUrlParams() {
     ansi: forceNative ? false : ansiParam === '1' || ansiParam === 'true',
     showTrains,
     showSlope: slopeParam === '1' || slopeParam === 'true',
-    showContours: contoursParam === '1' || contoursParam === 'true',
+    showContours:
+      contoursParam === '0' || contoursParam === 'false'
+        ? false
+        : contoursParam === '1' || contoursParam === 'true' || preset === 'topo',
     center,
     zoom,
     hasCoords,
@@ -285,6 +288,7 @@ export function App() {
       setDisplayMode('native');
       setResolutionMode('native');
       setAnsiMode(false);
+      setShowContours(true);
     }
   }, []);
 

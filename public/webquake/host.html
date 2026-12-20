@@ -19,10 +19,11 @@
     position: fixed;
     left: 0;
     top: 0;
-    width: 100vw;
-    height: 100vh;
+    width: 100vw !important;
+    height: 100vh !important;
     display: none;
     image-rendering: pixelated;
+    image-rendering: crisp-edges;
     cursor: crosshair;
   }
   #progress {
@@ -611,8 +612,63 @@ void main(void)
       COM.InitArgv(['webquake', '-nosound', '-nocdaudio']);
 
       var elem = document.documentElement;
-      VID.width = Math.max(320, elem.clientWidth || window.innerWidth || 640);
-      VID.height = Math.max(200, elem.clientHeight || window.innerHeight || 480);
+      var rawW = elem.clientWidth || window.innerWidth || 640;
+      var rawH = elem.clientHeight || window.innerHeight || 480;
+      var hudScale = rawW >= 800 ? 2 : 1;
+      VID.width = Math.max(320, Math.round(rawW / hudScale));
+      VID.height = Math.max(200, Math.round(rawH / hudScale));
+
+      // Keep WebQuake at crisp 2x retro virtual resolution on desktop so the 1996 SBAR/HUD & crosshair are legible
+      var origUpdateScreen = SCR.UpdateScreen;
+      SCR.UpdateScreen = function() {
+        var rw = elem.clientWidth || window.innerWidth || 640;
+        var rh = elem.clientHeight || window.innerHeight || 480;
+        var sc = rw >= 800 ? 2 : 1;
+        var vw = Math.max(320, Math.round(rw / sc));
+        var vh = Math.max(200, Math.round(rh / sc));
+        if (VID.width !== vw || VID.height !== vh || SCR.devicePixelRatio !== 1.0 || Host.framecount === 0) {
+          VID.width = vw;
+          VID.height = vh;
+          VID.mainwindow.width = vw;
+          VID.mainwindow.height = vh;
+          SCR.devicePixelRatio = 1.0;
+          SCR.recalc_refdef = true;
+        }
+        // Temporarily override clientWidth/Height read? No — run SCR.UpdateScreen body directly cleanly:
+        if (SCR.disabled_for_loading === true) {
+          if (Host.realtime <= SCR.disabled_time) return;
+          SCR.disabled_for_loading = false;
+          Con.Print('load failed.\n');
+        }
+        if (SCR.oldfov !== SCR.fov.value) { SCR.oldfov = SCR.fov.value; SCR.recalc_refdef = true; }
+        if (SCR.oldscreensize !== SCR.viewsize.value) { SCR.oldscreensize = SCR.viewsize.value; SCR.recalc_refdef = true; }
+        if (SCR.recalc_refdef === true) SCR.CalcRefdef();
+        SCR.SetUpToDrawConsole();
+        V.RenderView();
+        GL.Set2D();
+        if (R.dowarp === true) R.WarpScreen();
+        if (Con.forcedup !== true) R.PolyBlend();
+        if (CL.cls.state === CL.active.connecting) SCR.DrawConsole();
+        else if ((CL.state.intermission === 1) && (Key.dest.value === Key.dest.game)) Sbar.IntermissionOverlay();
+        else if ((CL.state.intermission === 2) && (Key.dest.value === Key.dest.game)) { Sbar.FinaleOverlay(); SCR.DrawCenterString(); }
+        else if ((CL.state.intermission === 3) && (Key.dest.value === Key.dest.game)) SCR.DrawCenterString();
+        else {
+          if (V.crosshair.value !== 0) {
+            Draw.Character(R.refdef.vrect.x + (R.refdef.vrect.width >> 1) + V.crossx.value,
+              R.refdef.vrect.y + (R.refdef.vrect.height >> 1) + V.crossy.value, 43);
+          }
+          SCR.DrawNet();
+          SCR.DrawTurtle();
+          SCR.DrawPause();
+          SCR.DrawCenterString();
+          Sbar.Draw();
+          SCR.DrawConsole();
+          M.Draw();
+        }
+        GL.StreamFlush();
+        gl.disable(gl.BLEND);
+      };
+      void origUpdateScreen;
 
       setupScancodes();
       Sys.oldtime = Date.now() * 0.001;

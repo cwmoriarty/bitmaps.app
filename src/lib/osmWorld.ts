@@ -78,6 +78,12 @@ export interface OsmWorldData {
   spawnX: number;
   spawnY: number;
   spawnZ: number;
+  /** Optimal street-corridor spawn heading: standard math angle (0 = East, PI/2 = North) */
+  spawnYawRad: number;
+  /** Optimal street-corridor spawn heading: compass yaw (0 = North, PI/2 = East) */
+  spawnCompassRad: number;
+  /** Optimal street-corridor spawn heading in Quake degrees (0 = East, 90 = North) */
+  spawnQuakeYawDeg: number;
   /** Helper: local meters (x East, y North) -> [lng, lat] */
   localToLngLat: (x: number, y: number) => [number, number];
   /** Helper: local meters (x East, y North) -> relative ground height in meters */
@@ -603,6 +609,41 @@ export async function extractOsmWorld(
   }
   const spawnZ = sampleRelHeight(spawnX, spawnY);
 
+  // Pick spawn heading looking straight down the longest open street corridor (never facing into a nearby wall!)
+  let bestYawRad = Math.PI * 0.5;
+  let bestCorridorScore = -1;
+  const numDirs = 24;
+  for (let d = 0; d < numDirs; d++) {
+    const ang = (d / numDirs) * Math.PI * 2;
+    const dx = Math.cos(ang);
+    const dy = Math.sin(ang);
+    let clearM = 0;
+    let roadHits = 0;
+    for (let stepM = 2; stepM <= 96; stepM += 2.5) {
+      const px = spawnX + dx * stepM;
+      const py = spawnY + dy * stepM;
+      const gx = Math.floor((px + radiusM) / cellM);
+      const gy = Math.floor((radiusM - py) / cellM);
+      if (gx < 1 || gx >= gridSize - 1 || gy < 1 || gy >= gridSize - 1) break;
+      const idx = gy * gridSize + gx;
+      if (buildingGrid[idx] !== 0) break;
+      clearM = stepM;
+      const s = surfaceGrid[idx];
+      if (s === SURFACE_ROAD_MAJOR || s === SURFACE_ROAD_MINOR || s === SURFACE_HIGHWAY) {
+        roadHits++;
+      }
+    }
+    // Prefer open street vistas that also have buildings framing the left/right edges (scenic canyon!)
+    const score = clearM + roadHits * 2.2;
+    if (score > bestCorridorScore) {
+      bestCorridorScore = score;
+      bestYawRad = ang;
+    }
+  }
+  const spawnYawRad = bestYawRad;
+  const spawnCompassRad = ((Math.PI * 0.5 - spawnYawRad) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+  const spawnQuakeYawDeg = Math.round(((spawnYawRad * 180) / Math.PI + 360) % 360);
+
   const localToLngLat = (x: number, y: number): [number, number] => [
     centerLng + x / mPerDegLng,
     centerLat + y / mPerDegLat,
@@ -634,6 +675,9 @@ export async function extractOsmWorld(
     spawnX,
     spawnY,
     spawnZ,
+    spawnYawRad,
+    spawnCompassRad,
+    spawnQuakeYawDeg,
     localToLngLat,
     sampleRelHeight,
     sampleSurface,

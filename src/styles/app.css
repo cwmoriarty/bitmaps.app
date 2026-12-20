@@ -2528,6 +2528,15 @@ body,
   }
 }
 
+/* Lift bottom-left signature above full-width bottom status bars in FPS game modes */
+.app-shell:is([data-mode='quakefps'], [data-mode='quake1']) .libleft {
+  bottom: 84px;
+}
+
+.app-shell[data-mode='doom1'] .libleft {
+  bottom: calc(16vh + 12px);
+}
+
 /* ==========================================================================
    3D & Isometric Game Modes (Quake FPS, Quake 1 WebQuake, Doom 1, SimCity 2000)
    ========================================================================== */

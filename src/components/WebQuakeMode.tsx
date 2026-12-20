@@ -26,6 +26,7 @@ export function WebQuakeMode({
   const iframeReadyRef = useRef(false);
   const bootedRef = useRef(false);
   const worldRef = useRef<OsmWorldData | null>(null);
+  const mountCenterRef = useRef(initialCenter);
   const playerQuRef = useRef<{ x: number; y: number; z: number; yaw: number }>({
     x: 0,
     y: 0,
@@ -56,7 +57,7 @@ export function WebQuakeMode({
       setErrorMsg(null);
       setStatus(isReload ? 'Rebuilding Quake 1 BSP around current position...' : 'Compiling OSM + 3DEP DEM into Quake 1 BSP v29...');
       try {
-        const c = targetCenter ?? [initialCenter.lng, initialCenter.lat];
+        const c = targetCenter ?? [mountCenterRef.current.lng, mountCenterRef.current.lat];
         await ensureMapTilesReady(map, c[0], c[1], 16.0);
         const world = await extractOsmWorld(map, c[0], c[1], { radiusM: 120, gridSize: 64, maxBuildings: 96 });
         const compiled = compileOsmWorldToQuakeBsp(world);
@@ -88,7 +89,7 @@ export function WebQuakeMode({
         setErrorMsg(err instanceof Error ? err.message : String(err));
       }
     },
-    [initialCenter.lat, initialCenter.lng, mapRef]
+    [mapRef]
   );
 
   useEffect(() => {
@@ -132,10 +133,12 @@ export function WebQuakeMode({
   }, [compileAndSend, onExit]);
 
   const sendCmd = useCallback((cmd: string) => {
-    iframeRef.current?.contentWindow?.postMessage(
-      { type: 'webquake:cmd', cmd },
-      window.location.origin
-    );
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    win.postMessage({ type: 'webquake:cmd', cmd }, window.location.origin);
+    // Return keyboard focus to WebQuake iframe immediately so WASD works without an extra click
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    win.focus();
   }, []);
 
   const handleRebuildHere = useCallback(() => {
@@ -145,6 +148,8 @@ export function WebQuakeMode({
     const [lon, lat] = worldRef.current.localToLngLat(xM, yM);
     const bearing = ((90 - playerQuRef.current.yaw) % 360 + 360) % 360;
     onMoveCenter?.(lon, lat, bearing);
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    iframeRef.current?.contentWindow?.focus();
     void compileAndSend(true, [lon, lat]);
   }, [compileAndSend, mapRef, onMoveCenter]);
 

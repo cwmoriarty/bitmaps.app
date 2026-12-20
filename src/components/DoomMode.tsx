@@ -67,6 +67,73 @@ function buildSectorGrid(world: OsmWorldData): SectorGrid {
   };
 }
 
+const DOOM_FONT_5X7: Record<string, number[]> = {
+  '0': [0x0e, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0e],
+  '1': [0x04, 0x0c, 0x04, 0x04, 0x04, 0x04, 0x0e],
+  '2': [0x0e, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1f],
+  '3': [0x1f, 0x02, 0x04, 0x06, 0x01, 0x11, 0x0e],
+  '4': [0x02, 0x06, 0x0a, 0x12, 0x1f, 0x02, 0x02],
+  '5': [0x1f, 0x10, 0x1e, 0x01, 0x01, 0x11, 0x0e],
+  '6': [0x06, 0x08, 0x10, 0x1e, 0x11, 0x11, 0x0e],
+  '7': [0x1f, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+  '8': [0x0e, 0x11, 0x11, 0x0e, 0x11, 0x11, 0x0e],
+  '9': [0x0e, 0x11, 0x11, 0x0f, 0x01, 0x02, 0x0c],
+  '%': [0x19, 0x1a, 0x02, 0x04, 0x08, 0x0b, 0x13],
+  '-': [0x00, 0x00, 0x00, 0x1f, 0x00, 0x00, 0x00],
+  '[': [0x0e, 0x08, 0x08, 0x08, 0x08, 0x08, 0x0e],
+  ']': [0x0e, 0x02, 0x02, 0x02, 0x02, 0x02, 0x0e],
+  A: [0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
+  B: [0x1e, 0x11, 0x11, 0x1e, 0x11, 0x11, 0x1e],
+  E: [0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f],
+  H: [0x11, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
+  L: [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1f],
+  M: [0x11, 0x1b, 0x15, 0x15, 0x11, 0x11, 0x11],
+  O: [0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e],
+  P: [0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10],
+  R: [0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11],
+  S: [0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e],
+  T: [0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+  U: [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e],
+  V: [0x11, 0x11, 0x11, 0x11, 0x11, 0x0a, 0x04],
+  ' ': [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
+};
+
+function drawDoomPixelText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  centerX: number,
+  topY: number,
+  pxScale: number,
+  color: string,
+  highlightColor?: string,
+  align: 'center' | 'left' = 'center'
+): void {
+  const s = Math.max(1, Math.round(pxScale));
+  const str = text.toUpperCase();
+  const totalW = str.length * 6 * s - s;
+  const startX = align === 'center' ? Math.round(centerX - totalW * 0.5) : Math.round(centerX);
+  const startY = Math.round(topY);
+
+  for (let i = 0; i < str.length; i++) {
+    const rows = DOOM_FONT_5X7[str[i]];
+    if (!rows) continue;
+    const gx = startX + i * 6 * s;
+    for (let r = 0; r < 7; r++) {
+      const mask = rows[r];
+      if (!mask) continue;
+      for (let c = 0; c < 5; c++) {
+        if ((mask & (1 << (4 - c))) === 0) continue;
+        const px = gx + c * s;
+        const py = startY + r * s;
+        ctx.fillStyle = '#141416';
+        ctx.fillRect(px + s, py + s, s, s);
+        ctx.fillStyle = highlightColor && r <= 2 ? highlightColor : color;
+        ctx.fillRect(px, py, s, s);
+      }
+    }
+  }
+}
+
 function worldToGrid(s: SectorGrid, x: number, y: number): [number, number] {
   const gx = Math.floor(((x + s.radiusM) / (s.radiusM * 2)) * s.size);
   const gy = Math.floor(((s.radiusM - y) / (s.radiusM * 2)) * s.size);
@@ -88,6 +155,7 @@ export function DoomMode({
   const worldRef = useRef<OsmWorldData | null>(null);
   const sectorRef = useRef<SectorGrid | null>(null);
   const streamingRef = useRef(false);
+  const mountCenterRef = useRef(initialCenter);
 
   const playerRef = useRef({
     x: 0,
@@ -141,7 +209,7 @@ export function DoomMode({
         p.y = world.spawnY;
         const [gx, gy] = worldToGrid(sectors, p.x, p.y);
         p.z = sectors.floorH[gy * sectors.size + gx];
-        if (!keepYaw) p.yaw = Math.PI / 2;
+        if (!keepYaw) p.yaw = world.spawnYawRad;
 
         const place =
           world.labels.find((l) => l.kind === 'place')?.name ||
@@ -161,36 +229,59 @@ export function DoomMode({
     [mapRef]
   );
 
-  // Initial load
+  // Initial load (captured mount center so walking sync to App mapCenter never resets yaw or reloads chunk)
   useEffect(() => {
-    void loadChunk(initialCenter.lng, initialCenter.lat, false);
-  }, [initialCenter.lat, initialCenter.lng, loadChunk]);
+    void loadChunk(mountCenterRef.current.lng, mountCenterRef.current.lat, false);
+  }, [loadChunk]);
 
   // Input listeners
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'Tab') {
         e.preventDefault();
+        e.stopPropagation();
         automapRef.current = !automapRef.current;
         setAutomapOn(automapRef.current);
         return;
       }
       if (e.key === '1') {
+        e.preventDefault();
+        e.stopPropagation();
         playerRef.current.weapon = 1;
         setHudInfo((h) => ({ ...h, weapon: 1 }));
       } else if (e.key === '2') {
+        e.preventDefault();
+        e.stopPropagation();
         playerRef.current.weapon = 2;
         setHudInfo((h) => ({ ...h, weapon: 2 }));
       } else if (e.key === '3') {
+        e.preventDefault();
+        e.stopPropagation();
         playerRef.current.weapon = 3;
         setHudInfo((h) => ({ ...h, weapon: 3 }));
       } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
         if (document.pointerLockElement) {
           document.exitPointerLock();
         } else {
           onExit();
         }
         return;
+      }
+      if (
+        e.code.startsWith('Arrow') ||
+        e.code === 'Space' ||
+        e.code === 'KeyW' ||
+        e.code === 'KeyA' ||
+        e.code === 'KeyS' ||
+        e.code === 'KeyD' ||
+        e.code === 'KeyQ' ||
+        e.code === 'KeyE'
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
       }
       keysRef.current[e.code] = true;
     };
@@ -229,14 +320,14 @@ export function DoomMode({
       }
     };
 
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
     window.addEventListener('mousedown', onMouseDown);
     window.addEventListener('mouseup', onMouseUp);
     window.addEventListener('mousemove', onMouseMove);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('mouseup', onMouseUp);
       window.removeEventListener('mousemove', onMouseMove);
@@ -265,80 +356,182 @@ export function DoomMode({
     let lastTs = performance.now();
     let hudTick = 0;
 
-    const drawWeaponAndHud = (timeSec: number) => {
+    const drawWeaponAndHud = (timeSec: number, showWeapon: boolean) => {
       const p = playerRef.current;
-
-      // 1. Classic Doom Weapon Sprite centered above status bar
-      const bobX = Math.cos(p.bobPhase) * 9 * p.bobAmp;
-      const bobY = Math.abs(Math.sin(p.bobPhase)) * 7 * p.bobAmp;
-      const recoil = p.fireTimer > 0 ? Math.sin((p.fireTimer / 0.35) * Math.PI) * 14 : 0;
-      const cx = resW * 0.5 + bobX;
-      const baseY = viewH + bobY + recoil;
       const sc = resW / 320;
 
-      // Muzzle flash
-      if (p.fireTimer > (p.weapon === 3 ? 0.04 : 0.14)) {
-        ctx.fillStyle = '#fff088';
-        ctx.beginPath();
-        ctx.moveTo(cx, baseY - 68 * sc);
-        ctx.lineTo(cx - 14 * sc, baseY - 46 * sc);
-        ctx.lineTo(cx - 6 * sc, baseY - 44 * sc);
-        ctx.lineTo(cx - 18 * sc, baseY - 30 * sc);
-        ctx.lineTo(cx + 18 * sc, baseY - 30 * sc);
-        ctx.lineTo(cx + 6 * sc, baseY - 44 * sc);
-        ctx.lineTo(cx + 14 * sc, baseY - 46 * sc);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#ff8822';
-        ctx.fillRect(cx - 7 * sc, baseY - 46 * sc, 14 * sc, 14 * sc);
-      }
+      // 1. Classic 1993 Doom Weapon Sprite (hidden when viewing Automap!)
+      if (showWeapon) {
+        const bobX = Math.cos(p.bobPhase) * 9 * p.bobAmp;
+        const bobY = Math.abs(Math.sin(p.bobPhase)) * 7 * p.bobAmp;
+        const recoil = p.fireTimer > 0 ? Math.sin((p.fireTimer / 0.35) * Math.PI) * 14 : 0;
+        const cx = Math.round(resW * 0.5 + bobX);
+        const baseY = Math.round(viewH + bobY + recoil);
 
-      if (p.weapon === 1) {
-        // Pistol
-        ctx.fillStyle = '#2d2d30';
-        ctx.fillRect(cx - 7 * sc, baseY - 46 * sc, 14 * sc, 28 * sc);
-        ctx.fillStyle = '#5a5a60';
-        ctx.fillRect(cx - 5 * sc, baseY - 44 * sc, 6 * sc, 22 * sc);
-        ctx.fillStyle = '#9c6e4c';
-        ctx.fillRect(cx - 10 * sc, baseY - 22 * sc, 20 * sc, 24 * sc);
-      } else if (p.weapon === 2) {
-        // Pump Shotgun
-        ctx.fillStyle = '#25262a';
-        ctx.fillRect(cx - 6 * sc, baseY - 56 * sc, 12 * sc, 36 * sc);
-        ctx.fillStyle = '#565962';
-        ctx.fillRect(cx - 4 * sc, baseY - 54 * sc, 4 * sc, 32 * sc);
-        ctx.fillStyle = '#6c4228';
-        ctx.fillRect(cx - 9 * sc, baseY - 28 * sc, 18 * sc, 14 * sc);
-        ctx.fillStyle = '#9a6845';
-        ctx.fillRect(cx - 13 * sc, baseY - 16 * sc, 26 * sc, 20 * sc);
-      } else {
-        // Chaingun
-        ctx.fillStyle = '#232428';
-        ctx.fillRect(cx - 16 * sc, baseY - 48 * sc, 32 * sc, 48 * sc);
-        const spin = p.fireTimer > 0 ? Math.floor(timeSec * 36) & 1 : 0;
-        for (let b = -2; b <= 2; b++) {
-          ctx.fillStyle = (b + spin) & 1 ? '#70747d' : '#40434a';
-          ctx.fillRect(cx + (b * 5 - 2) * sc, baseY - 52 * sc, 4 * sc, 26 * sc);
+        // Muzzle flash
+        if (p.fireTimer > (p.weapon === 3 ? 0.04 : 0.14)) {
+          ctx.fillStyle = '#ff7818';
+          ctx.beginPath();
+          ctx.moveTo(cx, baseY - 76 * sc);
+          ctx.lineTo(cx - 10 * sc, baseY - 56 * sc);
+          ctx.lineTo(cx - 22 * sc, baseY - 50 * sc);
+          ctx.lineTo(cx - 12 * sc, baseY - 40 * sc);
+          ctx.lineTo(cx + 12 * sc, baseY - 40 * sc);
+          ctx.lineTo(cx + 22 * sc, baseY - 50 * sc);
+          ctx.lineTo(cx + 10 * sc, baseY - 56 * sc);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#fff599';
+          ctx.beginPath();
+          ctx.moveTo(cx, baseY - 68 * sc);
+          ctx.lineTo(cx - 11 * sc, baseY - 48 * sc);
+          ctx.lineTo(cx + 11 * sc, baseY - 48 * sc);
+          ctx.closePath();
+          ctx.fill();
         }
-        ctx.fillStyle = '#b08642';
-        ctx.fillRect(cx - 18 * sc, baseY - 22 * sc, 36 * sc, 10 * sc);
+
+        if (p.weapon === 1) {
+          // Detailed 1993 Doom Pistol + Gloved Hand
+          // Slide body
+          ctx.fillStyle = '#1b1c20';
+          ctx.fillRect(cx - 8 * sc, baseY - 52 * sc, 16 * sc, 30 * sc);
+          ctx.fillStyle = '#474952';
+          ctx.fillRect(cx - 6 * sc, baseY - 50 * sc, 12 * sc, 26 * sc);
+          ctx.fillStyle = '#787b86';
+          ctx.fillRect(cx - 3 * sc, baseY - 50 * sc, 5 * sc, 24 * sc);
+          // Front sight & barrel tip
+          ctx.fillStyle = '#111216';
+          ctx.fillRect(cx - 3 * sc, baseY - 54 * sc, 6 * sc, 4 * sc);
+          ctx.fillStyle = '#b4b8c2';
+          ctx.fillRect(cx - 1 * sc, baseY - 55 * sc, 2 * sc, 3 * sc);
+          // Rear sight notch
+          ctx.fillStyle = '#2b2d34';
+          ctx.fillRect(cx - 7 * sc, baseY - 26 * sc, 14 * sc, 5 * sc);
+          // Gloved marine hands clasping grip
+          ctx.fillStyle = '#4d3524';
+          ctx.fillRect(cx - 14 * sc, baseY - 24 * sc, 28 * sc, 26 * sc);
+          ctx.fillStyle = '#7a5438';
+          ctx.fillRect(cx - 11 * sc, baseY - 22 * sc, 22 * sc, 22 * sc);
+          ctx.fillStyle = '#9c6e4c';
+          ctx.fillRect(cx - 8 * sc, baseY - 20 * sc, 7 * sc, 12 * sc);
+          ctx.fillRect(cx + 2 * sc, baseY - 19 * sc, 6 * sc, 11 * sc);
+          // Finger knuckle dividers
+          ctx.fillStyle = '#382418';
+          ctx.fillRect(cx - 10 * sc, baseY - 14 * sc, 20 * sc, 2 * sc);
+          ctx.fillRect(cx - 10 * sc, baseY - 9 * sc, 20 * sc, 2 * sc);
+        } else if (p.weapon === 2) {
+          // Detailed 1993 Doom Pump Shotgun (tapered blued steel barrel + checkered wood pump + gloved fist)
+          // Tapered barrel outer outline
+          ctx.fillStyle = '#181a1e';
+          ctx.beginPath();
+          ctx.moveTo(cx - 11 * sc, baseY - 24 * sc);
+          ctx.lineTo(cx - 6 * sc, baseY - 62 * sc);
+          ctx.lineTo(cx + 6 * sc, baseY - 62 * sc);
+          ctx.lineTo(cx + 11 * sc, baseY - 24 * sc);
+          ctx.closePath();
+          ctx.fill();
+          // Shaded blued-steel barrel + top highlight ridge
+          ctx.fillStyle = '#4c505a';
+          ctx.beginPath();
+          ctx.moveTo(cx - 8 * sc, baseY - 24 * sc);
+          ctx.lineTo(cx - 4 * sc, baseY - 60 * sc);
+          ctx.lineTo(cx + 4 * sc, baseY - 60 * sc);
+          ctx.lineTo(cx + 8 * sc, baseY - 24 * sc);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#8b909c';
+          ctx.beginPath();
+          ctx.moveTo(cx - 3 * sc, baseY - 24 * sc);
+          ctx.lineTo(cx - 1.5 * sc, baseY - 60 * sc);
+          ctx.lineTo(cx + 1.5 * sc, baseY - 60 * sc);
+          ctx.lineTo(cx + 3 * sc, baseY - 24 * sc);
+          ctx.closePath();
+          ctx.fill();
+          // Brass bead front sight
+          ctx.fillStyle = '#e8c858';
+          ctx.fillRect(cx - 1.5 * sc, baseY - 64 * sc, 3 * sc, 3 * sc);
+          // Checkered mahogany pump forend
+          ctx.fillStyle = '#4c2b16';
+          ctx.beginPath();
+          ctx.moveTo(cx - 15 * sc, baseY - 10 * sc);
+          ctx.lineTo(cx - 11 * sc, baseY - 32 * sc);
+          ctx.lineTo(cx + 11 * sc, baseY - 32 * sc);
+          ctx.lineTo(cx + 15 * sc, baseY - 10 * sc);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#7c4826';
+          ctx.fillRect(cx - 9 * sc, baseY - 30 * sc, 18 * sc, 18 * sc);
+          ctx.fillStyle = '#9e6238';
+          ctx.fillRect(cx - 4 * sc, baseY - 29 * sc, 6 * sc, 16 * sc);
+          // Horizontal wood grooves
+          ctx.fillStyle = '#3a1f10';
+          for (let g = 0; g < 4; g++) {
+            ctx.fillRect(cx - 10 * sc, baseY - (27 - g * 4) * sc, 20 * sc, 1.2 * sc);
+          }
+          // Gloved support hand
+          ctx.fillStyle = '#5c402c';
+          ctx.fillRect(cx - 18 * sc, baseY - 13 * sc, 36 * sc, 16 * sc);
+          ctx.fillStyle = '#8a6246';
+          ctx.fillRect(cx - 14 * sc, baseY - 11 * sc, 12 * sc, 12 * sc);
+          ctx.fillRect(cx + 2 * sc, baseY - 11 * sc, 12 * sc, 12 * sc);
+        } else {
+          // Detailed 1993 Doom 6-Barrel Chaingun
+          ctx.fillStyle = '#1a1b1f';
+          ctx.fillRect(cx - 21 * sc, baseY - 54 * sc, 42 * sc, 56 * sc);
+          const spin = p.fireTimer > 0 ? Math.floor(timeSec * 36) & 1 : 0;
+          for (let b = -2; b <= 2; b++) {
+            const bx = cx + (b * 7 - 2.5) * sc;
+            ctx.fillStyle = (b + spin) & 1 ? '#7c808c' : '#43464f';
+            ctx.fillRect(bx, baseY - 60 * sc, 5 * sc, 34 * sc);
+            ctx.fillStyle = (b + spin) & 1 ? '#b4b8c4' : '#5e626e';
+            ctx.fillRect(bx + 1 * sc, baseY - 60 * sc, 2 * sc, 32 * sc);
+          }
+          // Barrel clamp collars
+          ctx.fillStyle = '#2d3038';
+          ctx.fillRect(cx - 20 * sc, baseY - 50 * sc, 40 * sc, 5 * sc);
+          ctx.fillRect(cx - 22 * sc, baseY - 30 * sc, 44 * sc, 7 * sc);
+          // Brass ammo belt shroud & rivets
+          ctx.fillStyle = '#9c722c';
+          ctx.fillRect(cx - 23 * sc, baseY - 22 * sc, 46 * sc, 14 * sc);
+          ctx.fillStyle = '#d4a64a';
+          ctx.fillRect(cx - 20 * sc, baseY - 20 * sc, 40 * sc, 5 * sc);
+          ctx.fillStyle = '#25262b';
+          ctx.fillRect(cx - 24 * sc, baseY - 9 * sc, 48 * sc, 12 * sc);
+        }
       }
 
-      // 2. Classic 1993 Doom 1 Gray Stone Status Bar
+      // 2. Classic 1993 Doom 1 Gray Stone Status Bar (beveled stone panels + rivets + crisp pixel font)
       const sy = viewH;
-      ctx.fillStyle = '#545458';
+      ctx.fillStyle = '#505056';
       ctx.fillRect(0, sy, resW, sbarH);
-      ctx.fillStyle = '#78787e';
+      // Subtle stone grain across bar
+      for (let gx = 0; gx < resW; gx += 4) {
+        ctx.fillStyle = ((gx * 17) & 8) ? '#5a5a60' : '#48484e';
+        ctx.fillRect(gx, sy + 1, 4, sbarH - 2);
+      }
+      ctx.fillStyle = '#84848c';
       ctx.fillRect(0, sy, resW, Math.max(1, Math.round(sc)));
-      ctx.fillStyle = '#2a2a2e';
+      ctx.fillStyle = '#242428';
       ctx.fillRect(0, resH - Math.max(1, Math.round(sc)), resW, Math.max(1, Math.round(sc)));
 
       const drawBox = (bx: number, bw: number) => {
-        ctx.fillStyle = '#3f3f44';
-        ctx.fillRect(bx, sy + 2 * sc, bw, sbarH - 4 * sc);
-        ctx.strokeStyle = '#222226';
-        ctx.lineWidth = Math.max(1, sc * 0.8);
-        ctx.strokeRect(bx, sy + 2 * sc, bw, sbarH - 4 * sc);
+        const x0 = Math.round(bx);
+        const y0 = Math.round(sy + 2 * sc);
+        const w0 = Math.round(bw);
+        const h0 = Math.round(sbarH - 4 * sc);
+        ctx.fillStyle = '#3b3b40';
+        ctx.fillRect(x0, y0, w0, h0);
+        // Inset bevel (dark top/left, light bottom/right)
+        ctx.fillStyle = '#222226';
+        ctx.fillRect(x0, y0, w0, 1);
+        ctx.fillRect(x0, y0, 1, h0);
+        ctx.fillStyle = '#686870';
+        ctx.fillRect(x0, y0 + h0 - 1, w0, 1);
+        ctx.fillRect(x0 + w0 - 1, y0, 1, h0);
+        // Corner rivets
+        ctx.fillStyle = '#787882';
+        ctx.fillRect(x0 + 2, y0 + 2, 1, 1);
+        ctx.fillRect(x0 + w0 - 3, y0 + 2, 1, 1);
       };
 
       const colW = resW / 6;
@@ -346,74 +539,94 @@ export function DoomMode({
         drawBox(i * colW + 1, colW - 2);
       }
 
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const numFont = `bold ${Math.round(13 * sc)}px monospace`;
-      const lblFont = `bold ${Math.round(6.5 * sc)}px monospace`;
+      const numScale = Math.max(1, Math.round(1.55 * sc));
+      const lblScale = Math.max(1, Math.round(0.95 * sc));
+      const numY = Math.round(sy + sbarH * 0.19);
+      const lblY = Math.round(sy + sbarH * 0.69);
 
       // AMMO
-      ctx.font = numFont;
-      ctx.fillStyle = '#e02424';
-      ctx.fillText(String(p.ammo).padStart(2, '0'), colW * 0.5, sy + sbarH * 0.42);
-      ctx.font = lblFont;
-      ctx.fillStyle = '#c8c8cc';
-      ctx.fillText('AMMO', colW * 0.5, sy + sbarH * 0.82);
+      drawDoomPixelText(ctx, String(p.ammo).padStart(2, '0'), colW * 0.5, numY, numScale, '#d92222', '#ff5438');
+      drawDoomPixelText(ctx, 'AMMO', colW * 0.5, lblY, lblScale, '#c6c6ce');
 
       // HEALTH
-      ctx.font = numFont;
-      ctx.fillStyle = '#e02424';
-      ctx.fillText('100%', colW * 1.5, sy + sbarH * 0.42);
-      ctx.font = lblFont;
-      ctx.fillStyle = '#c8c8cc';
-      ctx.fillText('HEALTH', colW * 1.5, sy + sbarH * 0.82);
+      drawDoomPixelText(ctx, '100%', colW * 1.5, numY, numScale, '#d92222', '#ff5438');
+      drawDoomPixelText(ctx, 'HEALTH', colW * 1.5, lblY, lblScale, '#c6c6ce');
 
       // ARMS
-      ctx.font = `bold ${Math.round(9 * sc)}px monospace`;
+      const armsScale = Math.max(1, Math.round(1.25 * sc));
       for (let w = 1; w <= 3; w++) {
-        ctx.fillStyle = p.weapon === w ? '#f0d848' : '#7a7a80';
-        ctx.fillText(String(w), colW * 2 + colW * (w * 0.25), sy + sbarH * 0.44);
+        drawDoomPixelText(
+          ctx,
+          String(w),
+          colW * 2 + colW * (w * 0.25),
+          numY + 1,
+          armsScale,
+          p.weapon === w ? '#f0d848' : '#7a7a82',
+          p.weapon === w ? '#fff496' : undefined
+        );
       }
-      ctx.font = lblFont;
-      ctx.fillStyle = '#c8c8cc';
-      ctx.fillText('ARMS', colW * 2.5, sy + sbarH * 0.82);
+      drawDoomPixelText(ctx, 'ARMS', colW * 2.5, lblY, lblScale, '#c6c6ce');
 
-      // MUGSHOT (center slot 3)
-      const mx = colW * 3.5;
-      const my = sy + sbarH * 0.5;
-      const r = sbarH * 0.36;
-      ctx.fillStyle = '#252528';
-      ctx.fillRect(mx - r * 1.1, sy + 3 * sc, r * 2.2, sbarH - 6 * sc);
-      // Marine head
-      ctx.fillStyle = '#d49a74';
-      ctx.fillRect(mx - r * 0.65, my - r * 0.72, r * 1.3, r * 1.45);
-      // Hair
-      ctx.fillStyle = '#4a3322';
-      ctx.fillRect(mx - r * 0.68, my - r * 0.85, r * 1.36, r * 0.38);
-      // Eyes looking left/center/right
-      const eyeShift = p.lookFaceDir * r * 0.16;
-      ctx.fillStyle = '#141414';
-      ctx.fillRect(mx - r * 0.38 + eyeShift, my - r * 0.2, r * 0.24, r * 0.2);
-      ctx.fillRect(mx + r * 0.14 + eyeShift, my - r * 0.2, r * 0.24, r * 0.2);
-      // Mouth (grins on fire!)
-      ctx.fillStyle = p.fireTimer > 0 ? '#f0ede0' : '#6c382c';
-      ctx.fillRect(mx - r * 0.28, my + r * 0.28, r * 0.56, p.fireTimer > 0 ? r * 0.22 : r * 0.14);
+      // EXPRESSIVE PIXEL-ART DOOMGUY MUGSHOT (slot 3)
+      const mx = Math.round(colW * 3.5);
+      const my = Math.round(sy + sbarH * 0.52);
+      const r = Math.max(8, Math.round(sbarH * 0.38));
+      ctx.fillStyle = '#1f1f24';
+      ctx.fillRect(mx - Math.round(r * 1.15), Math.round(sy + 3 * sc), Math.round(r * 2.3), Math.round(sbarH - 6 * sc));
+      // Green marine collar at bottom
+      ctx.fillStyle = '#385432';
+      ctx.fillRect(mx - Math.round(r * 0.9), my + Math.round(r * 0.55), Math.round(r * 1.8), Math.round(r * 0.45));
+      // Shaded neck
+      ctx.fillStyle = '#9c6848';
+      ctx.fillRect(mx - Math.round(r * 0.35), my + Math.round(r * 0.48), Math.round(r * 0.7), Math.round(r * 0.35));
+      // Square marine head & jawline shading
+      ctx.fillStyle = '#b47a56';
+      ctx.fillRect(mx - Math.round(r * 0.68), my - Math.round(r * 0.72), Math.round(r * 1.36), Math.round(r * 1.36));
+      ctx.fillStyle = '#d89f78';
+      ctx.fillRect(mx - Math.round(r * 0.58), my - Math.round(r * 0.66), Math.round(r * 1.16), Math.round(r * 1.18));
+      // Highlight forehead & cheekbones
+      ctx.fillStyle = '#ebb690';
+      ctx.fillRect(mx - Math.round(r * 0.45), my - Math.round(r * 0.45), Math.round(r * 0.9), Math.round(r * 0.22));
+      // Layered brown flat-top hair
+      ctx.fillStyle = '#3d2819';
+      ctx.fillRect(mx - Math.round(r * 0.72), my - Math.round(r * 0.88), Math.round(r * 1.44), Math.round(r * 0.4));
+      ctx.fillStyle = '#5c3e28';
+      ctx.fillRect(mx - Math.round(r * 0.58), my - Math.round(r * 0.84), Math.round(r * 1.16), Math.round(r * 0.22));
+      // Furrowed brow shadow
+      ctx.fillStyle = '#7c4c34';
+      ctx.fillRect(mx - Math.round(r * 0.52), my - Math.round(r * 0.28), Math.round(r * 1.04), Math.max(1, Math.round(r * 0.14)));
+      // Eyes (white sclera + glancing pupils left/center/right)
+      const eyeShift = Math.round(p.lookFaceDir * r * 0.14);
+      const eyeY = my - Math.round(r * 0.12);
+      const eyeH = Math.max(2, Math.round(r * 0.18));
+      ctx.fillStyle = '#e8e4dc';
+      ctx.fillRect(mx - Math.round(r * 0.42), eyeY, Math.round(r * 0.3), eyeH);
+      ctx.fillRect(mx + Math.round(r * 0.12), eyeY, Math.round(r * 0.3), eyeH);
+      ctx.fillStyle = '#18181c';
+      ctx.fillRect(mx - Math.round(r * 0.33) + eyeShift, eyeY, Math.max(1, Math.round(r * 0.15)), eyeH);
+      ctx.fillRect(mx + Math.round(r * 0.2) + eyeShift, eyeY, Math.max(1, Math.round(r * 0.15)), eyeH);
+      // Nose shadow
+      ctx.fillStyle = '#a86e4c';
+      ctx.fillRect(mx - Math.max(1, Math.round(r * 0.08)), my + Math.round(r * 0.05), Math.max(2, Math.round(r * 0.16)), Math.round(r * 0.22));
+      // Mouth (fierce teeth grin on fire, determined scowl normally)
+      if (p.fireTimer > 0) {
+        ctx.fillStyle = '#4a1814';
+        ctx.fillRect(mx - Math.round(r * 0.36), my + Math.round(r * 0.3), Math.round(r * 0.72), Math.round(r * 0.26));
+        ctx.fillStyle = '#f2eee4';
+        ctx.fillRect(mx - Math.round(r * 0.28), my + Math.round(r * 0.34), Math.round(r * 0.56), Math.round(r * 0.14));
+      } else {
+        ctx.fillStyle = '#683428';
+        ctx.fillRect(mx - Math.round(r * 0.28), my + Math.round(r * 0.36), Math.round(r * 0.56), Math.max(2, Math.round(r * 0.12)));
+      }
 
       // ARMOR
-      ctx.font = numFont;
-      ctx.fillStyle = '#e02424';
-      ctx.fillText('100%', colW * 4.5, sy + sbarH * 0.42);
-      ctx.font = lblFont;
-      ctx.fillStyle = '#c8c8cc';
-      ctx.fillText('ARMOR', colW * 4.5, sy + sbarH * 0.82);
+      drawDoomPixelText(ctx, '100%', colW * 4.5, numY, numScale, '#d92222', '#ff5438');
+      drawDoomPixelText(ctx, 'ARMOR', colW * 4.5, lblY, lblScale, '#c6c6ce');
 
-      // ELEVATION
+      // ELEVATION (crisp 5x7 M — never blurs into H!)
       const elev = Math.round((worldRef.current?.baseElev ?? 0) + p.z);
-      ctx.font = `bold ${Math.round(11 * sc)}px monospace`;
-      ctx.fillStyle = '#f0d848';
-      ctx.fillText(`${elev}M`, colW * 5.5, sy + sbarH * 0.42);
-      ctx.font = lblFont;
-      ctx.fillStyle = '#c8c8cc';
-      ctx.fillText('ELEV', colW * 5.5, sy + sbarH * 0.82);
+      drawDoomPixelText(ctx, `${elev}M`, colW * 5.5, numY, numScale, '#e8c438', '#fff088');
+      drawDoomPixelText(ctx, 'ELEV', colW * 5.5, lblY, lblScale, '#c6c6ce');
     };
 
     const drawAutomap = () => {
@@ -487,10 +700,7 @@ export function DoomMode({
       ctx.lineTo(ox + dx * 8, oy + dy * 8);
       ctx.stroke();
 
-      ctx.font = 'bold 10px monospace';
-      ctx.fillStyle = '#e0c048';
-      ctx.textAlign = 'left';
-      ctx.fillText('AUTOMAP [TAB]', 8, 14);
+      drawDoomPixelText(ctx, 'AUTOMAP [TAB]', 8, 18, Math.max(1, Math.round(resW / 320)), '#e8c448', '#fff296', 'left');
     };
 
     const renderFrame = (now: number) => {
@@ -567,14 +777,14 @@ export function DoomMode({
 
       if (automapRef.current) {
         drawAutomap();
-        drawWeaponAndHud(timeSec);
+        drawWeaponAndHud(timeSec, false);
         return;
       }
 
       if (!sectors) {
         ctx.fillStyle = '#181414';
         ctx.fillRect(0, 0, resW, resH);
-        drawWeaponAndHud(timeSec);
+        drawWeaponAndHud(timeSec, true);
         return;
       }
 
@@ -775,7 +985,7 @@ export function DoomMode({
       }
 
       ctx.putImageData(imgData, 0, 0);
-      drawWeaponAndHud(timeSec);
+      drawWeaponAndHud(timeSec, true);
     };
 
     rafId = requestAnimationFrame(renderFrame);

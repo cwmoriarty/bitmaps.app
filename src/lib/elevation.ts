@@ -408,12 +408,24 @@ export async function renderCalTopoTerrainOverlay(
     }
   }
 
-  // Approximate meters per sample grid step from viewport center
-  const center = map.getCenter();
-  const metersPerCssPx =
-    (156543.03392 * Math.max(0.15, Math.cos((center.lat * Math.PI) / 180))) / 2 ** zoom;
-  const cellM = Math.max(0.5, metersPerCssPx * step);
-  const inv8Cell = 1 / (8 * cellM);
+  // Measure exact geodesic meters per sample step via map.unproject
+  // (avoids 256px vs MapLibre 512px tile-scale 2x error and stays exact under any latitude/zoom/rotation)
+  const midX = w * 0.5;
+  const midY = h * 0.5;
+  const llC = map.unproject([midX, midY]);
+  const llX = map.unproject([midX + step, midY]);
+  const llY = map.unproject([midX, midY + step]);
+  const cosLat = Math.max(0.15, Math.cos((llC.lat * Math.PI) / 180));
+  const cellMX = Math.max(
+    0.5,
+    Math.hypot((llX.lng - llC.lng) * 111320 * cosLat, (llX.lat - llC.lat) * 110540)
+  );
+  const cellMY = Math.max(
+    0.5,
+    Math.hypot((llY.lng - llC.lng) * 111320 * cosLat, (llY.lat - llC.lat) * 110540)
+  );
+  const inv8CellX = 1 / (8 * cellMX);
+  const inv8CellY = 1 / (8 * cellMY);
 
   // 1. Multidirectional Hillshade + CalTopo Slope Angle Shading raster
   if (opts.showHillshade || opts.showSlopeShading) {
@@ -444,13 +456,13 @@ export async function renderCalTopoTerrainOverlay(
               2 * elev[rCur + c + 1] +
               elev[rNext + c + 1] -
               (elev[rPrev + c - 1] + 2 * elev[rCur + c - 1] + elev[rNext + c - 1])) *
-            inv8Cell;
+            inv8CellX;
           const dzdy =
             (elev[rPrev + c - 1] +
               2 * elev[rPrev + c] +
               elev[rPrev + c + 1] -
               (elev[rNext + c - 1] + 2 * elev[rNext + c] + elev[rNext + c + 1])) *
-            inv8Cell;
+            inv8CellY;
 
           const gradMag = Math.hypot(dzdx, dzdy);
           const off = (rCur + c) << 2;
@@ -475,13 +487,13 @@ export async function renderCalTopoTerrainOverlay(
               outR = isDark ? 0 : 28;
               outG = isDark ? 0 : 38;
               outB = isDark ? 6 : 34;
-              outA = Math.min(110, Math.round(-delta * 210));
+              outA = Math.min(115, Math.round(-delta * 215));
             } else {
               // Sunlit highlight side
               outR = 255;
               outG = isDark ? 250 : 252;
               outB = isDark ? 236 : 240;
-              outA = Math.min(isDark ? 48 : 62, Math.round(delta * 150));
+              outA = Math.min(isDark ? 52 : 66, Math.round(delta * 155));
             }
           }
 
@@ -511,21 +523,26 @@ export async function renderCalTopoTerrainOverlay(
     }
   }
 
-  // 2. Marching-Squares Elevation Contours (auto interval + bold 5x index contours)
+  // 2. Marching-Squares Elevation Contours (auto interval + bold 5x index contours + inline elevation labels)
   if (opts.showContours && maxE - minE >= 4) {
-    const interval =
+    const baseInterval =
       zoom >= 14.5 ? 10 : zoom >= 13 ? 20 : zoom >= 11.5 ? 40 : zoom >= 10 ? 100 : 250;
-    const firstLevel = Math.ceil(Math.max(1, minE) / interval) * interval;
-    const lastLevel = Math.floor(maxE / interval) * interval;
-    const maxLevels = 60;
-    const effectiveStep =
-      (lastLevel - firstLevel) / interval > maxLevels
-        ? Math.ceil((lastLevel - firstLevel) / maxLevels / interval) * interval
-        : interval;
+    const niceSteps = [10, 20, 40, 50, 100, 200, 250, 500];
+    let effectiveStep = baseInterval;
+    const spanE = maxE - Math.max(1, minE);
+    for (const s of niceSteps) {
+      if (s >= baseInterval && spanE / s <= 58) {
+        effectiveStep = s;
+        break;
+      }
+      if (s > effectiveStep) effectiveStep = s;
+    }
+    const firstLevel = Math.ceil(Math.max(1, minE) / effectiveStep) * effectiveStep;
+    const lastLevel = Math.floor(maxE / effectiveStep) * effectiveStep;
 
     const isDark = opts.colorScheme === 'dark';
-    const minorStroke = isDark ? 'rgba(186, 168, 134, 0.34)' : 'rgba(130, 88, 46, 0.38)';
-    const indexStroke = isDark ? 'rgba(222, 198, 152, 0.65)' : 'rgba(110, 68, 28, 0.72)';
+    const minorStroke = isDark ? 'rgba(196, 176, 138, 0.36)' : 'rgba(130, 88, 46, 0.4)';
+    const indexStroke = isDark ? 'rgba(232, 206, 156, 0.72)' : 'rgba(110, 68, 28, 0.78)';
 
     const interp = (a: number, b: number, level: number): number => {
       const denom = b - a;
@@ -533,11 +550,15 @@ export async function renderCalTopoTerrainOverlay(
       return Math.max(0, Math.min(1, (level - a) / denom));
     };
 
+    const labelCandidates: Array<{ x: number; y: number; angle: number; text: string }> = [];
+
     const drawLevelSet = (isIndexPass: boolean) => {
       ctx.beginPath();
       for (let level = firstLevel; level <= lastLevel; level += effectiveStep) {
         const isIndex = Math.round(level / effectiveStep) % 5 === 0;
         if (isIndex !== isIndexPass) continue;
+
+        let segCountForLevel = 0;
 
         for (let r = 0; r < rows - 1; r++) {
           const y0 = r * step;
@@ -568,6 +589,23 @@ export async function renderCalTopoTerrainOverlay(
             const seg = (ax: number, ay: number, ex: number, ey: number) => {
               ctx.moveTo(ax, ay);
               ctx.lineTo(ex, ey);
+              if (isIndexPass && (segCountForLevel++ % 18 === 9)) {
+                const mx = (ax + ex) * 0.5;
+                const my = (ay + ey) * 0.5;
+                // Keep clear of top-left search bar, bottom-left signature, and bottom-right controls
+                if (
+                  mx > 70 &&
+                  mx < w - 90 &&
+                  my > 74 &&
+                  my < h - 64 &&
+                  !(mx < 420 && my < 90)
+                ) {
+                  let ang = Math.atan2(ey - ay, ex - ax);
+                  if (ang > Math.PI * 0.5) ang -= Math.PI;
+                  if (ang < -Math.PI * 0.5) ang += Math.PI;
+                  labelCandidates.push({ x: mx, y: my, angle: ang, text: `${Math.round(level)}m` });
+                }
+              }
             };
 
             switch (mask) {
@@ -608,11 +646,79 @@ export async function renderCalTopoTerrainOverlay(
         }
       }
       ctx.strokeStyle = isIndexPass ? indexStroke : minorStroke;
-      ctx.lineWidth = isIndexPass ? 1.45 : 0.75;
+      ctx.lineWidth = isIndexPass ? 1.5 : 0.75;
       ctx.stroke();
     };
 
     drawLevelSet(false);
     drawLevelSet(true);
+
+    // Stamp well-spaced inline contour elevation labels along 5x index contours
+    if (labelCandidates.length > 0) {
+      const placed: Array<[number, number]> = [];
+      ctx.save();
+      ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = isDark ? 'rgba(18, 24, 19, 0.92)' : 'rgba(244, 240, 228, 0.92)';
+      ctx.fillStyle = isDark ? '#e8d29e' : '#6e441c';
+      for (const cand of labelCandidates) {
+        if (placed.length >= 24) break;
+        let tooClose = false;
+        for (const [px, py] of placed) {
+          if (Math.hypot(cand.x - px, cand.y - py) < 128) {
+            tooClose = true;
+            break;
+          }
+        }
+        if (tooClose) continue;
+        placed.push([cand.x, cand.y]);
+        ctx.save();
+        ctx.translate(cand.x, cand.y);
+        ctx.rotate(cand.angle);
+        ctx.strokeText(cand.text, 0, 0);
+        ctx.fillText(cand.text, 0, 0);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+  }
+
+  // 3. Compact CalTopo Slope Angle Legend (bottom-center-right, only when slope shading is active)
+  if (opts.showSlopeShading && w >= 420) {
+    const isDark = opts.colorScheme === 'dark';
+    const bands: ReadonlyArray<[string, string]> = [
+      ['27°', '#f4e04d'],
+      ['30°', '#f59f2a'],
+      ['32°', '#ee5b2b'],
+      ['35°', '#d92626'],
+      ['46°', '#9333ea'],
+      ['51°+', '#3b5bdb'],
+    ];
+    const swW = 30;
+    const barW = bands.length * swW + 12;
+    const barH = 26;
+    const bx = Math.max(14, w - barW - 62);
+    const by = h - barH - 28;
+    ctx.save();
+    ctx.fillStyle = isDark ? 'rgba(18, 22, 19, 0.86)' : 'rgba(246, 243, 234, 0.9)';
+    ctx.fillRect(bx, by, barW, barH);
+    ctx.strokeStyle = isDark ? 'rgba(168, 184, 172, 0.35)' : 'rgba(60, 56, 48, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx + 0.5, by + 0.5, barW - 1, barH - 1);
+    ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (let i = 0; i < bands.length; i++) {
+      const [lbl, col] = bands[i];
+      const sx = bx + 6 + i * swW;
+      ctx.fillStyle = col;
+      ctx.fillRect(sx, by + 4, swW - 2, 7);
+      ctx.fillStyle = isDark ? '#dce6de' : '#262420';
+      ctx.fillText(lbl, sx + (swW - 2) * 0.5, by + 13);
+    }
+    ctx.restore();
   }
 }

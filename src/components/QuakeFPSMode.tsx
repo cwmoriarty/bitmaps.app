@@ -347,13 +347,13 @@ function buildWorldMesh(world: OsmWorldData): Float32Array {
       const uSpan = len / 4.2;
       const vSpan = (zTop - zBot) / 4.2;
 
-      pushVert(x0, y0, zBot, 0, vSpan, wallTex, shade * 0.86);
-      pushVert(x1, y1, zBot, uSpan, vSpan, wallTex, shade * 0.86);
-      pushVert(x0, y0, zTop, 0, 0, wallTex, shade * 1.05);
+      pushVert(x0, y0, zBot, 0, vSpan, wallTex, shade * 0.72);
+      pushVert(x1, y1, zBot, uSpan, vSpan, wallTex, shade * 0.72);
+      pushVert(x0, y0, zTop, 0, 0, wallTex, shade * 1.1);
 
-      pushVert(x1, y1, zBot, uSpan, vSpan, wallTex, shade * 0.86);
-      pushVert(x1, y1, zTop, uSpan, 0, wallTex, shade * 1.05);
-      pushVert(x0, y0, zTop, 0, 0, wallTex, shade * 1.05);
+      pushVert(x1, y1, zBot, uSpan, vSpan, wallTex, shade * 0.72);
+      pushVert(x1, y1, zTop, uSpan, 0, wallTex, shade * 1.1);
+      pushVert(x0, y0, zTop, 0, 0, wallTex, shade * 1.1);
     }
 
     // Roof cap (centroid fan — fast & solid for convex/near-convex urban footprints)
@@ -435,6 +435,11 @@ export function QuakeFPSMode({
   displayModeRef.current = displayMode;
   resolutionModeRef.current = resolutionMode;
 
+  // Capture mount center & sync callback in refs so walking updates to App mapCenter never tear down WebGL
+  const mountCenterRef = useRef(initialCenter);
+  const onSyncCenterRef = useRef(onSyncCenter);
+  onSyncCenterRef.current = onSyncCenter;
+
   useEffect(() => {
     const glCanvas = glCanvasRef.current;
     const hudCanvas = hudCanvasRef.current;
@@ -507,6 +512,8 @@ export function QuakeFPSMode({
         player.x = next.spawnX;
         player.y = next.spawnY;
         player.z = next.spawnZ;
+        player.yaw = next.spawnCompassRad;
+        player.pitch = 0.05;
         player.vx = 0;
         player.vy = 0;
         player.vz = 0;
@@ -535,7 +542,7 @@ export function QuakeFPSMode({
       }
     };
 
-    void loadChunkAt(initialCenter.lng, initialCenter.lat, false);
+    void loadChunkAt(mountCenterRef.current.lng, mountCenterRef.current.lat, false);
 
     const fireWeapon = () => {
       if (!world || player.recoil > 0.15) return;
@@ -566,22 +573,36 @@ export function QuakeFPSMode({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.code === 'KeyF') {
+        e.preventDefault();
+        e.stopPropagation();
         setFlyMode((v) => !v);
         return;
       }
       if (e.code === 'Digit1') {
+        e.preventDefault();
+        e.stopPropagation();
         setWeapon('rocket');
         return;
       }
       if (e.code === 'Digit2') {
+        e.preventDefault();
+        e.stopPropagation();
         setWeapon('shotgun');
         return;
       }
       if (e.code === 'ControlLeft' || e.code === 'ControlRight' || e.code === 'KeyE') {
         fireWeapon();
       }
-      if (e.code === 'Space' || e.code.startsWith('Arrow')) {
+      if (
+        e.code === 'Space' ||
+        e.code.startsWith('Arrow') ||
+        e.code === 'KeyW' ||
+        e.code === 'KeyA' ||
+        e.code === 'KeyS' ||
+        e.code === 'KeyD'
+      ) {
         e.preventDefault();
+        e.stopPropagation();
       }
       keys.add(e.code);
     };
@@ -590,14 +611,29 @@ export function QuakeFPSMode({
       keys.delete(e.code);
     };
 
+    let draggingLook = false;
+    let dragLastX = 0;
+    let dragLastY = 0;
+
     const onMouseMove = (e: MouseEvent) => {
-      if (document.pointerLockElement !== glCanvas) return;
-      player.yaw = (player.yaw + e.movementX * 0.0024 + Math.PI * 2) % (Math.PI * 2);
-      player.pitch = Math.max(-1.32, Math.min(1.32, player.pitch - e.movementY * 0.0022));
+      if (document.pointerLockElement === glCanvas) {
+        player.yaw = (player.yaw + e.movementX * 0.0024 + Math.PI * 2) % (Math.PI * 2);
+        player.pitch = Math.max(-1.32, Math.min(1.32, player.pitch - e.movementY * 0.0022));
+      } else if (draggingLook) {
+        const dx = e.clientX - dragLastX;
+        const dy = e.clientY - dragLastY;
+        dragLastX = e.clientX;
+        dragLastY = e.clientY;
+        player.yaw = (player.yaw + dx * 0.0042 + Math.PI * 2) % (Math.PI * 2);
+        player.pitch = Math.max(-1.32, Math.min(1.32, player.pitch - dy * 0.0032));
+      }
     };
 
     const onMouseDown = (e: MouseEvent) => {
       if (e.button !== 0) return;
+      draggingLook = true;
+      dragLastX = e.clientX;
+      dragLastY = e.clientY;
       if (document.pointerLockElement !== glCanvas) {
         glCanvas.requestPointerLock?.();
       } else {
@@ -605,13 +641,18 @@ export function QuakeFPSMode({
       }
     };
 
+    const onMouseUp = () => {
+      draggingLook = false;
+    };
+
     const onPointerLockChange = () => {
       setPointerLocked(document.pointerLockElement === glCanvas);
     };
 
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
     window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
     glCanvas.addEventListener('mousedown', onMouseDown);
     document.addEventListener('pointerlockchange', onPointerLockChange);
 
@@ -670,53 +711,175 @@ export function QuakeFPSMode({
       // Center Quake crosshair
       const cx = Math.floor(cw / 2);
       const cy = Math.floor(ch / 2);
-      ctx.fillStyle = '#e8c47a';
-      ctx.fillRect(cx - 5, cy - 1, 3, 2);
-      ctx.fillRect(cx + 3, cy - 1, 3, 2);
-      ctx.fillRect(cx - 1, cy - 5, 2, 3);
-      ctx.fillRect(cx - 1, cy + 3, 2, 3);
+      ctx.fillStyle = '#18120c';
+      ctx.fillRect(cx - 7, cy - 2, 5, 4);
+      ctx.fillRect(cx + 2, cy - 2, 5, 4);
+      ctx.fillRect(cx - 2, cy - 7, 4, 5);
+      ctx.fillRect(cx - 2, cy + 2, 4, 5);
+      ctx.fillStyle = '#f2cc78';
+      ctx.fillRect(cx - 6, cy - 1, 4, 2);
+      ctx.fillRect(cx + 2, cy - 1, 4, 2);
+      ctx.fillRect(cx - 1, cy - 6, 2, 4);
+      ctx.fillRect(cx - 1, cy + 2, 2, 4);
 
-      // Muzzle flash
-      if (flash > 0.35) {
-        ctx.fillStyle = `rgba(255, 195, 75, ${(flash - 0.35) * 1.4})`;
+      const s = Math.max(0.85, Math.min(1.65, ch / 620));
+      const bx = cx + Math.round(bobX * s);
+      const by = ch - 44 + Math.round((bobY + recoil * 28) * s);
+
+      // Explosive starburst muzzle flash
+      if (flash > 0.25) {
+        const f = Math.min(1, (flash - 0.25) * 1.4);
+        ctx.save();
+        ctx.translate(bx, by - 148 * s);
+        ctx.fillStyle = `rgba(255, 138, 36, ${f * 0.85})`;
         ctx.beginPath();
-        ctx.arc(cx + bobX, ch - 118 + bobY + recoil * 18, 28 * flash, 0, Math.PI * 2);
+        for (let i = 0; i < 12; i++) {
+          const ang = (i / 12) * Math.PI * 2;
+          const r = (i % 2 === 0 ? 52 : 22) * f * s;
+          if (i === 0) ctx.moveTo(Math.cos(ang) * r, Math.sin(ang) * r);
+          else ctx.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = `rgba(255, 244, 170, ${f})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, 20 * f * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Centered chunky low-poly 1996 Quake weapon viewmodel
+      ctx.save();
+      if (activeWeapon === 'rocket') {
+        // Perspective-foreshortened Quake Rocket Launcher
+        // Outer dark cast-iron silhouette
+        ctx.fillStyle = '#1e1a16';
+        ctx.beginPath();
+        ctx.moveTo(bx - 52 * s, by + 6 * s);
+        ctx.lineTo(bx - 26 * s, by - 142 * s);
+        ctx.lineTo(bx + 26 * s, by - 142 * s);
+        ctx.lineTo(bx + 52 * s, by + 6 * s);
+        ctx.closePath();
+        ctx.fill();
+
+        // Main gunmetal barrel faces (left dark, center-left lit ridge, right shaded)
+        ctx.fillStyle = '#3f3830';
+        ctx.beginPath();
+        ctx.moveTo(bx - 46 * s, by + 4 * s);
+        ctx.lineTo(bx - 22 * s, by - 138 * s);
+        ctx.lineTo(bx - 7 * s, by - 138 * s);
+        ctx.lineTo(bx - 16 * s, by + 4 * s);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#6c6052';
+        ctx.beginPath();
+        ctx.moveTo(bx - 16 * s, by + 4 * s);
+        ctx.lineTo(bx - 7 * s, by - 138 * s);
+        ctx.lineTo(bx + 9 * s, by - 138 * s);
+        ctx.lineTo(bx + 18 * s, by + 4 * s);
+        ctx.closePath();
+        ctx.fill();
+
+        // Crisp specular top highlight strip
+        ctx.fillStyle = '#928371';
+        ctx.beginPath();
+        ctx.moveTo(bx - 9 * s, by + 4 * s);
+        ctx.lineTo(bx - 3 * s, by - 136 * s);
+        ctx.lineTo(bx + 3 * s, by - 136 * s);
+        ctx.lineTo(bx + 5 * s, by + 4 * s);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#302a24';
+        ctx.beginPath();
+        ctx.moveTo(bx + 18 * s, by + 4 * s);
+        ctx.lineTo(bx + 9 * s, by - 138 * s);
+        ctx.lineTo(bx + 22 * s, by - 138 * s);
+        ctx.lineTo(bx + 46 * s, by + 4 * s);
+        ctx.closePath();
+        ctx.fill();
+
+        // Flared muzzle collar + recessed dark bore
+        ctx.fillStyle = '#4e4438';
+        ctx.fillRect(bx - 27 * s, by - 146 * s, 54 * s, 14 * s);
+        ctx.fillStyle = '#120f0c';
+        ctx.fillRect(bx - 15 * s, by - 144 * s, 30 * s, 10 * s);
+        // Front iron sight fin
+        ctx.fillStyle = '#c88c42';
+        ctx.fillRect(bx - 3 * s, by - 160 * s, 6 * s, 16 * s);
+        ctx.fillStyle = '#f2c874';
+        ctx.fillRect(bx - 1 * s, by - 158 * s, 2 * s, 12 * s);
+
+        // Hammered bronze clamp bands + rivets
+        const drawBand = (yOff: number, halfW: number, h: number) => {
+          ctx.fillStyle = '#73441e';
+          ctx.fillRect(bx - halfW * s, by - yOff * s, halfW * 2 * s, h * s);
+          ctx.fillStyle = '#b47232';
+          ctx.fillRect(bx - (halfW - 4) * s, by - yOff * s, (halfW * 2 - 8) * s, (h * 0.45) * s);
+          ctx.fillStyle = '#e0aa58';
+          ctx.fillRect(bx - (halfW - 8) * s, by - (yOff - 2) * s, 4 * s, 4 * s);
+          ctx.fillRect(bx + (halfW - 12) * s, by - (yOff - 2) * s, 4 * s, 4 * s);
+        };
+        drawBand(104, 34, 12);
+        drawBand(60, 42, 14);
+        drawBand(22, 48, 12);
+      } else {
+        // Quake Double-Barrel Shotgun (perspective tapered twin steel barrels + mahogany stock)
+        const drawBarrel = (xOffTop: number, xOffBot: number) => {
+          ctx.fillStyle = '#1d1c1b';
+          ctx.beginPath();
+          ctx.moveTo(bx + (xOffBot - 18) * s, by - 28 * s);
+          ctx.lineTo(bx + (xOffTop - 11) * s, by - 154 * s);
+          ctx.lineTo(bx + (xOffTop + 11) * s, by - 154 * s);
+          ctx.lineTo(bx + (xOffBot + 18) * s, by - 28 * s);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#5c5854';
+          ctx.beginPath();
+          ctx.moveTo(bx + (xOffBot - 11) * s, by - 28 * s);
+          ctx.lineTo(bx + (xOffTop - 6) * s, by - 152 * s);
+          ctx.lineTo(bx + (xOffTop + 5) * s, by - 152 * s);
+          ctx.lineTo(bx + (xOffBot + 8) * s, by - 28 * s);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#8e8880';
+          ctx.beginPath();
+          ctx.moveTo(bx + (xOffBot - 4) * s, by - 28 * s);
+          ctx.lineTo(bx + (xOffTop - 2) * s, by - 152 * s);
+          ctx.lineTo(bx + (xOffTop + 2) * s, by - 152 * s);
+          ctx.lineTo(bx + (xOffBot + 1) * s, by - 28 * s);
+          ctx.closePath();
+          ctx.fill();
+        };
+        drawBarrel(-12, -19);
+        drawBarrel(12, 19);
+
+        // Brass sight bead between twin barrels
+        ctx.fillStyle = '#e8c468';
+        ctx.fillRect(bx - 2 * s, by - 159 * s, 4 * s, 6 * s);
+
+        // Checkered walnut forend & stock
+        ctx.fillStyle = '#4a2b14';
+        ctx.beginPath();
+        ctx.moveTo(bx - 48 * s, by + 6 * s);
+        ctx.lineTo(bx - 36 * s, by - 46 * s);
+        ctx.lineTo(bx + 36 * s, by - 46 * s);
+        ctx.lineTo(bx + 48 * s, by + 6 * s);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#7d4b24';
+        ctx.beginPath();
+        ctx.moveTo(bx - 24 * s, by + 4 * s);
+        ctx.lineTo(bx - 16 * s, by - 44 * s);
+        ctx.lineTo(bx + 14 * s, by - 44 * s);
+        ctx.lineTo(bx + 20 * s, by + 4 * s);
+        ctx.closePath();
         ctx.fill();
       }
-
-      // Centered 1996 Quake pixel-chunky weapon viewmodel
-      const bx = cx + Math.round(bobX);
-      const by = ch - 46 + Math.round(bobY + recoil * 22);
-      if (activeWeapon === 'rocket') {
-        // Quake brown/steel Rocket Launcher tube
-        ctx.fillStyle = '#332d28';
-        ctx.fillRect(bx - 22, by - 78, 44, 86);
-        ctx.fillStyle = '#5c5247';
-        ctx.fillRect(bx - 16, by - 84, 32, 84);
-        ctx.fillStyle = '#7e7060';
-        ctx.fillRect(bx - 8, by - 84, 10, 82);
-        // Dark barrel bore & iron sight ring
-        ctx.fillStyle = '#181410';
-        ctx.fillRect(bx - 10, by - 84, 20, 12);
-        ctx.fillStyle = '#a86228';
-        ctx.fillRect(bx - 24, by - 46, 48, 8);
-        ctx.fillRect(bx - 20, by - 22, 40, 6);
-        ctx.fillStyle = '#d49a4a';
-        ctx.fillRect(bx - 2, by - 92, 4, 10);
-      } else {
-        // Quake double-barrel Shotgun
-        ctx.fillStyle = '#2d2824';
-        ctx.fillRect(bx - 15, by - 88, 13, 74);
-        ctx.fillRect(bx + 2, by - 88, 13, 74);
-        ctx.fillStyle = '#68625c';
-        ctx.fillRect(bx - 12, by - 86, 6, 70);
-        ctx.fillRect(bx + 5, by - 86, 6, 70);
-        // Wood stock
-        ctx.fillStyle = '#6e4220';
-        ctx.fillRect(bx - 18, by - 22, 36, 36);
-        ctx.fillStyle = '#8f592c';
-        ctx.fillRect(bx - 10, by - 18, 14, 28);
-      }
+      ctx.restore();
     };
 
     const frame = (now: number) => {
@@ -874,7 +1037,7 @@ export function QuakeFPSMode({
         if (syncTick > 1.0) {
           syncTick = 0;
           const [lng, lat] = world.localToLngLat(player.x, player.y);
-          onSyncCenter({ lng, lat });
+          onSyncCenterRef.current({ lng, lat });
         }
       }
 
@@ -997,9 +1160,10 @@ export function QuakeFPSMode({
     return () => {
       disposed = true;
       window.cancelAnimationFrame(rafId);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
       glCanvas.removeEventListener('mousedown', onMouseDown);
       document.removeEventListener('pointerlockchange', onPointerLockChange);
       if (document.pointerLockElement === glCanvas) {
@@ -1012,7 +1176,7 @@ export function QuakeFPSMode({
       gl.deleteProgram(worldProg);
       gl.deleteProgram(skyProg);
     };
-  }, [mapRef, initialCenter.lat, initialCenter.lng, onSyncCenter]);
+  }, [mapRef]);
 
   return (
     <div className="game-mode-root quake-fps-root">

@@ -184,11 +184,13 @@ function buildConchars(): ArrayBuffer {
 }
 
 function buildNumPic(char: string, altRed: boolean): ArrayBuffer {
-  const fg = altRed ? 248 : 112;
-  const hi = altRed ? 250 : 120;
+  // Use bright weathered sandstone (123) + parchment gold top highlight (205) for normal digits,
+  // and fullbright crimson/amber (236 / 239) for low-health / low-ammo warning digits.
+  const fg = altRed ? 236 : 123;
+  const hi = altRed ? 239 : 205;
   const buf = makeQpic(24, 24, () => 255); // 255 = transparent
-  drawGlyphInQpic(buf, char, 4, 2, 3, fg, 18);
-  // Subtle top highlight pass
+  drawGlyphInQpic(buf, char, 4, 2, 3, fg, 17);
+  // Subtle top highlight pass for beveled metallic Quake HUD look
   const pix = new Uint8Array(buf, 8);
   for (let y = 2; y < 10; y++) {
     for (let x = 4; x < 20; x++) {
@@ -200,43 +202,47 @@ function buildNumPic(char: string, altRed: boolean): ArrayBuffer {
 
 function buildFacePic(level: number, pain: boolean): ArrayBuffer {
   return makeQpic(24, 24, (x, y) => {
-    if (x === 0 || y === 0 || x === 23 || y === 23) return 2;
+    if (x === 0 || y === 0 || x === 23 || y === 23) return 17;
+    if (x === 1 || y === 1) return 26;
     const dx = x - 12;
     const dy = y - 12;
     const d2 = dx * dx + dy * dy;
-    // Helmet dome
+    // Ranger medieval steel-bronze helmet + shaded face
     if (d2 <= 88) {
-      if (y < 9) return pain ? 72 : 102 + ((x + y) & 3);
+      if (y < 8) return pain ? 76 : 106 + ((x + y) & 3);
+      if (y === 8 && Math.abs(dx) <= 7) return 110; // Helmet brow rim
       // Visor / eyes
       if (y >= 9 && y <= 13 && Math.abs(dx) <= 6) {
         if (Math.abs(dx) >= 2 && Math.abs(dx) <= 4 && y >= 10 && y <= 12) {
-          return pain ? 250 : 196;
+          return pain ? 236 : 231; // Glowing amber ranger eyes
         }
-        return 3;
+        return 17;
       }
       // Lower face / chin armor
       if (y >= 17 && Math.abs(dx) <= 4) {
-        return level <= 2 ? 70 : 20;
+        return level <= 2 ? 76 : 25;
       }
-      return pain ? 68 : 106;
+      return pain ? 75 : 122;
     }
-    return 18 + ((x ^ y) & 3);
+    return 20 + ((x ^ y) & 3);
   });
 }
 
 function buildStatusBar(label?: string): ArrayBuffer {
   const buf = makeQpic(320, 24, (x, y) => {
-    if (y === 0) return 110;
-    if (y === 23) return 2;
+    if (y === 0) return 108;
+    if (y === 1) return 28;
+    if (y === 23) return 16;
     const grain = (((x * 37) ^ (y * 91)) & 7) - 3;
     const rivet = (y === 3 || y === 20) && (x % 32 === 4 || x % 32 === 28);
-    if (rivet) return 116;
+    if (rivet) return 124;
     const panelEdge = x === 0 || x === 112 || x === 224 || x === 319;
-    if (panelEdge) return 18;
-    return Math.max(18, Math.min(31, 22 + (grain >> 1)));
+    if (panelEdge) return 17;
+    if (x === 1 || x === 113 || x === 225) return 27;
+    return Math.max(19, Math.min(28, 22 + (grain >> 1)));
   });
   if (label) {
-    drawTextInQpic(buf, label, 8, 8, 1, 118, 2);
+    drawTextInQpic(buf, label, 8, 8, 1, 124, 17);
   }
   return buf;
 }
@@ -418,6 +424,220 @@ function buildBoxMdl(
   return buf;
 }
 
+/**
+ * Builds a clean-room multi-part Quake 1 Alias MDL v6 ("IDPO") rocket launcher viewmodel:
+ * - Tapered octagonal gunmetal barrel extending forward (+X) toward the crosshair
+ * - Raised bronze clamp collars + muzzle lip + top iron sight fin
+ * - Rear breech tucked cleanly below the lower viewport border (no flat rear cap blocking view)
+ */
+function buildRocketLauncherMdl(): ArrayBuffer {
+  const skinW = 64;
+  const skinH = 64;
+  const skinBytes = skinW * skinH;
+
+  // World-space vertex builder (+X forward, +Y left, +Z up)
+  type MdlVert = { x: number; y: number; z: number; u: number; v: number; ni: number };
+  const rawVerts: MdlVert[] = [];
+  const rawTris: Array<[number, number, number]> = [];
+
+  const pushTri = (a: number, b: number, c: number, outX: number, outY: number, outZ: number) => {
+    const va = rawVerts[a];
+    const vb = rawVerts[b];
+    const vc = rawVerts[c];
+    const e1x = vb.x - va.x, e1y = vb.y - va.y, e1z = vb.z - va.z;
+    const e2x = vc.x - va.x, e2y = vc.y - va.y, e2z = vc.z - va.z;
+    const cx = e1y * e2z - e1z * e2y;
+    const cy = e1z * e2x - e1x * e2z;
+    const cz = e1x * e2y - e1y * e2x;
+    // WebQuake uses gl.cullFace(gl.FRONT), so visible faces use CW winding: dot((v1-v0)x(v2-v0), out) < 0
+    if (cx * outX + cy * outY + cz * outZ > 0) {
+      rawTris.push([a, c, b]);
+    } else {
+      rawTris.push([a, b, c]);
+    }
+  };
+
+  // Octagonal segmented launcher barrel profile along +X:
+  // [x, centerZ, radiusY, radiusZ, texU]
+  const rings: ReadonlyArray<readonly [number, number, number, number, number]> = [
+    [2.0, -11.4, 3.0, 3.0, 2],    // 0: rear breech (below screen bottom)
+    [10.0, -10.4, 2.75, 2.75, 14], // 1: breech taper
+    [11.5, -10.2, 3.05, 3.05, 20], // 2: rear bronze band
+    [14.2, -9.9, 3.05, 3.05, 28],  // 3: rear bronze band end
+    [15.2, -9.8, 2.35, 2.35, 32],  // 4: main barrel shaft
+    [23.5, -9.1, 2.25, 2.25, 44],  // 5: mid barrel
+    [24.5, -9.0, 2.65, 2.65, 49],  // 6: front bronze collar
+    [27.2, -8.8, 2.65, 2.65, 56],  // 7: front muzzle lip
+    [29.4, -8.6, 2.15, 2.15, 61],  // 8: muzzle crown
+  ];
+
+  const SIDES = 8;
+  const ringStarts: number[] = [];
+  for (let ri = 0; ri < rings.length; ri++) {
+    const [rx, cz, radY, radZ, u] = rings[ri];
+    ringStarts.push(rawVerts.length);
+    for (let s = 0; s < SIDES; s++) {
+      const ang = ((s + 0.5) / SIDES) * Math.PI * 2;
+      const py = Math.cos(ang) * radY;
+      const pz = cz + Math.sin(ang) * radZ;
+      const v = Math.round(4 + (s / SIDES) * 54);
+      // Normal index hint (top faces brighter in Quake anorm table)
+      const ni = Math.sin(ang) > 0.35 ? 20 : Math.sin(ang) < -0.35 ? 4 : 12;
+      rawVerts.push({ x: rx, y: py, z: pz, u, v, ni });
+    }
+  }
+
+  for (let ri = 0; ri < rings.length - 1; ri++) {
+    const a0 = ringStarts[ri];
+    const b0 = ringStarts[ri + 1];
+    for (let s = 0; s < SIDES; s++) {
+      const sNext = (s + 1) % SIDES;
+      const v00 = a0 + s;
+      const v01 = a0 + sNext;
+      const v10 = b0 + s;
+      const v11 = b0 + sNext;
+      const ang = ((s + 1) / SIDES) * Math.PI * 2;
+      const oy = Math.cos(ang);
+      const oz = Math.sin(ang);
+      pushTri(v00, v10, v11, 0, oy, oz);
+      pushTri(v00, v11, v01, 0, oy, oz);
+    }
+  }
+
+  // Front muzzle bore cap (dark center recess)
+  const muzzleCenterIdx = rawVerts.length;
+  rawVerts.push({ x: 28.4, y: 0, z: -8.6, u: 62, v: 62, ni: 2 });
+  const lastRing = ringStarts[rings.length - 1];
+  for (let s = 0; s < SIDES; s++) {
+    const sNext = (s + 1) % SIDES;
+    pushTri(lastRing + s, lastRing + sNext, muzzleCenterIdx, 1, 0, 0);
+  }
+
+  // Top iron-sight fin near muzzle
+  const fBase = rawVerts.length;
+  const finPts: Array<[number, number, number]> = [
+    [24.6, -0.35, -6.5],
+    [28.4, -0.35, -6.3],
+    [28.4, 0.35, -6.3],
+    [24.6, 0.35, -6.5],
+    [25.6, -0.22, -5.2],
+    [28.2, -0.22, -5.2],
+    [28.2, 0.22, -5.2],
+    [25.6, 0.22, -5.2],
+  ];
+  for (const [fx, fy, fz] of finPts) {
+    rawVerts.push({ x: fx, y: fy, z: fz, u: 52, v: 32, ni: 22 });
+  }
+  // Top, left, right, front, back of sight fin
+  pushTri(fBase + 4, fBase + 5, fBase + 6, 0, 0, 1);
+  pushTri(fBase + 4, fBase + 6, fBase + 7, 0, 0, 1);
+  pushTri(fBase + 0, fBase + 1, fBase + 5, 0, -1, 0);
+  pushTri(fBase + 0, fBase + 5, fBase + 4, 0, -1, 0);
+  pushTri(fBase + 3, fBase + 7, fBase + 6, 0, 1, 0);
+  pushTri(fBase + 3, fBase + 6, fBase + 2, 0, 1, 0);
+  pushTri(fBase + 1, fBase + 2, fBase + 6, 1, 0, 0);
+  pushTri(fBase + 1, fBase + 6, fBase + 5, 1, 0, 0);
+  pushTri(fBase + 0, fBase + 4, fBase + 7, -1, 0, 0);
+  pushTri(fBase + 0, fBase + 7, fBase + 3, -1, 0, 0);
+
+  let minX = Infinity, maxX = -Infinity;
+  let minY = Infinity, maxY = -Infinity;
+  let minZ = Infinity, maxZ = -Infinity;
+  for (const v of rawVerts) {
+    if (v.x < minX) minX = v.x;
+    if (v.x > maxX) maxX = v.x;
+    if (v.y < minY) minY = v.y;
+    if (v.y > maxY) maxY = v.y;
+    if (v.z < minZ) minZ = v.z;
+    if (v.z > maxZ) maxZ = v.z;
+  }
+  const spanX = Math.max(0.01, maxX - minX);
+  const spanY = Math.max(0.01, maxY - minY);
+  const spanZ = Math.max(0.01, maxZ - minZ);
+
+  const numVerts = rawVerts.length;
+  const numTris = rawTris.length;
+  const totalSize = 84 + 4 + skinBytes + numVerts * 12 + numTris * 16 + 4 + 24 + numVerts * 4;
+
+  const buf = new ArrayBuffer(totalSize);
+  const view = new DataView(buf);
+  const u8 = new Uint8Array(buf);
+
+  view.setUint32(0, 0x4f504449, true); // "IDPO"
+  view.setUint32(4, 6, true);
+  view.setFloat32(8, spanX / 255, true);
+  view.setFloat32(12, spanY / 255, true);
+  view.setFloat32(16, spanZ / 255, true);
+  view.setFloat32(20, minX, true);
+  view.setFloat32(24, minY, true);
+  view.setFloat32(28, minZ, true);
+  view.setFloat32(32, Math.hypot(spanX, spanY, spanZ), true);
+  view.setUint32(48, 1, true);
+  view.setUint32(52, skinW, true);
+  view.setUint32(56, skinH, true);
+  view.setUint32(60, numVerts, true);
+  view.setUint32(64, numTris, true);
+  view.setUint32(68, 1, true);
+  view.setFloat32(80, 1.0, true);
+
+  let p = 84;
+  view.setUint32(p, 0, true);
+  p += 4;
+  // Gunmetal + hammered bronze bands + specular ridge + dark bore texture
+  for (let y = 0; y < skinH; y++) {
+    for (let x = 0; x < skinW; x++) {
+      let col = 7 + (((x * 13) ^ (y * 29)) & 2);
+      const isBronzeBand = (x >= 18 && x <= 30) || (x >= 47 && x <= 57);
+      if (x >= 60) {
+        col = 1; // Dark muzzle interior
+      } else if (isBronzeBand) {
+        const rivet = (y & 7) === 4 && (x === 22 || x === 26 || x === 51 || x === 54);
+        col = rivet ? 110 : y >= 14 && y <= 24 ? 107 : 88 + ((x ^ y) & 2);
+      } else {
+        // Steel barrel with bright top specular highlight around y=16..24
+        if (y >= 16 && y <= 24) col = 12 + ((x & 3) === 0 ? 1 : 0);
+        else if (y >= 42 && y <= 54) col = 4 + ((x & 3) === 0 ? 1 : 0);
+        else col = 7 + ((x + y) & 2);
+        if ((x === 36 || x === 40) && y % 8 < 3) col = 2; // Cooling vent slots
+      }
+      u8[p + y * skinW + x] = col;
+    }
+  }
+  p += skinBytes;
+
+  for (const v of rawVerts) {
+    view.setUint32(p, 0, true);
+    view.setUint32(p + 4, v.u, true);
+    view.setUint32(p + 8, v.v, true);
+    p += 12;
+  }
+
+  for (const [a, b, c] of rawTris) {
+    view.setUint32(p, 1, true);
+    view.setUint32(p + 4, a, true);
+    view.setUint32(p + 8, b, true);
+    view.setUint32(p + 12, c, true);
+    p += 16;
+  }
+
+  view.setUint32(p, 0, true);
+  p += 4;
+  u8[p] = 0; u8[p + 1] = 0; u8[p + 2] = 0; u8[p + 3] = 0;
+  u8[p + 4] = 255; u8[p + 5] = 255; u8[p + 6] = 255; u8[p + 7] = 0;
+  u8[p + 8] = 105; u8[p + 9] = 100; u8[p + 10] = 108; u8[p + 11] = 101;
+  p += 24;
+
+  for (const v of rawVerts) {
+    u8[p] = Math.max(0, Math.min(255, Math.round(((v.x - minX) / spanX) * 255)));
+    u8[p + 1] = Math.max(0, Math.min(255, Math.round(((v.y - minY) / spanY) * 255)));
+    u8[p + 2] = Math.max(0, Math.min(255, Math.round(((v.z - minZ) / spanZ) * 255)));
+    u8[p + 3] = v.ni;
+    p += 4;
+  }
+
+  return buf;
+}
+
 let cachedBaseVfs: Record<string, ArrayBuffer> | null = null;
 
 /**
@@ -542,15 +762,7 @@ function toArrayBuffer(u8: Uint8Array): ArrayBuffer {
       [24, 24, 52],
       (x, y) => (y < 10 ? 104 : ((x ^ y) & 4) ? 24 : 21)
     ),
-    'progs/v_rock2.mdl': buildBoxMdl(
-      [10, -2.6, -10.5],
-      [22, 5.2, 5.2],
-      (x, y) => {
-        if (x < 3 || x > 28) return 102;
-        if ((y & 7) === 0) return 3;
-        return 6 + ((x + y) & 3);
-      }
-    ),
+    'progs/v_rock2.mdl': buildRocketLauncherMdl(),
     'gfx/loading.lmp': makeBannerPic(128, 24, 'LOADING BSP'),
     'gfx/pause.lmp': makeBannerPic(96, 24, 'PAUSED'),
     'gfx/ranking.lmp': makeBannerPic(128, 24, 'RANKING'),
