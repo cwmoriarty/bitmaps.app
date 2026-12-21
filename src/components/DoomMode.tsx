@@ -291,9 +291,8 @@ export function DoomMode({
 
     let dragging = false;
     let lastX = 0;
+    const canvasEl = canvasRef.current;
     const onMouseDown = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && target.closest('.game-top-bar')) return;
       dragging = true;
       lastX = e.clientX;
       // Fire weapon on left click
@@ -304,15 +303,19 @@ export function DoomMode({
           setHudInfo((h) => ({ ...h, ammo: playerRef.current.ammo }));
         }
       }
-      if (canvasRef.current && !document.pointerLockElement) {
-        canvasRef.current.requestPointerLock?.();
+      if (canvasEl && !document.pointerLockElement) {
+        try {
+          Promise.resolve(canvasEl.requestPointerLock?.()).catch(() => {});
+        } catch {
+          // Ignore pointer lock rejection in restricted contexts
+        }
       }
     };
     const onMouseUp = () => {
       dragging = false;
     };
     const onMouseMove = (e: MouseEvent) => {
-      if (document.pointerLockElement === canvasRef.current) {
+      if (document.pointerLockElement === canvasEl) {
         playerRef.current.yaw -= e.movementX * 0.0032;
       } else if (dragging) {
         playerRef.current.yaw -= (e.clientX - lastX) * 0.0055;
@@ -322,15 +325,18 @@ export function DoomMode({
 
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp, true);
-    window.addEventListener('mousedown', onMouseDown);
+    canvasEl?.addEventListener('mousedown', onMouseDown);
     window.addEventListener('mouseup', onMouseUp);
     window.addEventListener('mousemove', onMouseMove);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);
-      window.removeEventListener('mousedown', onMouseDown);
+      canvasEl?.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('mouseup', onMouseUp);
       window.removeEventListener('mousemove', onMouseMove);
+      if (canvasEl && document.pointerLockElement === canvasEl) {
+        document.exitPointerLock?.();
+      }
     };
   }, [onExit]);
 
@@ -342,8 +348,19 @@ export function DoomMode({
     if (!ctx) return;
 
     const doomTex = getDoomTexturePack();
-    const resW = resolutionMode === '320x200' ? 320 : resolutionMode === '640x480' ? 400 : 480;
-    const resH = Math.round(resW * 0.625); // classic 16:10 Doom aspect (320x200, 400x250, 480x300)
+    const resW =
+      resolutionMode === '320x200'
+        ? 320
+        : resolutionMode === '640x350'
+          ? 400
+          : resolutionMode === '640x480'
+            ? 480
+            : resolutionMode === '800x600'
+              ? 560
+              : resolutionMode === '1024x768'
+                ? 640
+                : 720;
+    const resH = Math.round(resW * 0.625); // classic 16:10 Doom aspect (320x200 up to 720x450)
     const sbarH = Math.round(resH * 0.16);
     const viewH = resH - sbarH;
 

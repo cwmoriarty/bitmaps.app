@@ -96,10 +96,16 @@ export function subscribeSavedPlaces(
     orderBy('createdAt', 'desc'),
     limit(100)
   );
-  return onSnapshot(q, (snap) => {
-    const items = snap.docs.map((d) => d.data() as SavedPlace);
-    callback(items);
-  });
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) => d.data() as SavedPlace);
+      callback(items);
+    },
+    (err) => {
+      console.warn('[Firestore savedPlaces]', err.message);
+    }
+  );
 }
 
 export async function savePlaceToFirestore(
@@ -138,10 +144,16 @@ export function subscribeRecentSearches(
     orderBy('searchedAt', 'desc'),
     limit(20)
   );
-  return onSnapshot(q, (snap) => {
-    const items = snap.docs.map((d) => d.data() as RecentSearch);
-    callback(items);
-  });
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) => d.data() as RecentSearch);
+      callback(items);
+    },
+    (err) => {
+      console.warn('[Firestore recentSearches]', err.message);
+    }
+  );
 }
 
 export async function recordRecentSearch(

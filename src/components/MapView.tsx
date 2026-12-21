@@ -20,11 +20,11 @@ import { renderDraftingMap } from '../lib/draftingCanvas';
 import { renderCalTopoTerrainOverlay } from '../lib/elevation';
 import {
   getEmulatorPalette,
+  getFramebufferMetrics,
   getLabelColors,
   getNativePixelRatio,
   getPixelGrid,
   getResolutionLodBias,
-  getTargetPixelRatio,
   resolveMapStyle,
 } from '../lib/mapStyles';
 import type { ColorScheme } from '../lib/theme';
@@ -1443,9 +1443,22 @@ export function MapView({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
+    const initMetrics = getFramebufferMetrics(
+      resolutionMode,
+      containerRef.current.clientWidth || window.innerWidth,
+      containerRef.current.clientHeight || window.innerHeight
+    );
+
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl, resolutionMode),
+      style: resolveMapStyle(
+        stylePreset,
+        displayMode,
+        colorScheme,
+        pmtilesUrl,
+        resolutionMode,
+        initMetrics.pixelRatio
+      ),
       center: [initialCenter.lng, initialCenter.lat],
       zoom: initialZoom,
       pitch: 0,
@@ -1456,12 +1469,12 @@ export function MapView({
       keyboard: false,
       dragRotate: true,
       fadeDuration: 0,
-      pixelRatio: getTargetPixelRatio(displayMode, resolutionMode, stylePreset),
+      pixelRatio: initMetrics.pixelRatio,
       canvasContextAttributes: { antialias: false, preserveDrawingBuffer: true },
       attributionControl: false,
     });
 
-    installPixelVectorShaders(map, displayMode !== 'native');
+    installPixelVectorShaders(map, displayMode !== 'native' || resolutionMode !== 'native');
 
     const enforceMercator = () => {
       if (map.isStyleLoaded()) {
@@ -1565,17 +1578,26 @@ export function MapView({
       styleInitializedRef.current = true;
       return;
     }
-    map.setPixelRatio(getTargetPixelRatio(displayMode, resolutionMode, stylePreset));
-    map.setStyle(resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl, resolutionMode));
+    const host = containerRef.current;
+    const metrics = getFramebufferMetrics(
+      resolutionMode,
+      host?.clientWidth || window.innerWidth,
+      host?.clientHeight || window.innerHeight
+    );
+    map.setPixelRatio(metrics.pixelRatio);
+    map.setStyle(
+      resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl, resolutionMode, metrics.pixelRatio)
+    );
   }, [stylePreset, displayMode, resolutionMode, colorScheme, pmtilesUrl]);
 
   // Update hard-pixel WebGL shader mode & native smooth interaction handlers
-  const isNativeSmooth = displayMode === 'native' && !ansiMode && stylePreset !== 'basic';
+  const isNativeSmooth =
+    displayMode === 'native' && resolutionMode === 'native' && !ansiMode && stylePreset !== 'basic';
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    setHardPixelShadersEnabled(map, displayMode !== 'native');
+    setHardPixelShadersEnabled(map, !isNativeSmooth);
 
     if (isNativeSmooth && !isFlightSimPreset) {
       map.dragPan.enable();
@@ -1610,7 +1632,14 @@ export function MapView({
     let wheelAccum = 0;
     let lastWheelStepAt = 0;
 
-    const getGrid = () => getPixelGrid(displayMode, resolutionMode, stylePreset);
+    const getGrid = () =>
+      getPixelGrid(
+        displayMode,
+        resolutionMode,
+        stylePreset,
+        host.clientWidth || window.innerWidth,
+        host.clientHeight || window.innerHeight
+      );
 
     const onPointerDown = (e: PointerEvent) => {
       // Allow right-click (button 2) or Ctrl+click through to MapLibre dragRotate
@@ -1777,7 +1806,7 @@ export function MapView({
 
   // CalTopo-style Terrarium DEM Terrain Overlay (Multidirectional Hillshade, Slope Angle Shading, Marching-Squares Contours)
   const effectiveHillshade = stylePreset === 'topo';
-  const effectiveContours = showContours || stylePreset === 'topo';
+  const effectiveContours = showContours;
   const showTerrainOverlay =
     !ansiMode &&
     stylePreset !== 'basic' &&
@@ -1935,8 +1964,8 @@ export function MapView({
       stylePreset === 'watercolor' ||
       stylePreset === 'blueprint' ||
       stylePreset === 'woodcut';
-    // Zero-copy GPU blit path for 24-bit SVGA when no per-pixel shader or paper-grain pass is needed
-    const useGpuFastPath = displayMode === 'svga' && !isHandDrawn;
+    // Zero-copy GPU blit path for 24-bit SVGA / Native (when pixelated) when no per-pixel shader or paper-grain pass is needed
+    const useGpuFastPath = (displayMode === 'svga' || displayMode === 'native') && !isHandDrawn;
 
     const activePal = getEmulatorPalette(stylePreset, displayMode, colorScheme);
     const quantizeAbgrHex = (hex: string): number => {
@@ -2046,7 +2075,7 @@ export function MapView({
     const prepareViewportFrame = (): {
       cols: number;
       rows: number;
-      curGrid: { x: number; y: number };
+      cellPx: number;
       isNativeRes: boolean;
       nativeDpr: number;
     } | null => {
@@ -2056,18 +2085,20 @@ export function MapView({
       const h = host?.clientHeight ?? hwCanvas.clientHeight;
       if (!w || !h || !src.width || !src.height || !sctx) return null;
 
-      const curGrid = getPixelGrid(displayMode, resolutionMode, stylePreset);
-      const isNativeRes = resolutionMode === 'native';
-      const nativeDpr = isNativeRes ? getNativePixelRatio() : 1;
-      const cols = isNativeRes
-        ? Math.max(32, Math.round(w * nativeDpr))
-        : Math.max(32, Math.ceil(w / curGrid.x));
-      const rows = isNativeRes
-        ? Math.max(24, Math.round(h * nativeDpr))
-        : Math.max(24, Math.ceil(h / curGrid.y));
+      const metrics = getFramebufferMetrics(resolutionMode, w, h);
+      if (Math.abs(map.getPixelRatio() - metrics.pixelRatio) > 0.005) {
+        map.setPixelRatio(metrics.pixelRatio);
+      }
 
-      hwCanvas.style.width = isNativeRes ? `${w}px` : `${cols * curGrid.x}px`;
-      hwCanvas.style.height = isNativeRes ? `${h}px` : `${rows * curGrid.y}px`;
+      const isNativeRes = metrics.isNative;
+      const nativeDpr = isNativeRes ? getNativePixelRatio() : 1;
+      // Match MapLibre's exact backing WebGL framebuffer dimensions 1:1 to eliminate fractional resampling shimmer
+      const cols = Math.max(32, src.width);
+      const rows = Math.max(24, src.height);
+      const cellPx = w / cols;
+
+      hwCanvas.style.width = '100%';
+      hwCanvas.style.height = '100%';
       if (hwCanvas.width !== cols || hwCanvas.height !== rows) {
         hwCanvas.width = cols;
         hwCanvas.height = rows;
@@ -2079,33 +2110,24 @@ export function MapView({
       }
 
       sctx.imageSmoothingEnabled = false;
-      const drawW = isNativeRes ? cols : w / curGrid.x;
-      const drawH = isNativeRes ? rows : h / curGrid.y;
-      sctx.fillStyle = activePal.bg;
-      sctx.fillRect(0, 0, cols, rows);
-      // Always map the full WebGL viewport (0..src.width, 0..src.height) to (0..drawW, 0..drawH)
-      // so resolution changes never crop to the top-left quadrant or shrink into a corner.
-      sctx.drawImage(src, 0, 0, src.width, src.height, 0, 0, drawW, drawH);
-      return { cols, rows, curGrid, isNativeRes, nativeDpr };
+      sctx.drawImage(src, 0, 0, src.width, src.height, 0, 0, cols, rows);
+      return { cols, rows, cellPx, isNativeRes, nativeDpr };
     };
 
     const captureQuantizedFrame = (): { img: ImageData | null; cols: number; rows: number } | null => {
       const prep = prepareViewportFrame();
       if (!prep || !sctx) return null;
-      const { cols, rows, curGrid, isNativeRes, nativeDpr } = prep;
+      const { cols, rows, cellPx, isNativeRes, nativeDpr } = prep;
 
-      // Fast zero-copy GPU path for SVGA non-hand-drawn modes (0 getImageData / 0 putImageData)
+      // Fast zero-copy GPU path for 24-bit SVGA / Native pixelated non-hand-drawn modes (0 getImageData / 0 putImageData)
       if (useGpuFastPath) {
-        if (stylePreset !== 'webmaps2005') {
-          const tickX = isNativeRes
+        if (stylePreset !== 'webmaps2005' && displayMode !== 'native') {
+          const tickStep = isNativeRes
             ? Math.round(64 * nativeDpr)
-            : Math.max(8, Math.round(64 / curGrid.x));
-          const tickY = isNativeRes
-            ? Math.round(64 * nativeDpr)
-            : Math.max(8, Math.round(64 / curGrid.y));
+            : Math.max(8, Math.round(64 / Math.max(0.5, cellPx)));
           sctx.fillStyle = gridTickHex;
-          for (let gy = tickY; gy < rows; gy += tickY) {
-            for (let gx = tickX; gx < cols; gx += tickX) {
+          for (let gy = tickStep; gy < rows; gy += tickStep) {
+            for (let gx = tickStep; gx < cols; gx += tickStep) {
               sctx.fillRect(gx, gy, 1, 1);
             }
           }
@@ -2314,16 +2336,13 @@ export function MapView({
             }
           }
         }
-      } else if (stylePreset !== 'webmaps2005') {
-        const tickX = isNativeRes
+      } else if (stylePreset !== 'webmaps2005' && displayMode !== 'native') {
+        const tickStep = isNativeRes
           ? Math.round(64 * nativeDpr)
-          : Math.max(8, Math.round(64 / curGrid.x));
-        const tickY = isNativeRes
-          ? Math.round(64 * nativeDpr)
-          : Math.max(8, Math.round(64 / curGrid.y));
-        for (let gy = tickY; gy < rows; gy += tickY) {
+          : Math.max(8, Math.round(64 / Math.max(0.5, cellPx)));
+        for (let gy = tickStep; gy < rows; gy += tickStep) {
           const rowOff = gy * cols;
-          for (let gx = tickX; gx < cols; gx += tickX) {
+          for (let gx = tickStep; gx < cols; gx += tickStep) {
             u32[rowOff + gx] = gridTickAbgr;
           }
         }
@@ -2484,11 +2503,12 @@ export function MapView({
     };
 
     const onResize = () => {
-      if (resolutionMode === 'native') {
-        const nextRatio = getTargetPixelRatio(displayMode, resolutionMode, stylePreset);
-        if (Math.abs(map.getPixelRatio() - nextRatio) > 0.01) {
-          map.setPixelRatio(nextRatio);
-        }
+      const host = containerRef.current;
+      const rw = host?.clientWidth || window.innerWidth;
+      const rh = host?.clientHeight || window.innerHeight;
+      const nextRatio = getFramebufferMetrics(resolutionMode, rw, rh).pixelRatio;
+      if (Math.abs(map.getPixelRatio() - nextRatio) > 0.005) {
+        map.setPixelRatio(nextRatio);
       }
       dirtyFrame = true;
       runPlot(false, true);
@@ -2546,7 +2566,7 @@ export function MapView({
           stylePreset === 'watercolor' ||
           stylePreset === 'woodcut'));
 
-    const isSmoothAntialiasedLabels = displayMode === 'native';
+    const isSmoothAntialiasedLabels = displayMode === 'native' && resolutionMode === 'native';
 
     // Exact 1:1 native ROM bitmap sizes in retro modes; hand-drafted cartographic typography in NATIVE mode
     const fontSpec =
@@ -2683,21 +2703,21 @@ export function MapView({
       const h = host?.clientHeight ?? canvas.clientHeight;
       if (!w || !h) return;
 
-      const curGrid = getPixelGrid(displayMode, resolutionMode, stylePreset);
-      const stepX = curGrid.x;
-      const stepY = curGrid.y;
-      const isLowResGrid = stepX > 1 || stepY > 1;
-      const isNativeRes = resolutionMode === 'native';
+      const metrics = getFramebufferMetrics(resolutionMode, w, h);
+      const isNativeRes = metrics.isNative;
+      // Use direct pixel-grid bitmap text whenever virtual pixels are >= 1.5 CSS px (320x200..800x600 on desktop),
+      // locking every glyph & crosshair to the exact map framebuffer lattice with zero coordinate drift.
+      const isLowResGrid = !isNativeRes && metrics.cellPx >= 1.5;
       const stampScale = isNativeRes ? getNativePixelRatio() : 1;
-      const cols = isNativeRes
-        ? Math.max(32, Math.round(w * stampScale))
-        : Math.max(32, Math.ceil(w / stepX));
-      const rows = isNativeRes
-        ? Math.max(24, Math.round(h * stampScale))
-        : Math.max(24, Math.ceil(h / stepY));
+      const cols = isLowResGrid
+        ? metrics.cols
+        : Math.max(32, Math.round(w * stampScale));
+      const rows = isLowResGrid
+        ? metrics.rows
+        : Math.max(24, Math.round(h * stampScale));
 
-      canvas.style.width = isNativeRes ? `${w}px` : `${cols * stepX}px`;
-      canvas.style.height = isNativeRes ? `${h}px` : `${rows * stepY}px`;
+      canvas.style.width = '100%';
+      canvas.style.height = '100%';
       if (canvas.width !== cols || canvas.height !== rows) {
         canvas.width = cols;
         canvas.height = rows;
@@ -2751,8 +2771,8 @@ export function MapView({
             if (nearSameHub) continue;
           }
 
-          const cellX = Math.round(pt.x / stepX);
-          const cellY = Math.round(pt.y / stepY);
+          const cellX = Math.round((pt.x / w) * cols);
+          const cellY = Math.round((pt.y / h) * rows);
           const labelCellY = item.kind === 'station' ? cellY - 7 : cellY;
 
           const dims = measureBitmapTextCells(upper);
@@ -2805,15 +2825,42 @@ export function MapView({
         const routeAbgr = hexToAbgr32(pal.routeLine);
         for (const sp of savedPlaces) {
           const pt = map.project([sp.coords.lng, sp.coords.lat]);
-          plotCrosshairToU32(u32, cols, rows, Math.round(pt.x / stepX), Math.round(pt.y / stepY), 4, savedAbgr, haloAbgr);
+          plotCrosshairToU32(
+            u32,
+            cols,
+            rows,
+            Math.round((pt.x / w) * cols),
+            Math.round((pt.y / h) * rows),
+            4,
+            savedAbgr,
+            haloAbgr
+          );
         }
         if (userLocation) {
           const pt = map.project([userLocation.lng, userLocation.lat]);
-          plotCrosshairToU32(u32, cols, rows, Math.round(pt.x / stepX), Math.round(pt.y / stepY), 5, routeAbgr, haloAbgr);
+          plotCrosshairToU32(
+            u32,
+            cols,
+            rows,
+            Math.round((pt.x / w) * cols),
+            Math.round((pt.y / h) * rows),
+            5,
+            routeAbgr,
+            haloAbgr
+          );
         }
         if (selectedPlace) {
           const pt = map.project([selectedPlace.coords.lng, selectedPlace.coords.lat]);
-          plotCrosshairToU32(u32, cols, rows, Math.round(pt.x / stepX), Math.round(pt.y / stepY), 6, routeAbgr, haloAbgr);
+          plotCrosshairToU32(
+            u32,
+            cols,
+            rows,
+            Math.round((pt.x / w) * cols),
+            Math.round((pt.y / h) * rows),
+            6,
+            routeAbgr,
+            haloAbgr
+          );
         }
 
         ctx.putImageData(img, 0, 0);
@@ -3049,13 +3096,12 @@ export function MapView({
       if (!w || !h || !src.width || !src.height) return null;
 
       const isHighResAnsi =
-        resolutionMode === '800x600' || resolutionMode === '1024x768' || resolutionMode === 'native';
-      const scaleX =
-        resolutionMode === '256x192' || resolutionMode === '320x200'
-          ? 4
-          : isHighResAnsi
-            ? 1
-            : 2;
+        resolutionMode === '800x600' ||
+        resolutionMode === '1024x768' ||
+        resolutionMode === '1280x720' ||
+        resolutionMode === '1920x1080' ||
+        resolutionMode === 'native';
+      const scaleX = resolutionMode === '320x200' ? 4 : isHighResAnsi ? 1 : 2;
       const scaleY = isHighResAnsi ? 1 : 2;
       const cellCssW = 8 * scaleX;
       const cellCssH = 16 * scaleY;
@@ -3579,7 +3625,16 @@ export function MapView({
     if (!map) return;
 
     const palette = getEmulatorPalette(stylePreset, displayMode, colorScheme);
-    const px = 1 / getTargetPixelRatio(displayMode, resolutionMode, stylePreset);
+    const routeHost = containerRef.current;
+    const routeMetrics = getFramebufferMetrics(
+      resolutionMode,
+      routeHost?.clientWidth || window.innerWidth,
+      routeHost?.clientHeight || window.innerHeight
+    );
+    const px =
+      displayMode === 'native' && resolutionMode === 'native'
+        ? 1
+        : Math.max(1, 1.15 / Math.max(0.15, routeMetrics.pixelRatio));
     const isIndexedHw =
       displayMode === 'mono' ||
       displayMode === 'amber' ||

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatDistance, formatDuration, searchPlaces } from '../lib/api';
 import type { LngLat, Place, RouteResult, TravelMode } from '../types/map';
 import { PixelIcon } from './PixelIcon';
@@ -42,29 +42,58 @@ export function NavigationPanel({
 }: NavigationPanelProps) {
   const [originText, setOriginText] = useState(origin?.name ?? '');
   const [destText, setDestText] = useState(destination?.name ?? '');
+  const [editingField, setEditingField] = useState<'origin' | 'dest' | null>(null);
   const [suggestions, setSuggestions] = useState<{ field: 'origin' | 'dest'; items: Place[] } | null>(
     null
   );
+  const searchTimerRef = useRef<number>(0);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const biasRef = useRef<LngLat | undefined>(bias);
+  biasRef.current = bias;
 
-  // Keep input labels synced when parent updates origin/destination
-  const displayOrigin = suggestions?.field === 'origin' ? originText : origin?.name ?? originText;
-  const displayDest = suggestions?.field === 'dest' ? destText : destination?.name ?? destText;
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(searchTimerRef.current);
+      searchAbortRef.current?.abort();
+    };
+  }, []);
 
-  async function handleSearch(field: 'origin' | 'dest', value: string) {
-    if (field === 'origin') setOriginText(value);
-    else setDestText(value);
+  // Keep input labels synced with parent selections except for the field currently being typed into
+  const displayOrigin = editingField === 'origin' ? originText : origin?.name ?? originText;
+  const displayDest = editingField === 'dest' ? destText : destination?.name ?? destText;
+
+  function handleSearch(field: 'origin' | 'dest', value: string) {
+    setEditingField(field);
+    if (field === 'origin') {
+      setOriginText(value);
+      if (!value.trim()) onChangeOrigin(null);
+    } else {
+      setDestText(value);
+      if (!value.trim()) onChangeDestination(null);
+    }
+
+    window.clearTimeout(searchTimerRef.current);
+    searchAbortRef.current?.abort();
 
     if (value.trim().length < 2) {
       setSuggestions(null);
       return;
     }
 
-    try {
-      const items = await searchPlaces(value, bias);
-      setSuggestions({ field, items });
-    } catch {
-      setSuggestions(null);
-    }
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+    searchTimerRef.current = window.setTimeout(async () => {
+      try {
+        const items = await searchPlaces(value, biasRef.current, controller.signal);
+        if (!controller.signal.aborted) {
+          setSuggestions({ field, items });
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setSuggestions(null);
+        }
+      }
+    }, 280);
   }
 
   return (
@@ -78,7 +107,13 @@ export function NavigationPanel({
           <button
             type="button"
             className="icon-btn"
-            onClick={onSwap}
+            onClick={() => {
+              setEditingField(null);
+              setSuggestions(null);
+              setOriginText(destination?.name ?? '');
+              setDestText(origin?.name ?? '');
+              onSwap();
+            }}
             title="Swap origin and destination"
             aria-label="Swap origin and destination"
           >
@@ -103,7 +138,11 @@ export function NavigationPanel({
             <button
               type="button"
               className="icon-btn"
-              onClick={onUseCurrentLocationAsOrigin}
+              onClick={() => {
+                setEditingField(null);
+                setSuggestions(null);
+                onUseCurrentLocationAsOrigin();
+              }}
               title="Use current GPS location"
               aria-label="Use current GPS location"
               style={{ width: 28, height: 28 }}
@@ -138,6 +177,7 @@ export function NavigationPanel({
                     onChangeDestination(item);
                     setDestText(item.name);
                   }
+                  setEditingField(null);
                   setSuggestions(null);
                 }}
               >

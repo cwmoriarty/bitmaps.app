@@ -134,12 +134,14 @@ attribute vec4 aTexCoord;
 attribute vec4 aLightStyle;
 varying vec4 vTexCoord;
 varying vec4 vLightStyle;
+varying float vDepth;
 void main(void)
 {
 	vec3 position = uViewAngles * (uAngles * aPosition + uOrigin - uViewOrigin);
 	gl_Position = uPerspective * vec4(position.xz, -position.y, 1.0);
 	vTexCoord = aTexCoord;
 	vLightStyle = aLightStyle;
+	vDepth = length(position);
 }
 </script>
 <script type="x-shader/x-fragment" id="fshBrush">
@@ -151,19 +153,22 @@ uniform sampler2D tDlight;
 uniform sampler2D tLightStyle;
 varying vec4 vTexCoord;
 varying vec4 vLightStyle;
+varying float vDepth;
 void main(void)
 {
 	vec4 texture = texture2D(tTexture, vTexCoord.xy);
-	gl_FragColor = vec4(texture.rgb *
-		mix(1.0, dot(texture2D(tLightmap, vTexCoord.zw), vec4(
-			texture2D(tLightStyle, vec2(vLightStyle.x, 0.0)).a,
-			texture2D(tLightStyle, vec2(vLightStyle.y, 0.0)).a,
-			texture2D(tLightStyle, vec2(vLightStyle.z, 0.0)).a,
-			texture2D(tLightStyle, vec2(vLightStyle.w, 0.0)).a)
-		* 43.828125) + texture2D(tDlight, vTexCoord.zw).a, texture.a), 1.0);
-	gl_FragColor.r = pow(gl_FragColor.r, uGamma);
-	gl_FragColor.g = pow(gl_FragColor.g, uGamma);
-	gl_FragColor.b = pow(gl_FragColor.b, uGamma);
+	float lm = dot(texture2D(tLightmap, vTexCoord.zw), vec4(
+		texture2D(tLightStyle, vec2(vLightStyle.x, 0.0)).a,
+		texture2D(tLightStyle, vec2(vLightStyle.y, 0.0)).a,
+		texture2D(tLightStyle, vec2(vLightStyle.z, 0.0)).a,
+		texture2D(tLightStyle, vec2(vLightStyle.w, 0.0)).a)
+		* 43.828125) + texture2D(tDlight, vTexCoord.zw).a;
+	vec3 tint = mix(vec3(0.84, 0.89, 1.04), vec3(1.14, 0.96, 0.76), clamp((lm - 0.50) * 1.15, 0.0, 1.0));
+	vec3 lit = texture.rgb * mix(vec3(1.0), tint * lm, texture.a);
+	float fog = clamp(exp(-pow(max(0.0, vDepth - 220.0) * 0.00050, 1.35)), 0.14, 1.0);
+	float fogFactor = mix(mix(0.65, 1.0, fog), fog, texture.a);
+	vec3 color = mix(vec3(0.085, 0.072, 0.068), lit, fogFactor);
+	gl_FragColor = vec4(pow(max(color, vec3(0.0001)), vec3(uGamma)), 1.0);
 }
 </script>
 <script type="x-shader/x-vertex" id="vshCharacter">
@@ -357,11 +362,13 @@ uniform mat4 uPerspective;
 uniform vec3 uScale;
 attribute vec3 aPosition;
 varying vec2 vTexCoord;
+varying float vElev;
 void main(void)
 {
 	vec3 position = uViewAngles * (aPosition * uScale * 18918.0);
 	gl_Position = uPerspective * vec4(position.xz, -position.y, 1.0);
 	vTexCoord = aPosition.xy * uScale.xy * 1.5;
+	vElev = aPosition.z;
 }
 </script>
 <script type="x-shader/x-fragment" id="fshSky">
@@ -371,13 +378,14 @@ uniform vec2 uTime;
 uniform sampler2D tSolid;
 uniform sampler2D tAlpha;
 varying vec2 vTexCoord;
+varying float vElev;
 void main(void)
 {
 	vec4 alpha = texture2D(tAlpha, vTexCoord + uTime.x);
-	gl_FragColor = vec4(mix(texture2D(tSolid, vTexCoord + uTime.y).rgb, alpha.rgb, alpha.a), 1.0);
-	gl_FragColor.r = pow(gl_FragColor.r, uGamma);
-	gl_FragColor.g = pow(gl_FragColor.g, uGamma);
-	gl_FragColor.b = pow(gl_FragColor.b, uGamma);
+	vec3 skyCol = mix(texture2D(tSolid, vTexCoord + uTime.y).rgb, alpha.rgb, alpha.a);
+	float horizonBlend = smoothstep(0.02, 0.28, max(0.0, vElev));
+	vec3 color = mix(vec3(0.085, 0.072, 0.068), skyCol, horizonBlend);
+	gl_FragColor = vec4(pow(max(color, vec3(0.0001)), vec3(uGamma)), 1.0);
 }
 </script>
 <script type="x-shader/x-vertex" id="vshSkyChain">
@@ -483,6 +491,30 @@ void main(void)
   var VFS = {};
   var booted = false;
   var telemetryTimer = null;
+  var targetRes = { width: 640, height: 480, isNative: false };
+
+  function computeFrameDims(rw, rh) {
+    var dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+    var maxW = Math.max(320, Math.round(rw * dpr));
+    var maxH = Math.max(200, Math.round(rh * dpr));
+    var bw, bh;
+    if (targetRes && targetRes.isNative) {
+      bw = maxW;
+      bh = maxH;
+    } else {
+      var resW = (targetRes && targetRes.width) || 640;
+      var resH = (targetRes && targetRes.height) || 480;
+      var scale = Math.sqrt((resW * resH) / Math.max(1, rw * rh));
+      bw = Math.max(320, Math.min(maxW, Math.round(rw * scale)));
+      bh = Math.max(200, Math.min(maxH, Math.round(rh * scale)));
+    }
+    // Keep classic 320px-wide Quake status bar cleanly legible across 320x200 up to 4K Retina
+    var hudCapW = targetRes && !targetRes.isNative && targetRes.width <= 320 ? 320 : 720;
+    var hudW = Math.max(320, Math.min(bw, Math.min(hudCapW, Math.round(rw / 2))));
+    var hudH = Math.max(200, Math.min(bh, Math.round(hudW * (bh / Math.max(1, bw)))));
+    var ratio = bw / Math.max(1, hudW);
+    return { vw: hudW, vh: hudH, bw: bw, bh: bh, ratio: ratio, isNative: Boolean(targetRes && targetRes.isNative) };
+  }
 
   // Suppress WebQuake's default window.onload auto-boot and leave-page confirm dialog
   window.onload = null;
@@ -614,24 +646,30 @@ void main(void)
       var elem = document.documentElement;
       var rawW = elem.clientWidth || window.innerWidth || 640;
       var rawH = elem.clientHeight || window.innerHeight || 480;
-      var hudScale = rawW >= 800 ? 2 : 1;
-      VID.width = Math.max(320, Math.round(rawW / hudScale));
-      VID.height = Math.max(200, Math.round(rawH / hudScale));
+      var initDims = computeFrameDims(rawW, rawH);
+      VID.width = initDims.vw;
+      VID.height = initDims.vh;
 
-      // Keep WebQuake at crisp 2x retro virtual resolution on desktop so the 1996 SBAR/HUD & crosshair are legible
+      // Sync WebQuake 3D framebuffer & legible HUD across all 8 bitmaps.app resolutions
       var origUpdateScreen = SCR.UpdateScreen;
       SCR.UpdateScreen = function() {
         var rw = elem.clientWidth || window.innerWidth || 640;
         var rh = elem.clientHeight || window.innerHeight || 480;
-        var sc = rw >= 800 ? 2 : 1;
-        var vw = Math.max(320, Math.round(rw / sc));
-        var vh = Math.max(200, Math.round(rh / sc));
-        if (VID.width !== vw || VID.height !== vh || SCR.devicePixelRatio !== 1.0 || Host.framecount === 0) {
-          VID.width = vw;
-          VID.height = vh;
-          VID.mainwindow.width = vw;
-          VID.mainwindow.height = vh;
-          SCR.devicePixelRatio = 1.0;
+        var dims = computeFrameDims(rw, rh);
+        if (
+          VID.width !== dims.vw ||
+          VID.height !== dims.vh ||
+          VID.mainwindow.width !== dims.bw ||
+          VID.mainwindow.height !== dims.bh ||
+          Math.abs(SCR.devicePixelRatio - dims.ratio) > 0.005 ||
+          Host.framecount === 0
+        ) {
+          VID.width = dims.vw;
+          VID.height = dims.vh;
+          VID.mainwindow.width = dims.bw;
+          VID.mainwindow.height = dims.bh;
+          VID.mainwindow.style.imageRendering = dims.isNative ? 'auto' : 'pixelated';
+          SCR.devicePixelRatio = dims.ratio;
           SCR.recalc_refdef = true;
         }
         // Temporarily override clientWidth/Height read? No — run SCR.UpdateScreen body directly cleanly:
@@ -729,7 +767,10 @@ void main(void)
     var d = e.data;
     if (!d || typeof d !== 'object') return;
     if (d.type === 'webquake:boot') {
+      if (d.resolution) targetRes = d.resolution;
       bootEngine(d.vfs || {});
+    } else if (d.type === 'webquake:resolution' && d.resolution) {
+      targetRes = d.resolution;
     } else if (d.type === 'webquake:reloadBsp' && d.bsp) {
       VFS['maps/bitmaps.bsp'] = d.bsp;
       // Clear cached world model so Mod.ForName reloads the new BSP cleanly
@@ -751,7 +792,7 @@ void main(void)
     } else if (d.type === 'webquake:focus') {
       window.focus();
       if (VID && VID.mainwindow && VID.mainwindow.requestPointerLock) {
-        try { VID.mainwindow.requestPointerLock(); } catch (err) {}
+        try { Promise.resolve(VID.mainwindow.requestPointerLock()).catch(function() {}); } catch (err) {}
       }
     }
   });

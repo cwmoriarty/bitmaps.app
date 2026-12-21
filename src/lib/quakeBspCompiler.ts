@@ -53,6 +53,7 @@ const TEX_IDX = {
   groundMoss: 6,
   water: 7,
   sky: 8,
+  flame: 9,
 } as const;
 
 type Vec3 = [number, number, number];
@@ -123,6 +124,7 @@ interface BuildingBox {
   minY: number;
   maxY: number;
   baseZ: number;
+  groundAvg: number;
   topZ: number;
   wallTexIdx: number;
 }
@@ -175,8 +177,12 @@ function buildMipTextureLump(textures: ProceduralTexture[], palette: Uint8Array)
     const h = tex.height;
     const isSky = tex.name.toLowerCase().startsWith('sky');
     // Quantize clean-room procedural RGBA texture into the 256-color Quake palette
-    // Allow fullbrights on gothic windows (glowing amber panes); keep sky/walls shaded
-    const indexed = quantizeRgbaToPalette(tex.rgba, palette, tex.name === 'gothic_win');
+    // Allow fullbrights on gothic windows (glowing amber panes) and glowing torch flames
+    const indexed = quantizeRgbaToPalette(
+      tex.rgba,
+      palette,
+      tex.name === 'gothic_win' || tex.name === 'torch_flame'
+    );
     // For sky (256x128), WebQuake reads 32768 bytes starting at offsets[0]
     const mip0Len = w * h;
     const mip1Len = Math.max(1, (w >> 1) * (h >> 1));
@@ -251,6 +257,22 @@ function buildMipTextureLump(textures: ProceduralTexture[], palette: Uint8Array)
 
 export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp {
   const pack = getQuakeTexturePack();
+  // Procedural 32x32 fullbright glowing brazier flame texture for Quake street torches
+  const flameRgba = new Uint8Array(32 * 32 * 4);
+  for (let y = 0; y < 32; y++) {
+    for (let x = 0; x < 32; x++) {
+      const dx = (x - 15.5) / 15.5;
+      const dy = (y - 17.5) / 16;
+      const heat = Math.max(0, 1 - Math.hypot(dx, dy) * 0.92 + Math.sin(x * 0.7 + y * 0.5) * 0.14);
+      const off = (y * 32 + x) << 2;
+      flameRgba[off] = Math.min(255, Math.round(180 + heat * 75));
+      flameRgba[off + 1] = Math.min(255, Math.round(80 + heat * 165));
+      flameRgba[off + 2] = Math.min(255, Math.round(15 + heat * 145));
+      flameRgba[off + 3] = 255;
+    }
+  }
+  const flameTex: ProceduralTexture = { name: 'torch_flame', width: 32, height: 32, rgba: flameRgba };
+
   const textures: ProceduralTexture[] = [
     pack.stoneBrick, // 0
     pack.techMetal,  // 1
@@ -261,6 +283,7 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
     pack.groundMoss, // 6
     pack.water,      // 7 (*water)
     pack.sky,        // 8 (sky1)
+    flameTex,        // 9 (fullbright glowing street brazier flame)
   ];
 
   // Vertex deduplication (quantized to 0.5 Quake units)
@@ -361,22 +384,187 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
     return idx;
   };
 
-  // Pre-baked lightmap palette: 24 shade buckets of 17x17 bytes each (starting at byte 1; byte 0 is reserved)
-  // Remember WebQuake fshBrush multiplies lightmap by ~2.0625 for lightstyle 'm',
-  // so 124 -> 1.0x brightness, 72 -> 0.58x shadow, 168 -> 1.35x sunlit.
-  const LIGHT_BUCKETS = 24;
-  const LIGHT_BLOCK_SIZE = 17 * 17;
-  const lightData = new Uint8Array(1 + LIGHT_BUCKETS * LIGHT_BLOCK_SIZE);
-  for (let b = 0; b < LIGHT_BUCKETS; b++) {
-    const val = Math.round(62 + (b / (LIGHT_BUCKETS - 1)) * 116); // 62 .. 178
-    lightData.fill(val, 1 + b * LIGHT_BLOCK_SIZE, 1 + (b + 1) * LIGHT_BLOCK_SIZE);
+  // Dynamic per-luxel baked Quake lightmap buffer (byte 0 reserved; every lit face gets its own real shadow + AO + torchlight luxels!)
+  const lightBytes: number[] = [0];
+  const sunDir = normalize3(-0.66, -0.42, 0.62);
+
+  interface BspTorchLight {
+    x: number;
+    y: number;
+    z: number;
+    radius: number;
+    intensity: number;
   }
-  const sunDir = normalize3(0.55, 0.35, 0.76);
-  const lightOfsForNormal = (normal: Vec3, ambientBoost = 0): number => {
-    const ndl = Math.max(0, dot3(normal, sunDir));
-    const factor = Math.max(0, Math.min(1, 0.22 + ndl * 0.72 + ambientBoost));
-    const bucket = Math.round(factor * (LIGHT_BUCKETS - 1));
-    return 1 + bucket * LIGHT_BLOCK_SIZE;
+
+  // Forward declarations populated right after terrain/buildings are laid out, before face emission
+  const buildingBoxes: BuildingBox[] = [];
+  const torchLights: BspTorchLight[] = [];
+
+  // Ray-AABB shadow test against all solid buildings (skipping self-hits within 4u)
+  const isSunBlocked = (px: number, py: number, pz: number): boolean => {
+    const invX = Math.abs(sunDir[0]) > 1e-5 ? 1 / sunDir[0] : 1e9;
+    const invY = Math.abs(sunDir[1]) > 1e-5 ? 1 / sunDir[1] : 1e9;
+    const invZ = Math.abs(sunDir[2]) > 1e-5 ? 1 / sunDir[2] : 1e9;
+    for (let i = 0; i < buildingBoxes.length; i++) {
+      const b = buildingBoxes[i];
+      if (pz >= b.topZ) continue;
+      let tmin = (b.minX - px) * invX;
+      let tmax = (b.maxX - px) * invX;
+      if (tmin > tmax) { const tmp = tmin; tmin = tmax; tmax = tmp; }
+      let tymin = (b.minY - py) * invY;
+      let tymax = (b.maxY - py) * invY;
+      if (tymin > tymax) { const tmp = tymin; tymin = tymax; tymax = tmp; }
+      if (tmin > tymax || tymin > tmax) continue;
+      if (tymin > tmin) tmin = tymin;
+      if (tymax < tmax) tmax = tymax;
+      let tzmin = (b.baseZ - pz) * invZ;
+      let tzmax = (b.topZ - pz) * invZ;
+      if (tzmin > tzmax) { const tmp = tzmin; tzmin = tzmax; tzmax = tmp; }
+      if (tmin > tzmax || tzmin > tmax) continue;
+      if (tzmin > tmin) tmin = tzmin;
+      if (tzmax < tmax) tmax = tzmax;
+      if (tmax > 4 && tmin < 3600) return true;
+    }
+    return false;
+  };
+
+  // Sample exact per-luxel Quake brightness (34 = moody cast shadow, 128 = neutral, 210 = sunlit / glowing torchlight!)
+  const sampleLuxelLight = (
+    wx: number,
+    wy: number,
+    wz: number,
+    normal: Vec3,
+    ambientBoost: number
+  ): number => {
+    const sx = wx + normal[0] * 4;
+    const sy = wy + normal[1] * 4;
+    const sz = wz + normal[2] * 4;
+
+    const ndl = dot3(normal, sunDir);
+    let sunVal = 0;
+    if (ndl > 0.02 && !isSunBlocked(sx, sy, sz)) {
+      sunVal = ndl * 98;
+    }
+
+    // Ground-contact & building-edge ambient occlusion
+    let ao = 1.0;
+    const groundZ = world.sampleRelHeight(wx / QUAKE_UNITS_PER_METER, wy / QUAKE_UNITS_PER_METER) * QUAKE_UNITS_PER_METER;
+    if (Math.abs(normal[2]) < 0.5) {
+      // Vertical building wall: darken near ground seam
+      const hAboveGround = Math.max(0, wz - groundZ);
+      if (hAboveGround < 64) {
+        ao *= 0.62 + 0.38 * (hAboveGround / 64);
+      }
+    } else if (normal[2] > 0.5) {
+      // Horizontal street/sidewalk: darken within 40 Quake units of any building wall
+      let minWallD = 48;
+      for (let i = 0; i < buildingBoxes.length; i++) {
+        const b = buildingBoxes[i];
+        if (wz > b.topZ - 8) continue;
+        const dx = wx < b.minX ? b.minX - wx : wx > b.maxX ? wx - b.maxX : 0;
+        const dy = wy < b.minY ? b.minY - wy : wy > b.maxY ? wy - b.maxY : 0;
+        const d = Math.hypot(dx, dy);
+        if (d < minWallD) minWallD = d;
+      }
+      if (minWallD < 44) {
+        ao *= 0.58 + 0.42 * (minWallD / 44);
+      }
+    }
+
+    // Warm streetlamp / torch point lights casting glowing pools across shadowed streets & lower facades
+    let torchSum = 0;
+    for (let i = 0; i < torchLights.length; i++) {
+      const tl = torchLights[i];
+      const lx = tl.x - sx;
+      const ly = tl.y - sy;
+      const lz = tl.z - sz;
+      const d2 = lx * lx + ly * ly + lz * lz;
+      if (d2 > tl.radius * tl.radius) continue;
+      const d = Math.sqrt(d2) || 1;
+      const facing = Math.max(0.18, (lx * normal[0] + ly * normal[1] + lz * normal[2]) / d);
+      const atten = Math.max(0, 1 - d / tl.radius);
+      torchSum += tl.intensity * atten * atten * facing;
+    }
+
+    const baseAmbient = 42 + ambientBoost * 45;
+    const total = (baseAmbient + sunVal) * ao + torchSum;
+    return Math.max(26, Math.min(238, Math.round(total)));
+  };
+
+  // Bake exact per-luxel lightmap block matching WebQuake Mod.LoadFaces + R.BuildLightMap
+  const bakeFaceLightmap = (
+    ordered: Vec3[],
+    outwardNormal: Vec3,
+    pDist: number,
+    sVec: [number, number, number, number],
+    tVec: [number, number, number, number],
+    ambientBoost: number
+  ): number => {
+    let minS = Infinity, maxS = -Infinity, minT = Infinity, maxT = -Infinity;
+    for (const v of ordered) {
+      const sv = v[0] * sVec[0] + v[1] * sVec[1] + v[2] * sVec[2] + sVec[3];
+      const tv = v[0] * tVec[0] + v[1] * tVec[1] + v[2] * tVec[2] + tVec[3];
+      if (sv < minS) minS = sv;
+      if (sv > maxS) maxS = sv;
+      if (tv < minT) minT = tv;
+      if (tv > maxT) maxT = tv;
+    }
+    const texMinS = Math.floor(minS / 16) * 16;
+    const texMinT = Math.floor(minT / 16) * 16;
+    const extS = Math.ceil(maxS / 16) * 16 - texMinS;
+    const extT = Math.ceil(maxT / 16) * 16 - texMinT;
+    const smax = (extS >> 4) + 1;
+    const tmax = (extT >> 4) + 1;
+
+    // 3x3 linear system [sVec; tVec; outwardNormal] * P = [s - sOff; t - tOff; pDist]
+    const a00 = sVec[0], a01 = sVec[1], a02 = sVec[2];
+    const a10 = tVec[0], a11 = tVec[1], a12 = tVec[2];
+    const a20 = outwardNormal[0], a21 = outwardNormal[1], a22 = outwardNormal[2];
+    const det =
+      a00 * (a11 * a22 - a12 * a21) -
+      a01 * (a10 * a22 - a12 * a20) +
+      a02 * (a10 * a21 - a11 * a20);
+
+    const ofs = lightBytes.length;
+    if (Math.abs(det) < 1e-6) {
+      const flat = Math.max(38, Math.min(200, Math.round(52 + Math.max(0, dot3(outwardNormal, sunDir)) * 96)));
+      for (let k = 0; k < smax * tmax; k++) lightBytes.push(flat);
+      return ofs;
+    }
+    const invDet = 1 / det;
+    // Inverse matrix rows
+    const i00 = (a11 * a22 - a12 * a21) * invDet;
+    const i01 = (a02 * a21 - a01 * a22) * invDet;
+    const i02 = (a01 * a12 - a02 * a11) * invDet;
+    const i10 = (a12 * a20 - a10 * a22) * invDet;
+    const i11 = (a00 * a22 - a02 * a20) * invDet;
+    const i12 = (a02 * a10 - a00 * a12) * invDet;
+    const i20 = (a10 * a21 - a11 * a20) * invDet;
+    const i21 = (a01 * a20 - a00 * a21) * invDet;
+    const i22 = (a00 * a11 - a01 * a10) * invDet;
+
+    // Clamp face bounds so exterior texels of sloped/triangular faces sample valid points on the surface
+    let fMinX = Infinity, fMaxX = -Infinity, fMinY = Infinity, fMaxY = -Infinity, fMinZ = Infinity, fMaxZ = -Infinity;
+    for (const v of ordered) {
+      if (v[0] < fMinX) fMinX = v[0]; if (v[0] > fMaxX) fMaxX = v[0];
+      if (v[1] < fMinY) fMinY = v[1]; if (v[1] > fMaxY) fMaxY = v[1];
+      if (v[2] < fMinZ) fMinZ = v[2]; if (v[2] > fMaxZ) fMaxZ = v[2];
+    }
+
+    for (let row = 0; row < tmax; row++) {
+      const tVal = texMinT + row * 16 - tVec[3];
+      for (let col = 0; col < smax; col++) {
+        const sVal = texMinS + col * 16 - sVec[3];
+        let wx = i00 * sVal + i01 * tVal + i02 * pDist;
+        let wy = i10 * sVal + i11 * tVal + i12 * pDist;
+        let wz = i20 * sVal + i21 * tVal + i22 * pDist;
+        wx = Math.max(fMinX, Math.min(fMaxX, wx));
+        wy = Math.max(fMinY, Math.min(fMaxY, wy));
+        wz = Math.max(fMinZ, Math.min(fMaxZ, wz));
+        lightBytes.push(sampleLuxelLight(wx, wy, wz, outwardNormal, ambientBoost));
+      }
+    }
+    return ofs;
   };
 
   const faces: BspFace[] = [];
@@ -406,10 +594,12 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
     const { planeNum, side } = addPlane(outwardNormal[0], outwardNormal[1], outwardNormal[2], pDist);
     const isSky = texIdx === TEX_IDX.sky;
     const isWater = texIdx === TEX_IDX.water;
+    const isFlame = texIdx === TEX_IDX.flame;
     const ti = addTexinfo(sVec, tVec, texIdx, isSky || isWater ? 1 : 0);
 
     const firstEdge = surfedges.length;
     const vIds = ordered.map((v) => addVertex(v[0], v[1], v[2]));
+    const quantizedPts = vIds.map((id) => vertexes[id]);
     for (let i = 0; i < vIds.length; i++) {
       surfedges.push(addSurfEdge(vIds[i], vIds[(i + 1) % vIds.length]));
     }
@@ -417,7 +607,7 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
     let minX = Infinity, minY = Infinity, minZ = Infinity;
     let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
     let sumX = 0, sumY = 0;
-    for (const v of ordered) {
+    for (const v of quantizedPts) {
       if (v[0] < minX) minX = v[0];
       if (v[1] < minY) minY = v[1];
       if (v[2] < minZ) minZ = v[2];
@@ -428,6 +618,13 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
       sumY += v[1];
     }
 
+    const bakedLightOfs =
+      isSky || isWater
+        ? -1
+        : isFlame
+          ? bakeFaceLightmap(quantizedPts, outwardNormal, pDist, sVec, tVec, 3.5)
+          : bakeFaceLightmap(quantizedPts, outwardNormal, pDist, sVec, tVec, ambientBoost);
+
     faces.push({
       planeNum,
       side,
@@ -435,7 +632,7 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
       numEdges: vIds.length,
       texinfo: ti,
       styles: isSky || isWater ? [255, 255, 255, 255] : [0, 255, 255, 255],
-      lightOfs: isSky || isWater ? -1 : lightOfsForNormal(outwardNormal, ambientBoost),
+      lightOfs: bakedLightOfs,
       centerX: sumX / ordered.length,
       centerY: sumY / ordered.length,
       minX,
@@ -521,11 +718,13 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
     if (cornerZ[i] < minWorldZ) minWorldZ = cornerZ[i];
     if (cornerZ[i] > maxWorldZ) maxWorldZ = cornerZ[i];
   }
+  const maxTerrainZ = maxWorldZ;
 
-  // Compute each cell's average height and surface type
+  // Compute each cell's average height, walkable clip slope, and surface texture (emit faces AFTER buildings & torches!)
   const cellFloorZ = new Float32Array(GRID_CELLS * GRID_CELLS);
   const cellPlaneNormals: Vec3[] = [];
   const cellPlaneDists = new Float32Array(GRID_CELLS * GRID_CELLS);
+  const cellTexIdx = new Uint8Array(GRID_CELLS * GRID_CELLS);
 
   const floorSVec: [number, number, number, number] = [1, 0, 0, 0];
   const floorTVec: [number, number, number, number] = [0, -1, 0, 0];
@@ -559,46 +758,20 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
       cellPlaneDists[gy * GRID_CELLS + gx] = clipN[0] * cx + clipN[1] * cy + clipN[2] * avgZ;
 
       const surf = world.sampleSurface(mCx, mCy);
-      const texIdx =
+      cellTexIdx[gy * GRID_CELLS + gx] =
         surf === SURFACE_WATER ? TEX_IDX.water :
         surf === SURFACE_ROAD_MINOR || surf === SURFACE_ROAD_MAJOR || surf === SURFACE_HIGHWAY ? TEX_IDX.roadCobble :
         surf === SURFACE_PARK ? TEX_IDX.groundMoss :
         TEX_IDX.roofSlate;
-
-      const p00: Vec3 = [x0, y0, z00];
-      const p10: Vec3 = [x1, y0, z10];
-      const p11: Vec3 = [x1, y1, z11];
-      const p01: Vec3 = [x0, y1, z01];
-
-      const maxDiff = Math.max(z00, z10, z11, z01) - Math.min(z00, z10, z11, z01);
-      if (maxDiff <= 1.5) {
-        const flatZ = Math.round(avgZ);
-        emitPolygon(
-          [[x0, y0, flatZ], [x0, y1, flatZ], [x1, y1, flatZ], [x1, y0, flatZ]],
-          [0, 0, 1],
-          texIdx,
-          floorSVec,
-          floorTVec,
-          0.08
-        );
-      } else {
-        // Two planar triangles covering the terrain quad
-        const nA = normalize3(...cross3(sub3(p10, p00), sub3(p11, p00)));
-        const outA: Vec3 = nA[2] < 0 ? [-nA[0], -nA[1], -nA[2]] : nA;
-        emitPolygon([p00, p11, p10], outA, texIdx, floorSVec, floorTVec, 0.08);
-
-        const nB = normalize3(...cross3(sub3(p11, p00), sub3(p01, p00)));
-        const outB: Vec3 = nB[2] < 0 ? [-nB[0], -nB[1], -nB[2]] : nB;
-        emitPolygon([p00, p01, p11], outB, texIdx, floorSVec, floorTVec, 0.08);
-      }
     }
   }
 
-  // 2. Determine clean open player spawn point first
+  // 2. Determine clean open player spawn point
   const spawnQuX = Math.max(-HALF_QU + 192, Math.min(HALF_QU - 192, Math.round(world.spawnX * QUAKE_UNITS_PER_METER)));
   const spawnQuY = Math.max(-HALF_QU + 192, Math.min(HALF_QU - 192, Math.round(world.spawnY * QUAKE_UNITS_PER_METER)));
+  const spawnYawDeg = world.spawnQuakeYawDeg; // Aligned down open street corridor
 
-  // 3. Select & build solid Quake-textured OSM buildings (with guaranteed clearance around spawn)
+  // 3. Populate solid Quake-textured OSM building boxes (before face emission so lightmaps bake cast shadows & AO!)
   const sortedBuildings = [...world.buildings]
     .map((b) => {
       const dist = Math.hypot(b.cx - world.spawnX, b.cy - world.spawnY);
@@ -606,7 +779,6 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
     })
     .sort((a, b) => a.dist - b.dist);
 
-  const buildingBoxes: BuildingBox[] = [];
   const margin = 96; // Keep buildings inside perimeter walls
 
   for (const { b } of sortedBuildings) {
@@ -694,36 +866,223 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
       minY: bMinY,
       maxY: bMaxY,
       baseZ,
+      groundAvg,
       topZ,
       wallTexIdx: b.texIndex % 4,
     });
   }
 
-  // Emit subdivided walls + roof for every solid building box
+  // 4. Populate warm streetlamp torch positions along open roads & the initial spawn sightline
+  const isPointClearOfBuildings = (qx: number, qy: number, pad: number): boolean => {
+    for (let i = 0; i < buildingBoxes.length; i++) {
+      const b = buildingBoxes[i];
+      if (qx >= b.minX - pad && qx <= b.maxX + pad && qy >= b.minY - pad && qy <= b.maxY + pad) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const tryAddTorch = (qx: number, qy: number, minSpacing: number): boolean => {
+    const rx = Math.round(qx / 4) * 4;
+    const ry = Math.round(qy / 4) * 4;
+    if (Math.abs(rx) > HALF_QU - 160 || Math.abs(ry) > HALF_QU - 160) return false;
+    if (Math.hypot(rx - spawnQuX, ry - spawnQuY) < 88) return false;
+    if (!isPointClearOfBuildings(rx, ry, 24)) return false;
+    const surf = world.sampleSurface(rx / QUAKE_UNITS_PER_METER, ry / QUAKE_UNITS_PER_METER);
+    if (surf === SURFACE_WATER) return false;
+    for (const existing of torchLights) {
+      if (Math.hypot(rx - existing.x, ry - existing.y) < minSpacing) return false;
+    }
+    const gz = Math.round(world.sampleRelHeight(rx / QUAKE_UNITS_PER_METER, ry / QUAKE_UNITS_PER_METER) * QUAKE_UNITS_PER_METER);
+    torchLights.push({
+      x: rx,
+      y: ry,
+      z: gz + 94,
+      radius: 440,
+      intensity: 175,
+    });
+    return true;
+  };
+
+  // Place 3 hero streetlamps framing the initial spawn street corridor so shadows & warm torch pools read immediately
+  const fwdRad = (spawnYawDeg * Math.PI) / 180;
+  const fwdX = Math.cos(fwdRad);
+  const fwdY = Math.sin(fwdRad);
+  const rightX = fwdY;
+  const rightY = -fwdX;
+  const heroCandidates: Array<[number, number]> = [
+    [220, 68],
+    [260, -72],
+    [470, -68],
+    [510, 72],
+    [740, 64],
+  ];
+  for (const [dist, side] of heroCandidates) {
+    if (torchLights.length >= 4) break;
+    tryAddTorch(spawnQuX + fwdX * dist + rightX * side, spawnQuY + fwdY * dist + rightY * side, 210);
+  }
+
+  // Place additional streetlamps along real OSM road corridors
+  for (const road of world.polylines) {
+    if (torchLights.length >= 20) break;
+    for (let i = 0; i < road.points.length; i++) {
+      if (torchLights.length >= 20) break;
+      const [rx, ry] = road.points[i];
+      tryAddTorch(rx * QUAKE_UNITS_PER_METER, ry * QUAKE_UNITS_PER_METER, 340);
+    }
+  }
+  // Fallback grid street cells if the area has sparse OSM road vectors
+  if (torchLights.length < 14) {
+    for (let gy = 2; gy < GRID_CELLS - 2 && torchLights.length < 18; gy += 2) {
+      for (let gx = 2; gx < GRID_CELLS - 2 && torchLights.length < 18; gx += 2) {
+        const cx = -HALF_QU + (gx + 0.5) * CELL_QU;
+        const cy = -HALF_QU + (gy + 0.5) * CELL_QU;
+        tryAddTorch(cx, cy, 380);
+      }
+    }
+  }
+
+  // 5. Emit terrain faces (now baking real raycast skyscraper shadows + contact AO + street torch pools!)
+  for (let gy = 0; gy < GRID_CELLS; gy++) {
+    const y0 = -HALF_QU + gy * CELL_QU;
+    const y1 = y0 + CELL_QU;
+    for (let gx = 0; gx < GRID_CELLS; gx++) {
+      const x0 = -HALF_QU + gx * CELL_QU;
+      const x1 = x0 + CELL_QU;
+      const z00 = cornerZ[gy * (GRID_CELLS + 1) + gx];
+      const z10 = cornerZ[gy * (GRID_CELLS + 1) + gx + 1];
+      const z11 = cornerZ[(gy + 1) * (GRID_CELLS + 1) + gx + 1];
+      const z01 = cornerZ[(gy + 1) * (GRID_CELLS + 1) + gx];
+      const avgZ = cellFloorZ[gy * GRID_CELLS + gx];
+      const texIdx = cellTexIdx[gy * GRID_CELLS + gx];
+
+      const p00: Vec3 = [x0, y0, z00];
+      const p10: Vec3 = [x1, y0, z10];
+      const p11: Vec3 = [x1, y1, z11];
+      const p01: Vec3 = [x0, y1, z01];
+
+      const maxDiff = Math.max(z00, z10, z11, z01) - Math.min(z00, z10, z11, z01);
+      if (maxDiff <= 1.5) {
+        const flatZ = Math.round(avgZ);
+        emitPolygon(
+          [[x0, y0, flatZ], [x0, y1, flatZ], [x1, y1, flatZ], [x1, y0, flatZ]],
+          [0, 0, 1],
+          texIdx,
+          floorSVec,
+          floorTVec,
+          -0.06
+        );
+      } else {
+        const nA = normalize3(...cross3(sub3(p10, p00), sub3(p11, p00)));
+        const outA: Vec3 = nA[2] < 0 ? [-nA[0], -nA[1], -nA[2]] : nA;
+        emitPolygon([p00, p11, p10], outA, texIdx, floorSVec, floorTVec, -0.06);
+
+        const nB = normalize3(...cross3(sub3(p11, p00), sub3(p01, p00)));
+        const outB: Vec3 = nB[2] < 0 ? [-nB[0], -nB[1], -nB[2]] : nB;
+        emitPolygon([p00, p01, p11], outB, texIdx, floorSVec, floorTVec, -0.06);
+      }
+    }
+  }
+
+  // 6. Emit 2-tier architectural buildings (dressed stone plinth + upper facade + roof + rooftop penthouses)
   const wallX_S: [number, number, number, number] = [1, 0, 0, 0];
   const wallY_S: [number, number, number, number] = [0, 1, 0, 0];
   const wallZ_T: [number, number, number, number] = [0, 0, -1, 0];
 
+  const emitBoxWalls = (
+    x0: number,
+    x1: number,
+    y0: number,
+    y1: number,
+    z0: number,
+    z1: number,
+    texIdx: number,
+    ambientBoost = 0
+  ) => {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const dz = z1 - z0;
+    if (dx <= 0 || dy <= 0 || dz <= 0) return;
+    emitSubdividedQuad(x0, y0, z0, dx, 0, 0, 0, 0, dz, [0, -1, 0], texIdx, wallX_S, wallZ_T, ambientBoost);
+    emitSubdividedQuad(x1, y1, z0, -dx, 0, 0, 0, 0, dz, [0, 1, 0], texIdx, wallX_S, wallZ_T, ambientBoost);
+    emitSubdividedQuad(x0, y1, z0, 0, -dy, 0, 0, 0, dz, [-1, 0, 0], texIdx, wallY_S, wallZ_T, ambientBoost);
+    emitSubdividedQuad(x1, y0, z0, 0, dy, 0, 0, 0, dz, [1, 0, 0], texIdx, wallY_S, wallZ_T, ambientBoost);
+  };
+
+  let penthouseCount = 0;
   for (const box of buildingBoxes) {
     const dx = box.maxX - box.minX;
     const dy = box.maxY - box.minY;
-    const dz = box.topZ - box.baseZ;
+    const plinthZ = Math.round(Math.min(box.topZ - 48, box.groundAvg + 84) / 4) * 4;
 
-    // South wall (y = minY, outward normal 0, -1, 0)
-    emitSubdividedQuad(box.minX, box.minY, box.baseZ, dx, 0, 0, 0, 0, dz, [0, -1, 0], box.wallTexIdx, wallX_S, wallZ_T);
-    // North wall (y = maxY, outward normal 0, +1, 0)
-    emitSubdividedQuad(box.maxX, box.maxY, box.baseZ, -dx, 0, 0, 0, 0, dz, [0, 1, 0], box.wallTexIdx, wallX_S, wallZ_T);
-    // West wall (x = minX, outward normal -1, 0, 0)
-    emitSubdividedQuad(box.minX, box.maxY, box.baseZ, 0, -dy, 0, 0, 0, dz, [-1, 0, 0], box.wallTexIdx, wallY_S, wallZ_T);
-    // East wall (x = maxX, outward normal +1, 0, 0)
-    emitSubdividedQuad(box.maxX, box.minY, box.baseZ, 0, dy, 0, 0, 0, dz, [1, 0, 0], box.wallTexIdx, wallY_S, wallZ_T);
-    // Roof (z = topZ, outward normal 0, 0, +1)
-    emitSubdividedQuad(box.minX, box.minY, box.topZ, dx, 0, 0, 0, dy, 0, [0, 0, 1], TEX_IDX.roofSlate, floorSVec, floorTVec, 0.05);
+    if (plinthZ - box.baseZ >= 40 && box.topZ - plinthZ >= 48) {
+      const plinthTex = box.wallTexIdx === TEX_IDX.stoneBrick ? TEX_IDX.rustWall : TEX_IDX.stoneBrick;
+      emitBoxWalls(box.minX, box.maxX, box.minY, box.maxY, box.baseZ, plinthZ, plinthTex, -0.05);
+      emitBoxWalls(box.minX, box.maxX, box.minY, box.maxY, plinthZ, box.topZ, box.wallTexIdx, 0.02);
+    } else {
+      emitBoxWalls(box.minX, box.maxX, box.minY, box.maxY, box.baseZ, box.topZ, box.wallTexIdx, 0.0);
+    }
+    // Roof cap
+    emitSubdividedQuad(box.minX, box.minY, box.topZ, dx, 0, 0, 0, dy, 0, [0, 0, 1], TEX_IDX.roofSlate, floorSVec, floorTVec, 0.0);
+
+    // Rooftop Gothic penthouse / mechanical spire on taller towers to break up boxy silhouettes
+    if (penthouseCount < 14 && box.topZ - box.groundAvg >= 220 && dx >= 120 && dy >= 120) {
+      const insetX = Math.round((dx * 0.26) / 4) * 4;
+      const insetY = Math.round((dy * 0.26) / 4) * 4;
+      const pMinX = box.minX + insetX;
+      const pMaxX = box.maxX - insetX;
+      const pMinY = box.minY + insetY;
+      const pMaxY = box.maxY - insetY;
+      const pH = box.topZ - box.groundAvg >= 360 ? 80 : 56;
+      const pTopZ = box.topZ + pH;
+      if (pTopZ > maxWorldZ) maxWorldZ = pTopZ;
+      const pTex = penthouseCount % 2 === 0 ? TEX_IDX.techMetal : TEX_IDX.gothicWin;
+      emitBoxWalls(pMinX, pMaxX, pMinY, pMaxY, box.topZ, pTopZ, pTex, 0.04);
+      emitSubdividedQuad(pMinX, pMinY, pTopZ, pMaxX - pMinX, 0, 0, 0, pMaxY - pMinY, 0, [0, 0, 1], TEX_IDX.roofSlate, floorSVec, floorTVec, 0.02);
+      penthouseCount++;
+    }
   }
 
-  // 4. Perimeter Quake skybox (inward-facing walls + ceiling so R.DrawSkyBox paints scrolling clouds)
-  const skyZ = Math.round((maxWorldZ + 768) / 16) * 16;
+  // 7. Emit 3D forged-iron streetlamp pillars & glowing fullbright flame braziers at every torchLight
+  for (const tl of torchLights) {
+    const gz = tl.z - 94;
+    // Dressed stone plinth base (16x16)
+    emitBoxWalls(tl.x - 8, tl.x + 8, tl.y - 8, tl.y + 8, gz - 16, gz + 16, TEX_IDX.stoneBrick, 0.05);
+    emitPolygon(
+      [[tl.x - 8, tl.y - 8, gz + 16], [tl.x - 8, tl.y + 8, gz + 16], [tl.x + 8, tl.y + 8, gz + 16], [tl.x + 8, tl.y - 8, gz + 16]],
+      [0, 0, 1], TEX_IDX.stoneBrick, floorSVec, floorTVec, 0.1
+    );
+    // Forged iron column shaft (8x8)
+    emitBoxWalls(tl.x - 4, tl.x + 4, tl.y - 4, tl.y + 4, gz + 16, gz + 80, TEX_IDX.techMetal, 0.12);
+    // Iron brazier cup rim (18x18x8)
+    emitBoxWalls(tl.x - 9, tl.x + 9, tl.y - 9, tl.y + 9, gz + 80, gz + 88, TEX_IDX.rustWall, 0.25);
+    emitPolygon(
+      [[tl.x - 9, tl.y - 9, gz + 88], [tl.x - 9, tl.y + 9, gz + 88], [tl.x + 9, tl.y + 9, gz + 88], [tl.x + 9, tl.y - 9, gz + 88]],
+      [0, 0, 1], TEX_IDX.rustWall, floorSVec, floorTVec, 0.4
+    );
+    // Glowing fullbright amber flame core (12x12x18)
+    emitBoxWalls(tl.x - 6, tl.x + 6, tl.y - 6, tl.y + 6, gz + 88, gz + 106, TEX_IDX.flame, 3.5);
+    emitPolygon(
+      [[tl.x - 6, tl.y - 6, gz + 106], [tl.x - 6, tl.y + 6, gz + 106], [tl.x + 6, tl.y + 6, gz + 106], [tl.x + 6, tl.y - 6, gz + 106]],
+      [0, 0, 1], TEX_IDX.flame, floorSVec, floorTVec, 3.5
+    );
+  }
+
+  // 8. Dark gothic perimeter fortress walls + elevated Quake storm skybox
+  // Perimeter walls rise to wallTopZ so the vertical sky faces sit cleanly above eye level (zero stretched horizon sky!)
+  const wallTopZ = Math.round((maxTerrainZ + 288) / 16) * 16;
+  const skyZ = Math.round((Math.max(maxWorldZ, wallTopZ) + 768) / 16) * 16;
   const floorBoundZ = Math.round((minWorldZ - 128) / 16) * 16;
+  const arenaSpan = HALF_QU * 2;
+  const wallH = wallTopZ - floorBoundZ;
+
+  // Inward-facing dark perimeter stone fortress walls
+  emitSubdividedQuad(-HALF_QU, HALF_QU, floorBoundZ, arenaSpan, 0, 0, 0, 0, wallH, [0, -1, 0], TEX_IDX.stoneBrick, wallX_S, wallZ_T, -0.22);
+  emitSubdividedQuad(HALF_QU, -HALF_QU, floorBoundZ, -arenaSpan, 0, 0, 0, 0, wallH, [0, 1, 0], TEX_IDX.stoneBrick, wallX_S, wallZ_T, -0.22);
+  emitSubdividedQuad(HALF_QU, HALF_QU, floorBoundZ, 0, -arenaSpan, 0, 0, 0, wallH, [-1, 0, 0], TEX_IDX.stoneBrick, wallY_S, wallZ_T, -0.22);
+  emitSubdividedQuad(-HALF_QU, -HALF_QU, floorBoundZ, 0, arenaSpan, 0, 0, 0, wallH, [1, 0, 0], TEX_IDX.stoneBrick, wallY_S, wallZ_T, -0.22);
+
   const skyS: [number, number, number, number] = [0.5, 0, 0, 0];
   const skyT: [number, number, number, number] = [0, 0.5, 0, 0];
   const skyWallT: [number, number, number, number] = [0, 0, 0.5, 0];
@@ -736,33 +1095,33 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
     skyS,
     skyT
   );
-  // North sky wall (y = +HALF_QU, inward normal 0, -1, 0)
+  // Upper North sky wall (wallTopZ..skyZ, inward normal 0, -1, 0)
   emitPolygon(
-    [[-HALF_QU, HALF_QU, floorBoundZ], [HALF_QU, HALF_QU, floorBoundZ], [HALF_QU, HALF_QU, skyZ], [-HALF_QU, HALF_QU, skyZ]],
+    [[-HALF_QU, HALF_QU, wallTopZ], [HALF_QU, HALF_QU, wallTopZ], [HALF_QU, HALF_QU, skyZ], [-HALF_QU, HALF_QU, skyZ]],
     [0, -1, 0],
     TEX_IDX.sky,
     skyS,
     skyWallT
   );
-  // South sky wall (y = -HALF_QU, inward normal 0, +1, 0)
+  // Upper South sky wall (wallTopZ..skyZ, inward normal 0, +1, 0)
   emitPolygon(
-    [[HALF_QU, -HALF_QU, floorBoundZ], [-HALF_QU, -HALF_QU, floorBoundZ], [-HALF_QU, -HALF_QU, skyZ], [HALF_QU, -HALF_QU, skyZ]],
+    [[HALF_QU, -HALF_QU, wallTopZ], [-HALF_QU, -HALF_QU, wallTopZ], [-HALF_QU, -HALF_QU, skyZ], [HALF_QU, -HALF_QU, skyZ]],
     [0, 1, 0],
     TEX_IDX.sky,
     skyS,
     skyWallT
   );
-  // East sky wall (x = +HALF_QU, inward normal -1, 0, 0)
+  // Upper East sky wall (wallTopZ..skyZ, inward normal -1, 0, 0)
   emitPolygon(
-    [[HALF_QU, HALF_QU, floorBoundZ], [HALF_QU, -HALF_QU, floorBoundZ], [HALF_QU, -HALF_QU, skyZ], [HALF_QU, HALF_QU, skyZ]],
+    [[HALF_QU, HALF_QU, wallTopZ], [HALF_QU, -HALF_QU, wallTopZ], [HALF_QU, -HALF_QU, skyZ], [HALF_QU, HALF_QU, skyZ]],
     [-1, 0, 0],
     TEX_IDX.sky,
     [0, 0.5, 0, 0],
     skyWallT
   );
-  // West sky wall (x = -HALF_QU, inward normal +1, 0, 0)
+  // Upper West sky wall (wallTopZ..skyZ, inward normal +1, 0, 0)
   emitPolygon(
-    [[-HALF_QU, -HALF_QU, floorBoundZ], [-HALF_QU, HALF_QU, floorBoundZ], [-HALF_QU, HALF_QU, skyZ], [-HALF_QU, -HALF_QU, skyZ]],
+    [[-HALF_QU, -HALF_QU, wallTopZ], [-HALF_QU, HALF_QU, wallTopZ], [-HALF_QU, HALF_QU, skyZ], [-HALF_QU, -HALF_QU, skyZ]],
     [1, 0, 0],
     TEX_IDX.sky,
     [0, 0.5, 0, 0],
@@ -1014,7 +1373,6 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
   const spawnGy = Math.max(0, Math.min(GRID_CELLS - 1, Math.floor((spawnQuY + HALF_QU) / CELL_QU)));
   const spawnGroundZ = cellFloorZ[spawnGy * GRID_CELLS + spawnGx];
   const spawnQuZ = Math.round(spawnGroundZ + PLAYER_FOOT_QU + 12);
-  const spawnYawDeg = world.spawnQuakeYawDeg; // Aligned down open street corridor
 
   // 8. Entities text lump
   const rawPlace = world.labels.find((l) => l.kind === 'place')?.name || world.labels[0]?.name || 'BITMAPS CITY';
@@ -1199,7 +1557,7 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
     new Uint8Array(nodesBuf),
     new Uint8Array(texinfoBuf),
     new Uint8Array(facesBuf),
-    lightData,
+    new Uint8Array(lightBytes),
     new Uint8Array(clipnodesBuf),
     new Uint8Array(leafsBuf),
     new Uint8Array(markBuf),

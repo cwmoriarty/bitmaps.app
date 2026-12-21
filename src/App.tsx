@@ -197,13 +197,22 @@ function readInitialUrlParams() {
       : 'vga';
 
   let res: ResolutionMode = forceNative ? 'native' : MAX_RESOLUTION_FOR_DISPLAY[display];
-  if (!forceNative) {
-    if (resParam && CRT_RESOLUTIONS.some((r) => r.id === resParam)) {
+  if (!forceNative && resParam) {
+    if (CRT_RESOLUTIONS.some((r) => r.id === resParam)) {
       res = resParam as ResolutionMode;
-    } else if ((resParam as string | null) === 'scaled') {
-      res = '640x480';
-    } else if ((resParam as string | null) === 'hd') {
-      res = '1024x768';
+    } else {
+      const legacyMap: Record<string, ResolutionMode> = {
+        '256x192': '320x200',
+        '320x240': '320x200',
+        '512x342': '640x350',
+        '720x348': '640x350',
+        '640x400': '640x350',
+        '640x512': '640x480',
+        scaled: '640x480',
+        hd: '1024x768',
+      };
+      const mapped = legacyMap[resParam as string];
+      if (mapped) res = mapped;
     }
   }
 
@@ -558,7 +567,11 @@ export function App() {
           setRoute(null);
         }
       })
-      .finally(() => setRouteLoading(false));
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setRouteLoading(false);
+        }
+      });
 
     return () => controller.abort();
   }, [directionsOpen, origin, destination, travelMode]);
@@ -594,6 +607,8 @@ export function App() {
     return () => navigator.geolocation.clearWatch(watchId);
   }, [isNavigating, route]);
 
+  const reverseAbortRef = useRef<AbortController | null>(null);
+
   const handleSelectPlace = useCallback(
     async (place: Place, searchQuery?: string) => {
       let resolved = place;
@@ -610,22 +625,29 @@ export function App() {
         if (user) {
           recordRecentSearch(user.uid, searchQuery, resolved).catch(() => {});
         } else {
-          const next: RecentSearch[] = [
-            { id: resolved.id, query: searchQuery, place: resolved, searchedAt: Date.now() },
-            ...recentSearches.filter((r) => r.id !== resolved.id),
-          ].slice(0, 20);
-          setRecentSearches(next);
-          saveLocal(LOCAL_RECENT_KEY, next);
+          setRecentSearches((prev) => {
+            const next: RecentSearch[] = [
+              { id: resolved.id, query: searchQuery, place: resolved, searchedAt: Date.now() },
+              ...prev.filter((r) => r.id !== resolved.id),
+            ].slice(0, 20);
+            saveLocal(LOCAL_RECENT_KEY, next);
+            return next;
+          });
         }
       }
     },
-    [user, recentSearches]
+    [user]
   );
 
   const handleMapClick = useCallback(async (coords: LngLat) => {
+    reverseAbortRef.current?.abort();
+    const controller = new AbortController();
+    reverseAbortRef.current = controller;
     setMapCenter(coords);
-    const place = await reverseGeocode(coords);
-    setSelectedPlace(place);
+    const place = await reverseGeocode(coords, controller.signal);
+    if (!controller.signal.aborted) {
+      setSelectedPlace(place);
+    }
   }, []);
 
   const handleSavePlace = useCallback(
@@ -635,12 +657,14 @@ export function App() {
       } else {
         const id = tag === 'home' || tag === 'work' ? tag : place.id;
         const record: SavedPlace = { ...place, id, tag, createdAt: Date.now() };
-        const next = [record, ...savedPlaces.filter((p) => p.id !== id)];
-        setSavedPlaces(next);
-        saveLocal(LOCAL_SAVED_KEY, next);
+        setSavedPlaces((prev) => {
+          const next = [record, ...prev.filter((p) => p.id !== id)];
+          saveLocal(LOCAL_SAVED_KEY, next);
+          return next;
+        });
       }
     },
-    [user, savedPlaces]
+    [user]
   );
 
   const handleDeleteSavedPlace = useCallback(
@@ -648,13 +672,25 @@ export function App() {
       if (user) {
         await deleteSavedPlaceFromFirestore(user.uid, id);
       } else {
-        const next = savedPlaces.filter((p) => p.id !== id);
-        setSavedPlaces(next);
-        saveLocal(LOCAL_SAVED_KEY, next);
+        setSavedPlaces((prev) => {
+          const next = prev.filter((p) => p.id !== id);
+          saveLocal(LOCAL_SAVED_KEY, next);
+          return next;
+        });
       }
     },
-    [user, savedPlaces]
+    [user]
   );
+
+  // Stable callbacks for 3D/game/flight-sim modes so their render loops & listeners never tear down on App re-renders
+  const handleExitFlightSim = useCallback(() => setStylePreset('tiger'), []);
+  const handleExitWorldSim = useCallback(() => setStylePreset('topo'), []);
+  const handleSyncGameCoords = useCallback((coords: LngLat) => setMapCenter(coords), []);
+  const handleMoveGameCenter = useCallback((lng: number, lat: number) => setMapCenter({ lng, lat }), []);
+  const handleOpenGameMenu = useCallback(() => {
+    setHasInteracted(true);
+    setDrawerOpen(true);
+  }, []);
 
   const handleOpenDirectionsTo = useCallback(
     async (dest?: Place) => {
@@ -909,13 +945,13 @@ export function App() {
                   ? 'battlehawks'
                   : 'msfs'
           }
-          onExit={() => setStylePreset('tiger')}
+          onExit={handleExitFlightSim}
         />
       )}
 
       {/* OWL FLY II (Wire City 86) cockpit */}
       {stylePreset === 'owlfly2' && (
-        <OwlFlyHUD mapRef={mapRef} onExit={() => setStylePreset('tiger')} />
+        <OwlFlyHUD mapRef={mapRef} onExit={handleExitFlightSim} />
       )}
 
       {/* Interactive 3D & Isometric OSM + 3DEP Game Modes */}
@@ -933,12 +969,9 @@ export function App() {
               initialCenter={mapCenter}
               displayMode={effectiveDisplayMode}
               resolutionMode={effectiveResolutionMode}
-              onSyncCenter={(coords) => setMapCenter(coords)}
-              onOpenDrawer={() => {
-                markInteracted();
-                setDrawerOpen(true);
-              }}
-              onExit={() => setStylePreset('topo')}
+              onSyncCenter={handleSyncGameCoords}
+              onOpenDrawer={handleOpenGameMenu}
+              onExit={handleExitWorldSim}
             />
           )}
           {stylePreset === 'quake1' && (
@@ -947,12 +980,9 @@ export function App() {
               initialCenter={mapCenter}
               displayMode={effectiveDisplayMode}
               resolutionMode={effectiveResolutionMode}
-              onMoveCenter={(lng, lat) => setMapCenter({ lng, lat })}
-              onOpenMenu={() => {
-                markInteracted();
-                setDrawerOpen(true);
-              }}
-              onExit={() => setStylePreset('topo')}
+              onMoveCenter={handleMoveGameCenter}
+              onOpenMenu={handleOpenGameMenu}
+              onExit={handleExitWorldSim}
             />
           )}
           {stylePreset === 'doom1' && (
@@ -961,12 +991,9 @@ export function App() {
               initialCenter={mapCenter}
               displayMode={effectiveDisplayMode}
               resolutionMode={effectiveResolutionMode}
-              onMoveCenter={(lng, lat) => setMapCenter({ lng, lat })}
-              onOpenMenu={() => {
-                markInteracted();
-                setDrawerOpen(true);
-              }}
-              onExit={() => setStylePreset('topo')}
+              onMoveCenter={handleMoveGameCenter}
+              onOpenMenu={handleOpenGameMenu}
+              onExit={handleExitWorldSim}
             />
           )}
           {stylePreset === 'simcity2000' && (
@@ -975,12 +1002,9 @@ export function App() {
               initialCenter={mapCenter}
               displayMode={effectiveDisplayMode}
               resolutionMode={effectiveResolutionMode}
-              onMoveCenter={(lng, lat) => setMapCenter({ lng, lat })}
-              onOpenMenu={() => {
-                markInteracted();
-                setDrawerOpen(true);
-              }}
-              onExit={() => setStylePreset('topo')}
+              onMoveCenter={handleMoveGameCenter}
+              onOpenMenu={handleOpenGameMenu}
+              onExit={handleExitWorldSim}
             />
           )}
         </Suspense>

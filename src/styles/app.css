@@ -88,23 +88,19 @@ body,
   font-smooth: never;
 }
 
-/* Unified CRT / LCD Resolution Pixel Grid Unit:
-   - 256x192 .. 640x512: 2px UI border/icon grid + 2x2-pixel DOS bitmap font
-   - 800x600 / 1024x768 / native: 1px hairline workstation grid + 1:1 native ROM / SVGA fonts */
-.app-shell[data-resolution='256x192'],
+/* Unified CRT / Display Resolution Pixel Grid Unit:
+   - 320x200, 640x350, 640x480: 2px UI border/icon grid + 2x2-pixel DOS bitmap font
+   - 800x600 .. native: 1px hairline workstation grid + 1:1 native ROM / SVGA fonts */
 .app-shell[data-resolution='320x200'],
-.app-shell[data-resolution='320x240'],
-.app-shell[data-resolution='512x342'],
 .app-shell[data-resolution='640x350'],
-.app-shell[data-resolution='720x348'],
-.app-shell[data-resolution='640x400'],
-.app-shell[data-resolution='640x480'],
-.app-shell[data-resolution='640x512'] {
+.app-shell[data-resolution='640x480'] {
   --px: 2px;
 }
 
 .app-shell[data-resolution='800x600'],
 .app-shell[data-resolution='1024x768'],
+.app-shell[data-resolution='1280x720'],
+.app-shell[data-resolution='1920x1080'],
 .app-shell[data-resolution='native'] {
   --px: 1px;
 }
@@ -137,25 +133,25 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
-/* Low/mid CRT & LCD resolutions use 2x2-pixel IBM CGA-2y bitmap font at 16px (every glyph stroke = 2x2 CSS pixels!) */
+/* Low/mid CRT resolutions use 2x2-pixel IBM CGA-2y bitmap font at 16px (every glyph stroke = 2x2 CSS pixels!) */
 .app-shell:is(
-    [data-resolution='256x192'],
     [data-resolution='320x200'],
-    [data-resolution='320x240'],
-    [data-resolution='512x342'],
     [data-resolution='640x350'],
-    [data-resolution='720x348'],
-    [data-resolution='640x400'],
-    [data-resolution='640x480'],
-    [data-resolution='640x512']
+    [data-resolution='640x480']
   ):not([data-display='svga']):not([data-display='native']):not([data-mode='basic']) {
   font-family: 'IBM CGA 2x2', ui-monospace, monospace;
   --ui-font-size: 16px;
   --ui-line-height: 20px;
 }
 
-/* VGA / hardware adapters at 800x600, 1024x768 & native use 1:1 IBM BIOS bitmap font; SVGA/Native unlock proportional fonts */
-.app-shell:not([data-display='svga']):not([data-display='native']):is([data-resolution='800x600'], [data-resolution='1024x768'], [data-resolution='native']):not([data-mode='basic']) {
+/* Hardware adapters at 800x600 through native use 1:1 IBM BIOS bitmap font; SVGA/Native unlock proportional fonts */
+.app-shell:not([data-display='svga']):not([data-display='native']):is(
+    [data-resolution='800x600'],
+    [data-resolution='1024x768'],
+    [data-resolution='1280x720'],
+    [data-resolution='1920x1080'],
+    [data-resolution='native']
+  ):not([data-mode='basic']) {
   font-family: 'IBM VGA 8x16', ui-monospace, monospace;
   --ui-font-size: 16px;
   --ui-line-height: 20px;
@@ -1011,14 +1007,15 @@ body,
   --shadow: none;
 }
 
-/* Nearest-neighbor pixelated display on retro hardware modes; smooth native compositing in NATIVE mode */
-.app-shell:not([data-display='native']) .maplibregl-canvas {
+/* Nearest-neighbor pixelated display on retro hardware or non-native resolutions; smooth compositing only when both adapter & resolution are NATIVE */
+.app-shell:not([data-display='native']) .maplibregl-canvas,
+.app-shell:not([data-resolution='native']) .maplibregl-canvas {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
 
-.app-shell[data-display='native'] .crisp-labels-overlay,
-.app-shell[data-display='native'] .drafting-paper-overlay {
+.app-shell[data-display='native'][data-resolution='native'] .crisp-labels-overlay,
+.app-shell[data-display='native'][data-resolution='native'] .drafting-paper-overlay {
   image-rendering: auto;
 }
 

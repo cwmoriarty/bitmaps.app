@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import type { User } from 'firebase/auth';
 import { isFirebaseConfigured } from '../lib/firebase';
 import type { ColorScheme } from '../lib/theme';
@@ -112,6 +113,18 @@ export function SavedDrawer({
   onChangePmtilesUrl,
   onToggleColorScheme,
 }: SavedDrawerProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const isWebMaps2005 =
@@ -337,11 +350,11 @@ export function SavedDrawer({
               </button>
               <button
                 type="button"
-                className={`btn btn-sm ${showContours || stylePreset === 'topo' ? 'btn-primary' : ''}`}
+                className={`btn btn-sm ${showContours ? 'btn-primary' : ''}`}
                 onClick={onToggleContours}
                 title="Elevation contour lines from Terrarium 3DEP DEM"
               >
-                CONTOURS: {showContours || stylePreset === 'topo' ? 'ON' : 'OFF'}
+                CONTOURS: {showContours ? 'ON' : 'OFF'}
               </button>
               {!isDrafting && (
                 <button

@@ -72,6 +72,8 @@ export function SearchBar({
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const biasRef = useRef<LngLat | undefined>(bias);
+  biasRef.current = bias;
 
   const prevActiveLabelRef = useRef<string | null>(activeLabel);
 
@@ -112,7 +114,7 @@ export function SearchBar({
       setLoading(true);
       setError(null);
       try {
-        const items = await searchPlaces(trimmed, bias, controller.signal);
+        const items = await searchPlaces(trimmed, biasRef.current, controller.signal);
         setResults(items);
         setOpen(true);
       } catch (err) {
@@ -120,7 +122,9 @@ export function SearchBar({
           setError('Search unavailable right now.');
         }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     }, 300);
 
@@ -128,7 +132,7 @@ export function SearchBar({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, bias, activeLabel]);
+  }, [query, activeLabel]);
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {

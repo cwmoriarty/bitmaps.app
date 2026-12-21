@@ -1,6 +1,6 @@
 import maplibregl, { type LayerSpecification, type StyleSpecification } from 'maplibre-gl';
 import { Protocol } from 'pmtiles';
-import type { DisplayMode, MapStylePreset, ResolutionMode } from '../types/map';
+import { CRT_RESOLUTIONS, type DisplayMode, type MapStylePreset, type ResolutionMode } from '../types/map';
 import type { ColorScheme } from './theme';
 
 const OPENFREEMAP_VECTOR_URL = 'https://tiles.openfreemap.org/planet';
@@ -875,15 +875,16 @@ export function resolveMapStyle(
   displayMode: DisplayMode,
   scheme: ColorScheme,
   pmtilesUrl: string,
-  resolutionMode: ResolutionMode = '640x480'
+  resolutionMode: ResolutionMode = '640x480',
+  explicitPixelRatio?: number
 ): StyleSpecification {
   const p = getEmulatorPalette(preset, displayMode, scheme);
-  const isNativeSmooth = displayMode === 'native';
-  const targetRatio = getTargetPixelRatio(displayMode, resolutionMode, preset);
+  const isNativeSmooth = displayMode === 'native' && resolutionMode === 'native';
+  const targetRatio = explicitPixelRatio ?? getTargetPixelRatio(displayMode, resolutionMode, preset);
   const lodBias = getResolutionLodBias(resolutionMode);
-  // In retro pixel modes, scale CSS widths by (1 / targetRatio) so 1-unit lines cover >= 1.08 framebuffer blocks.
-  // In native smooth mode, use natural CSS pixel widths rendered crisply at full device DPR.
-  const px = isNativeSmooth ? 1 : 1 / targetRatio;
+  // In pixelated modes, ensure 1-unit strokes span >= 1.15 framebuffer pixels so diagonal roads stay solid
+  // without ever collapsing below 1 CSS pixel on high-DPI displays.
+  const px = isNativeSmooth ? 1 : Math.max(1, 1.15 / Math.max(0.15, targetRatio));
   const pxW = (blocks: number) => Number((blocks * px).toFixed(2));
   const sharpLineLayout = isNativeSmooth
     ? ({ 'line-cap': 'round', 'line-join': 'round' } as const)
@@ -1536,83 +1537,104 @@ export function resolveMapStyle(
 }
 
 /**
- * Unified interface-wide integer CRT pixel grid (CSS pixels per virtual CRT pixel):
- * - 320x200: 4x4 CSS pixels (CGA Mode 4 low-res)
- * - 640x350: 3x3 CSS pixels (EGA Mode 10h)
- * - 720x348: 2x3 CSS pixels (Hercules HGC rectangular monochrome CRT)
- * - 640x480: 2x2 CSS pixels (VGA Mode 12h)
- * - 800x600: 1x1 CSS pixels (SVGA)
- * - 1024x768: 1x1 CSS pixels (XGA / SVGA high-res aligned 1:1 with the UI pixel grid)
- * - native: 1:1 physical device pixels (full Retina / HiDPI resolution)
+ * Area-preserving, viewport-aspect-matched virtual framebuffer metrics for all 8 resolutions:
+ * 320x200, 640x350, 640x480, 800x600, 1024x768, 1280x720, 1920x1080, and native.
  */
+export interface FramebufferMetrics {
+  cols: number;
+  rows: number;
+  pixelRatio: number;
+  cellPx: number;
+  isNative: boolean;
+}
+
 export function getNativePixelRatio(): number {
   if (typeof window === 'undefined') return 1;
   return Math.min(3, Math.max(1, window.devicePixelRatio || 1));
 }
 
+export function getFramebufferMetrics(
+  resolutionMode: ResolutionMode,
+  viewportW?: number,
+  viewportH?: number
+): FramebufferMetrics {
+  const w = Math.max(
+    160,
+    Math.round(viewportW ?? (typeof window !== 'undefined' ? window.innerWidth : 1280))
+  );
+  const h = Math.max(
+    120,
+    Math.round(viewportH ?? (typeof window !== 'undefined' ? window.innerHeight : 800))
+  );
+  const dpr = getNativePixelRatio();
+  const maxCols = Math.max(64, Math.round(w * dpr));
+  const maxRows = Math.max(64, Math.round(h * dpr));
+
+  if (resolutionMode === 'native') {
+    return {
+      cols: maxCols,
+      rows: maxRows,
+      pixelRatio: dpr,
+      cellPx: 1 / dpr,
+      isNative: true,
+    };
+  }
+
+  const spec = CRT_RESOLUTIONS.find((r) => r.id === resolutionMode);
+  const targetArea = spec && spec.width > 0 && spec.height > 0 ? spec.width * spec.height : 640 * 480;
+  const scale = Math.sqrt(targetArea / (w * h));
+  const cols = Math.max(160, Math.min(maxCols, Math.round(w * scale)));
+  const rows = Math.max(100, Math.min(maxRows, Math.round(h * scale)));
+  const pixelRatio = Math.max(0.15, Math.min(dpr, cols / w));
+
+  return {
+    cols,
+    rows,
+    pixelRatio,
+    cellPx: w / cols,
+    isNative: false,
+  };
+}
+
 export function getPixelGrid(
   _displayMode: DisplayMode,
   resolutionMode: ResolutionMode,
-  _preset?: MapStylePreset
+  _preset?: MapStylePreset,
+  viewportW?: number,
+  viewportH?: number
 ): { x: number; y: number } {
-  switch (resolutionMode) {
-    case '256x192':
-    case '320x200':
-      return { x: 4, y: 4 };
-    case '320x240':
-    case '640x350':
-      return { x: 3, y: 3 };
-    case '720x348':
-      return { x: 2, y: 3 };
-    case '512x342':
-    case '640x400':
-    case '640x480':
-    case '640x512':
-      return { x: 2, y: 2 };
-    case '800x600':
-    case '1024x768':
-    case 'native':
-      return { x: 1, y: 1 };
-  }
+  const m = getFramebufferMetrics(resolutionMode, viewportW, viewportH);
+  const snap = m.isNative ? 1 : Math.max(1, Math.round(m.cellPx));
+  return { x: snap, y: snap };
 }
 
 export function getResolutionLodBias(resolutionMode: ResolutionMode): number {
   switch (resolutionMode) {
-    case '256x192':
-      return -1.25;
     case '320x200':
       return -1.1;
-    case '320x240':
-      return -0.85;
     case '640x350':
       return -0.5;
-    case '720x348':
-      return -0.4;
-    case '512x342':
-      return -0.35;
-    case '640x400':
-      return -0.15;
     case '640x480':
-      return 0;
-    case '640x512':
-      return 0.1;
+      return -0.15;
     case '800x600':
-      return 0.3;
+      return 0.15;
     case '1024x768':
-      return 0.7;
+      return 0.45;
+    case '1280x720':
+      return 0.65;
+    case '1920x1080':
+      return 0.85;
     case 'native':
       return 1.0;
   }
 }
 
 export function getTargetPixelRatio(
-  displayMode: DisplayMode,
+  _displayMode: DisplayMode,
   resolutionMode: ResolutionMode,
-  preset?: MapStylePreset
+  _preset?: MapStylePreset,
+  viewportW?: number,
+  viewportH?: number
 ): number {
-  if (resolutionMode === 'native') {
-    return getNativePixelRatio();
-  }
-  const grid = getPixelGrid(displayMode, resolutionMode, preset);
-  return 1 / grid.x;
+  return getFramebufferMetrics(resolutionMode, viewportW, viewportH).pixelRatio;
 }

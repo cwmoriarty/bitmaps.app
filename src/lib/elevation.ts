@@ -321,8 +321,10 @@ function ensureRasterScratch(cols: number, rows: number): CanvasRenderingContext
   if (typeof document === 'undefined') return null;
   if (!rasterCanvas) {
     rasterCanvas = document.createElement('canvas');
-  }
-  if (rasterCanvas.width !== cols || rasterCanvas.height !== rows) {
+    rasterCanvas.width = cols;
+    rasterCanvas.height = rows;
+    rasterCtx = rasterCanvas.getContext('2d');
+  } else if (rasterCanvas.width !== cols || rasterCanvas.height !== rows) {
     rasterCanvas.width = cols;
     rasterCanvas.height = rows;
     rasterCtx = rasterCanvas.getContext('2d');
@@ -394,17 +396,69 @@ export async function renderCalTopoTerrainOverlay(
   let minE = Infinity;
   let maxE = -Infinity;
 
-  // Sample exact screen-projected coordinates (works even when rotated or tilted!)
-  for (let r = 0; r < rows; r++) {
-    const sy = Math.min(h, r * step);
-    const rowOff = r * cols;
-    for (let c = 0; c < cols; c++) {
-      const sx = Math.min(w, c * step);
-      const ll = map.unproject([sx, sy]);
-      const zVal = sampleCachedElevationMeters(ll.lng, ll.lat, demZ) ?? 0;
-      elev[rowOff + c] = zVal;
-      if (zVal < minE) minE = zVal;
-      if (zVal > maxE) maxE = zVal;
+  // Fast linear Mercator sampling when flat/north-up (avoids ~50,000 map.unproject() matrix inversions);
+  // falls back to per-point map.unproject() whenever tilted or rotated.
+  const isFlatNorthUp = Math.abs(map.getPitch()) < 0.1 && Math.abs(map.getBearing()) < 0.1;
+  if (isFlatNorthUp) {
+    const nTiles = 2 ** demZ;
+    const tl = map.unproject([0, 0]);
+    const br = map.unproject([w, h]);
+    const tfTL = lngLatToTileFrac(tl.lng, tl.lat, demZ);
+    const tfBR = lngLatToTileFrac(br.lng, br.lat, demZ);
+    const pxTLx = tfTL.tx * TILE_SIZE;
+    const pxTLy = tfTL.ty * TILE_SIZE;
+    const pxSpanX = (tfBR.tx - tfTL.tx) * TILE_SIZE;
+    const pxSpanY = (tfBR.ty - tfTL.ty) * TILE_SIZE;
+
+    const readCachedPx = (gx: number, gy: number): number | null => {
+      const tileX = ((Math.floor(gx / TILE_SIZE) % nTiles) + nTiles) % nTiles;
+      const tileY = Math.floor(gy / TILE_SIZE);
+      if (tileY < 0 || tileY >= nTiles) return null;
+      const tile = tileCache.get(`${demZ}/${tileX}/${tileY}`);
+      if (!tile) return null;
+      const lx = ((gx % TILE_SIZE) + TILE_SIZE) % TILE_SIZE;
+      const ly = ((gy % TILE_SIZE) + TILE_SIZE) % TILE_SIZE;
+      return tile[ly * TILE_SIZE + lx];
+    };
+
+    for (let r = 0; r < rows; r++) {
+      const sy = Math.min(h, r * step);
+      const pyGlobal = pxTLy + (sy / h) * pxSpanY;
+      const y0 = Math.floor(pyGlobal);
+      const fy = pyGlobal - y0;
+      const rowOff = r * cols;
+      for (let c = 0; c < cols; c++) {
+        const sx = Math.min(w, c * step);
+        const pxGlobal = pxTLx + (sx / w) * pxSpanX;
+        const x0 = Math.floor(pxGlobal);
+        const fx = pxGlobal - x0;
+        const v00 = readCachedPx(x0, y0);
+        let zVal = 0;
+        if (v00 !== null) {
+          const v10 = readCachedPx(x0 + 1, y0) ?? v00;
+          const v01 = readCachedPx(x0, y0 + 1) ?? v00;
+          const v11 = readCachedPx(x0 + 1, y0 + 1) ?? v00;
+          const top = v00 + (v10 - v00) * fx;
+          const bot = v01 + (v11 - v01) * fx;
+          zVal = top + (bot - top) * fy;
+        }
+        elev[rowOff + c] = zVal;
+        if (zVal < minE) minE = zVal;
+        if (zVal > maxE) maxE = zVal;
+      }
+    }
+  } else {
+    for (let r = 0; r < rows; r++) {
+      const sy = Math.min(h, r * step);
+      const rowOff = r * cols;
+      for (let c = 0; c < cols; c++) {
+        const sx = Math.min(w, c * step);
+        const ll = map.unproject([sx, sy]);
+        const zVal = sampleCachedElevationMeters(ll.lng, ll.lat, demZ) ?? 0;
+        elev[rowOff + c] = zVal;
+        if (zVal < minE) minE = zVal;
+        if (zVal > maxE) maxE = zVal;
+      }
     }
   }
 

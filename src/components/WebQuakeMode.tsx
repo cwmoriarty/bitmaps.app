@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type maplibregl from 'maplibre-gl';
-import type { DisplayMode, ResolutionMode } from '../types/map';
+import { CRT_RESOLUTIONS, type DisplayMode, type ResolutionMode } from '../types/map';
 import { ensureMapTilesReady, extractOsmWorld, type OsmWorldData } from '../lib/osmWorld';
 import { compileOsmWorldToQuakeBsp, QUAKE_UNITS_PER_METER } from '../lib/quakeBspCompiler';
 import { buildQuakeBaseVfs } from '../lib/quakeAssetsBuilder';
@@ -18,6 +18,7 @@ interface WebQuakeModeProps {
 export function WebQuakeMode({
   mapRef,
   initialCenter,
+  resolutionMode,
   onExit,
   onOpenMenu,
   onMoveCenter,
@@ -27,6 +28,10 @@ export function WebQuakeMode({
   const bootedRef = useRef(false);
   const worldRef = useRef<OsmWorldData | null>(null);
   const mountCenterRef = useRef(initialCenter);
+  const resolutionModeRef = useRef(resolutionMode);
+  resolutionModeRef.current = resolutionMode;
+  const onExitRef = useRef(onExit);
+  onExitRef.current = onExit;
   const playerQuRef = useRef<{ x: number; y: number; z: number; yaw: number }>({
     x: 0,
     y: 0,
@@ -81,7 +86,19 @@ export function WebQuakeMode({
             vfsPayload[k] = buf.slice(0);
           }
           vfsPayload['maps/bitmaps.bsp'] = compiled.buffer.slice(0);
-          win.postMessage({ type: 'webquake:boot', vfs: vfsPayload }, window.location.origin);
+          const spec = CRT_RESOLUTIONS.find((r) => r.id === resolutionModeRef.current);
+          win.postMessage(
+            {
+              type: 'webquake:boot',
+              vfs: vfsPayload,
+              resolution: {
+                width: spec?.width ?? 640,
+                height: spec?.height ?? 480,
+                isNative: resolutionModeRef.current === 'native',
+              },
+            },
+            window.location.origin
+          );
         } else {
           win.postMessage({ type: 'webquake:reloadBsp', bsp: compiled.buffer.slice(0) }, window.location.origin);
         }
@@ -109,7 +126,7 @@ export function WebQuakeMode({
         setErrorMsg(String(d.message || 'WebQuake engine error'));
         setStatus('');
       } else if (d.type === 'webquake:quit') {
-        onExit();
+        onExitRef.current();
       } else if (d.type === 'webquake:telemetry') {
         const qx = Number(d.x) || 0;
         const qy = Number(d.y) || 0;
@@ -130,7 +147,25 @@ export function WebQuakeMode({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [compileAndSend, onExit]);
+  }, [compileAndSend]);
+
+  // Live-sync resolution mode changes into running WebQuake framebuffer
+  useEffect(() => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win || !iframeReadyRef.current) return;
+    const spec = CRT_RESOLUTIONS.find((r) => r.id === resolutionMode);
+    win.postMessage(
+      {
+        type: 'webquake:resolution',
+        resolution: {
+          width: spec?.width ?? 640,
+          height: spec?.height ?? 480,
+          isNative: resolutionMode === 'native',
+        },
+      },
+      window.location.origin
+    );
+  }, [resolutionMode]);
 
   const sendCmd = useCallback((cmd: string) => {
     const win = iframeRef.current?.contentWindow;

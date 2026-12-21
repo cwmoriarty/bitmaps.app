@@ -425,17 +425,16 @@ function buildBoxMdl(
 }
 
 /**
- * Builds a clean-room multi-part Quake 1 Alias MDL v6 ("IDPO") rocket launcher viewmodel:
- * - Tapered octagonal gunmetal barrel extending forward (+X) toward the crosshair
- * - Raised bronze clamp collars + muzzle lip + top iron sight fin
- * - Rear breech tucked cleanly below the lower viewport border (no flat rear cap blocking view)
+ * Builds a sleek, angular clean-room Quake 1 Alias MDL v6 ("IDPO") viewmodel:
+ * Positioned cleanly low-right like GLQuake/id Quake 1 with sharp faceted steel barrel,
+ * recessed dark twin rails, hammered bronze breech clamp, and crisp brass iron sight
+ * over a 128x128 high-contrast machined gunmetal skin.
  */
 function buildRocketLauncherMdl(): ArrayBuffer {
-  const skinW = 64;
-  const skinH = 64;
+  const skinW = 128;
+  const skinH = 128;
   const skinBytes = skinW * skinH;
 
-  // World-space vertex builder (+X forward, +Y left, +Z up)
   type MdlVert = { x: number; y: number; z: number; u: number; v: number; ni: number };
   const rawVerts: MdlVert[] = [];
   const rawTris: Array<[number, number, number]> = [];
@@ -449,7 +448,6 @@ function buildRocketLauncherMdl(): ArrayBuffer {
     const cx = e1y * e2z - e1z * e2y;
     const cy = e1z * e2x - e1x * e2z;
     const cz = e1x * e2y - e1y * e2x;
-    // WebQuake uses gl.cullFace(gl.FRONT), so visible faces use CW winding: dot((v1-v0)x(v2-v0), out) < 0
     if (cx * outX + cy * outY + cz * outZ > 0) {
       rawTris.push([a, c, b]);
     } else {
@@ -457,88 +455,61 @@ function buildRocketLauncherMdl(): ArrayBuffer {
     }
   };
 
-  // Octagonal segmented launcher barrel profile along +X:
-  // [x, centerZ, radiusY, radiusZ, texU]
-  const rings: ReadonlyArray<readonly [number, number, number, number, number]> = [
-    [2.0, -11.4, 3.0, 3.0, 2],    // 0: rear breech (below screen bottom)
-    [10.0, -10.4, 2.75, 2.75, 14], // 1: breech taper
-    [11.5, -10.2, 3.05, 3.05, 20], // 2: rear bronze band
-    [14.2, -9.9, 3.05, 3.05, 28],  // 3: rear bronze band end
-    [15.2, -9.8, 2.35, 2.35, 32],  // 4: main barrel shaft
-    [23.5, -9.1, 2.25, 2.25, 44],  // 5: mid barrel
-    [24.5, -9.0, 2.65, 2.65, 49],  // 6: front bronze collar
-    [27.2, -8.8, 2.65, 2.65, 56],  // 7: front muzzle lip
-    [29.4, -8.6, 2.15, 2.15, 61],  // 8: muzzle crown
-  ];
-
-  const SIDES = 8;
-  const ringStarts: number[] = [];
-  for (let ri = 0; ri < rings.length; ri++) {
-    const [rx, cz, radY, radZ, u] = rings[ri];
-    ringStarts.push(rawVerts.length);
-    for (let s = 0; s < SIDES; s++) {
-      const ang = ((s + 0.5) / SIDES) * Math.PI * 2;
-      const py = Math.cos(ang) * radY;
-      const pz = cz + Math.sin(ang) * radZ;
-      const v = Math.round(4 + (s / SIDES) * 54);
-      // Normal index hint (top faces brighter in Quake anorm table)
-      const ni = Math.sin(ang) > 0.35 ? 20 : Math.sin(ang) < -0.35 ? 4 : 12;
-      rawVerts.push({ x: rx, y: py, z: pz, u, v, ni });
+  // Helper: add an angular machined box part in Quake view space (+X forward, +Y left, +Z up)
+  const addBoxPart = (
+    x0: number, x1: number,
+    y0: number, y1: number,
+    z0: number, z1: number,
+    u0: number, u1: number,
+    v0: number, v1: number
+  ) => {
+    const base = rawVerts.length;
+    const pts: Array<[number, number, number, number, number, number]> = [
+      [x0, y0, z0, u0, v1, 6],
+      [x1, y0, z0, u1, v1, 8],
+      [x1, y1, z0, u1, v0, 10],
+      [x0, y1, z0, u0, v0, 6],
+      [x0, y0, z1, u0, v1, 22],
+      [x1, y0, z1, u1, v1, 24],
+      [x1, y1, z1, u1, v0, 24],
+      [x0, y1, z1, u0, v0, 22],
+    ];
+    for (const [x, y, z, u, v, ni] of pts) {
+      rawVerts.push({ x, y, z, u, v, ni });
     }
-  }
+    // Top (+Z)
+    pushTri(base + 4, base + 5, base + 6, 0, 0, 1);
+    pushTri(base + 4, base + 6, base + 7, 0, 0, 1);
+    // Bottom (-Z)
+    pushTri(base + 0, base + 2, base + 1, 0, 0, -1);
+    pushTri(base + 0, base + 3, base + 2, 0, 0, -1);
+    // Right (-Y)
+    pushTri(base + 0, base + 1, base + 5, 0, -1, 0);
+    pushTri(base + 0, base + 5, base + 4, 0, -1, 0);
+    // Left (+Y)
+    pushTri(base + 3, base + 7, base + 6, 0, 1, 0);
+    pushTri(base + 3, base + 6, base + 2, 0, 1, 0);
+    // Front (+X)
+    pushTri(base + 1, base + 2, base + 6, 1, 0, 0);
+    pushTri(base + 1, base + 6, base + 5, 1, 0, 0);
+    // Back (-X)
+    pushTri(base + 0, base + 4, base + 7, -1, 0, 0);
+    pushTri(base + 0, base + 7, base + 3, -1, 0, 0);
+  };
 
-  for (let ri = 0; ri < rings.length - 1; ri++) {
-    const a0 = ringStarts[ri];
-    const b0 = ringStarts[ri + 1];
-    for (let s = 0; s < SIDES; s++) {
-      const sNext = (s + 1) % SIDES;
-      const v00 = a0 + s;
-      const v01 = a0 + sNext;
-      const v10 = b0 + s;
-      const v11 = b0 + sNext;
-      const ang = ((s + 1) / SIDES) * Math.PI * 2;
-      const oy = Math.cos(ang);
-      const oz = Math.sin(ang);
-      pushTri(v00, v10, v11, 0, oy, oz);
-      pushTri(v00, v11, v01, 0, oy, oz);
-    }
-  }
-
-  // Front muzzle bore cap (dark center recess)
-  const muzzleCenterIdx = rawVerts.length;
-  rawVerts.push({ x: 28.4, y: 0, z: -8.6, u: 62, v: 62, ni: 2 });
-  const lastRing = ringStarts[rings.length - 1];
-  for (let s = 0; s < SIDES; s++) {
-    const sNext = (s + 1) % SIDES;
-    pushTri(lastRing + s, lastRing + sNext, muzzleCenterIdx, 1, 0, 0);
-  }
-
-  // Top iron-sight fin near muzzle
-  const fBase = rawVerts.length;
-  const finPts: Array<[number, number, number]> = [
-    [24.6, -0.35, -6.5],
-    [28.4, -0.35, -6.3],
-    [28.4, 0.35, -6.3],
-    [24.6, 0.35, -6.5],
-    [25.6, -0.22, -5.2],
-    [28.2, -0.22, -5.2],
-    [28.2, 0.22, -5.2],
-    [25.6, 0.22, -5.2],
-  ];
-  for (const [fx, fy, fz] of finPts) {
-    rawVerts.push({ x: fx, y: fy, z: fz, u: 52, v: 32, ni: 22 });
-  }
-  // Top, left, right, front, back of sight fin
-  pushTri(fBase + 4, fBase + 5, fBase + 6, 0, 0, 1);
-  pushTri(fBase + 4, fBase + 6, fBase + 7, 0, 0, 1);
-  pushTri(fBase + 0, fBase + 1, fBase + 5, 0, -1, 0);
-  pushTri(fBase + 0, fBase + 5, fBase + 4, 0, -1, 0);
-  pushTri(fBase + 3, fBase + 7, fBase + 6, 0, 1, 0);
-  pushTri(fBase + 3, fBase + 6, fBase + 2, 0, 1, 0);
-  pushTri(fBase + 1, fBase + 2, fBase + 6, 1, 0, 0);
-  pushTri(fBase + 1, fBase + 6, fBase + 5, 1, 0, 0);
-  pushTri(fBase + 0, fBase + 4, fBase + 7, -1, 0, 0);
-  pushTri(fBase + 0, fBase + 7, fBase + 3, -1, 0, 0);
+  // Classic low-right Quake 1 Super Shotgun / Angular Launcher silhouette (y centered around -3.8 = right side!)
+  const cy = -3.8;
+  // Twin crisp steel barrels extending forward toward crosshair
+  addBoxPart(8, 33, cy - 1.55, cy - 0.15, -10.8, -9.2, 16, 118, 12, 42);
+  addBoxPart(8, 33, cy + 0.15, cy + 1.55, -10.8, -9.2, 16, 118, 12, 42);
+  // Center raised sighting rib + brass bead
+  addBoxPart(10, 32, cy - 0.25, cy + 0.25, -9.25, -8.85, 24, 112, 50, 62);
+  addBoxPart(30.5, 32.5, cy - 0.2, cy + 0.2, -8.85, -8.25, 96, 116, 72, 92);
+  // Heavy hammered bronze receiver & barrel clamp band
+  addBoxPart(14, 18.5, cy - 1.85, cy + 1.85, -11.3, -9.0, 56, 86, 72, 116);
+  addBoxPart(4, 14, cy - 2.1, cy + 2.1, -12.6, -9.6, 8, 52, 72, 116);
+  // Mahogany wooden stock tucked down into lower-right corner
+  addBoxPart(-1, 10, cy - 1.85, cy + 1.85, -14.8, -11.2, 8, 52, 100, 124);
 
   let minX = Infinity, maxX = -Infinity;
   let minY = Infinity, maxY = -Infinity;
@@ -583,22 +554,32 @@ function buildRocketLauncherMdl(): ArrayBuffer {
   let p = 84;
   view.setUint32(p, 0, true);
   p += 4;
-  // Gunmetal + hammered bronze bands + specular ridge + dark bore texture
+  // Crisp 128x128 machined gunmetal / bronze clamp / walnut stock skin
   for (let y = 0; y < skinH; y++) {
     for (let x = 0; x < skinW; x++) {
-      let col = 7 + (((x * 13) ^ (y * 29)) & 2);
-      const isBronzeBand = (x >= 18 && x <= 30) || (x >= 47 && x <= 57);
-      if (x >= 60) {
-        col = 1; // Dark muzzle interior
-      } else if (isBronzeBand) {
-        const rivet = (y & 7) === 4 && (x === 22 || x === 26 || x === 51 || x === 54);
-        col = rivet ? 110 : y >= 14 && y <= 24 ? 107 : 88 + ((x ^ y) & 2);
+      let col = 6 + (((x * 17) ^ (y * 31)) & 1);
+      if (y < 48) {
+        // Brushed dark blued-steel twin barrels with crisp top specular ridge
+        if (y >= 22 && y <= 30) col = 11 + ((x & 3) === 0 ? 1 : 0);
+        else if (y <= 14 || y >= 40) col = 3;
+        else col = 6 + ((x + y) & 1);
+        if (x > 114) col = 2; // Dark muzzle end
+      } else if (y < 68) {
+        // Dark ribbed sighting rail
+        col = (x & 3) === 0 ? 4 : 8;
+      } else if (y < 98) {
+        if (x >= 92) {
+          // Bright brass front sight bead
+          col = 109;
+        } else {
+          // Hammered bronze breech & barrel clamp with rivets
+          const rivet = (y === 76 || y === 92) && (x & 7) === 4;
+          col = rivet ? 110 : y < 82 ? 91 : 85 + ((x ^ y) & 1);
+        }
       } else {
-        // Steel barrel with bright top specular highlight around y=16..24
-        if (y >= 16 && y <= 24) col = 12 + ((x & 3) === 0 ? 1 : 0);
-        else if (y >= 42 && y <= 54) col = 4 + ((x & 3) === 0 ? 1 : 0);
-        else col = 7 + ((x + y) & 2);
-        if ((x === 36 || x === 40) && y % 8 < 3) col = 2; // Cooling vent slots
+        // Dark checkered walnut wood stock
+        const grain = ((x + (y >> 1)) & 3) === 0 ? 22 : 25;
+        col = grain + ((x ^ y) & 1);
       }
       u8[p + y * skinW + x] = col;
     }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type maplibregl from 'maplibre-gl';
+import { getFramebufferMetrics } from '../lib/mapStyles';
 import type { DisplayMode, ResolutionMode } from '../types/map';
 import { slopeDegreesToCalTopoRgba } from '../lib/elevation';
 import {
@@ -271,6 +272,7 @@ function pickBuildingStyle(b: WorldBuilding): Sc2kBuildingStyle {
 export function SimCity2000Mode({
   mapRef,
   initialCenter,
+  resolutionMode,
   onExit,
   onOpenMenu,
   onMoveCenter,
@@ -365,19 +367,21 @@ export function SimCity2000Mode({
     const canvas = canvasRef.current;
     const city = cityRef.current;
     if (!canvas) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const rect = canvas.getBoundingClientRect();
     const w = Math.max(320, Math.round(rect.width));
     const h = Math.max(240, Math.round(rect.height));
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
+    const metrics = getFramebufferMetrics(resolutionMode, w, h);
+    if (canvas.width !== metrics.cols || canvas.height !== metrics.rows) {
+      canvas.width = metrics.cols;
+      canvas.height = metrics.rows;
     }
+    canvas.style.imageRendering = metrics.isNative ? 'auto' : 'pixelated';
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.save();
-    ctx.scale(dpr, dpr);
+    ctx.imageSmoothingEnabled = metrics.isNative;
+    ctx.scale(metrics.cols / w, metrics.rows / h);
 
     // Classic SC2K midnight blue-black void backdrop
     ctx.fillStyle = '#182430';
@@ -1150,7 +1154,7 @@ export function SimCity2000Mode({
         }
       }
     }
-  }, [getIsoProjector, queryInfo, showContours, xrayMode]);
+  }, [getIsoProjector, queryInfo, resolutionMode, showContours, xrayMode]);
 
   useEffect(() => {
     drawCity();
@@ -1323,8 +1327,20 @@ export function SimCity2000Mode({
   const handleLoadPanCenter = () => {
     const city = cityRef.current;
     if (!city) return;
-    // Translate current pan offset back to approximate meters and survey a fresh SC2K neighborhood there
-    const [lng, lat] = city.world.localToLngLat(0, 0);
+    // Invert current isometric pan offset back into world meters so SURVEY loads the panned neighborhood
+    const cam = camRef.current;
+    const tileW = 46 * cam.zoom;
+    const tileH = 23 * cam.zoom;
+    const dx = -cam.panX / tileW - cam.panY / tileH;
+    const dy = cam.panX / tileW - cam.panY / tileH;
+    const N = city.size;
+    const rx = Math.max(0, Math.min(N - 1, Math.round(N * 0.5 + dx)));
+    const ry = Math.max(0, Math.min(N - 1, Math.round(N * 0.5 + dy)));
+    const [tx, ty] = unrotateTileCoord(rx, ry, N, cam.rot);
+    const tileM = (city.world.radiusM * 2) / N;
+    const localX = -city.world.radiusM + (tx + 0.5) * tileM;
+    const localY = city.world.radiusM - (ty + 0.5) * tileM;
+    const [lng, lat] = city.world.localToLngLat(localX, localY);
     onMoveCenter?.(lng, lat, rotDeg);
     void loadCityAt(lng, lat);
   };

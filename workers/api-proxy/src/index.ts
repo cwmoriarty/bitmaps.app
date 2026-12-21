@@ -36,6 +36,11 @@ function checkRateLimit(request: Request, env: Env): { ok: boolean; retryAfter: 
 
   const entry = rateBuckets.get(ip);
   if (!entry || now >= entry.resetAt) {
+    if (rateBuckets.size > 1000) {
+      for (const [k, v] of rateBuckets) {
+        if (now >= v.resetAt) rateBuckets.delete(k);
+      }
+    }
     rateBuckets.set(ip, { count: 1, resetAt: now + windowMs });
     return { ok: true, retryAfter: 0 };
   }
@@ -115,9 +120,12 @@ async function geocodeWithFallback(
     Accept: 'application/json',
   };
 
-  // Try configured Photon backend first; fall back to OSM Nominatim normalized to Photon GeoJSON
+  // Try configured Photon backend first (short timeout so dead upstreams fail over quickly to Nominatim)
   try {
-    const photonRes = await fetch(photonUrl, { headers: reqHeaders });
+    const photonRes = await fetch(photonUrl, {
+      headers: reqHeaders,
+      signal: AbortSignal.timeout(2500),
+    });
     if (photonRes.ok) {
       const body = await photonRes.arrayBuffer();
       const headers = new Headers({
@@ -229,7 +237,23 @@ async function handleR2Tile(
   headers.set('Accept-Ranges', 'bytes');
   headers.set('Cache-Control', 'public, max-age=86400');
 
-  const status = rangeHeader && object.range ? 206 : 200;
+  let status = 200;
+  if (rangeHeader && object.range) {
+    status = 206;
+    const r = object.range as { offset?: number; length?: number; suffix?: number };
+    const start =
+      typeof r.offset === 'number'
+        ? r.offset
+        : typeof r.suffix === 'number'
+          ? Math.max(0, object.size - r.suffix)
+          : 0;
+    const len = typeof r.length === 'number' ? r.length : object.size - start;
+    const end = Math.max(start, start + len - 1);
+    headers.set('Content-Range', `bytes ${start}-${end}/${object.size}`);
+    headers.set('Content-Length', String(Math.max(0, end - start + 1)));
+  } else {
+    headers.set('Content-Length', String(object.size));
+  }
   return new Response(request.method === 'HEAD' ? null : object.body, { status, headers });
 }
 
@@ -320,19 +344,27 @@ export default {
           headers: { 'Content-Type': 'application/json', ...corsHeaders },
         });
       }
-      const limit = url.searchParams.get('limit') || '6';
+      const rawLimit = Number.parseInt(url.searchParams.get('limit') || '6', 10);
+      const limit = String(Number.isFinite(rawLimit) ? Math.max(1, Math.min(15, rawLimit)) : 6);
       const params = new URLSearchParams({ q, limit });
+      const cacheParams = new URLSearchParams({ q: q.toLowerCase(), limit });
       const lat = url.searchParams.get('lat');
       const lon = url.searchParams.get('lon');
       if (lat && lon) {
-        params.set('lat', lat);
-        params.set('lon', lon);
+        const latNum = Number.parseFloat(lat);
+        const lonNum = Number.parseFloat(lon);
+        if (Number.isFinite(latNum) && Number.isFinite(lonNum)) {
+          params.set('lat', lat);
+          params.set('lon', lon);
+          cacheParams.set('lat', latNum.toFixed(2));
+          cacheParams.set('lon', lonNum.toFixed(2));
+        }
       }
       const photonUrl = `${photonBase}/api?${params.toString()}`;
       const nomParams = new URLSearchParams({ q, limit, format: 'jsonv2', addressdetails: '1' });
       const nomUrl = `https://nominatim.openstreetmap.org/search?${nomParams.toString()}`;
       return geocodeWithFallback(
-        `https://cache.bitmaps.app/geocode?${params.toString()}`,
+        `https://cache.bitmaps.app/geocode?${cacheParams.toString()}`,
         photonUrl,
         nomUrl,
         false,

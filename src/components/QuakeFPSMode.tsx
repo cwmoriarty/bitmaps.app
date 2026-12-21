@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { getNativePixelRatio, getPixelGrid } from '../lib/mapStyles';
+import { getFramebufferMetrics } from '../lib/mapStyles';
 import {
   extractOsmWorld,
-  SURFACE_HIGHWAY,
   SURFACE_PARK,
-  SURFACE_ROAD_MAJOR,
-  SURFACE_ROAD_MINOR,
   SURFACE_WATER,
   type OsmWorldData,
 } from '../lib/osmWorld';
@@ -24,21 +21,32 @@ interface QuakeFPSModeProps {
 }
 
 // Texture atlas slots (8x1 horizontal strip of 64x64 textures -> 512x64)
+const TEX_STONE = 0;
 const TEX_ROOF = 4;
 const TEX_ROAD = 5;
 const TEX_MOSS = 6;
 const TEX_WATER = 7;
+
+// Special negative tex slots for emissive / fullbright geometry (lantern flames, rockets, explosion)
+const TEX_EMISSIVE_FLAME = -1.0;
+const TEX_DARK_IRON = -2.0;
+
+// Vertex format: [x, y, z, u, v, texSlot, shade, relH] -> 8 floats (32 bytes)
+const VERT_FLOATS = 8;
 
 const VS_SRC = `
 attribute vec3 a_pos;
 attribute vec2 a_uv;
 attribute float a_tex;
 attribute float a_shade;
+attribute float a_relH;
 uniform mat4 u_mvp;
 varying vec2 v_uv;
 varying float v_tex;
 varying float v_shade;
 varying float v_dist;
+varying vec3 v_worldPos;
+varying float v_relH;
 void main() {
   vec4 clip = u_mvp * vec4(a_pos, 1.0);
   gl_Position = clip;
@@ -46,40 +54,140 @@ void main() {
   v_tex = a_tex;
   v_shade = a_shade;
   v_dist = clip.w;
+  v_worldPos = a_pos;
+  v_relH = a_relH;
 }
 `;
 
 const FS_SRC = `
 precision mediump float;
 uniform sampler2D u_atlas;
+uniform sampler2D u_lightMap;
+uniform float u_radiusM;
 uniform float u_time;
 uniform float u_flash;
+uniform vec3 u_dynLightPos;
+uniform float u_dynLightIntensity;
 uniform vec3 u_fogColor;
 uniform vec3 u_tint;
 varying vec2 v_uv;
 varying float v_tex;
 varying float v_shade;
 varying float v_dist;
+varying vec3 v_worldPos;
+varying float v_relH;
+
 void main() {
-  float slot = floor(v_tex + 0.5);
-  vec2 uv = v_uv;
-  if (slot > 6.5) {
-    // Quake *water warp ripple
-    uv.x += sin(uv.y * 6.2831 + u_time * 2.6) * 0.08;
-    uv.y += cos(uv.x * 6.2831 + u_time * 2.1) * 0.08;
+  // Fullbright glowing torch flames & rocket fireballs
+  if (v_tex < -0.5 && v_tex > -1.5) {
+    float flick = 0.88 + 0.12 * sin(u_time * 17.0 + v_worldPos.x * 1.7 + v_worldPos.y * 1.3);
+    vec3 flame = mix(vec3(1.0, 0.48, 0.10), vec3(1.0, 0.94, 0.62), clamp(v_shade, 0.0, 1.0)) * flick;
+    float fogF = clamp((v_dist - 40.0) / 190.0, 0.0, 0.85);
+    gl_FragColor = vec4(mix(flame, u_fogColor, fogF * fogF) * u_tint, 1.0);
+    return;
   }
-  vec2 tiled = fract(uv);
-  // Inset slightly inside each 64x64 atlas tile to avoid bleed across slots
-  vec2 atlasUv = vec2((slot + 0.015 + tiled.x * 0.97) / 8.0, 0.015 + tiled.y * 0.97);
-  vec3 col = texture2D(u_atlas, atlasUv).rgb;
-  // Quake warm-ochre vertex shading + muzzle/explosion flash
-  float light = clamp(v_shade + u_flash * 0.45, 0.16, 1.45);
-  col *= light;
-  col *= u_tint;
-  // Quake earthy distance fog
-  float fog = clamp((v_dist - 45.0) / 215.0, 0.0, 1.0);
-  col = mix(col, u_fogColor, fog * fog);
-  gl_FragColor = vec4(col, 1.0);
+
+  // Dark forged iron posts / weapon steel / trim
+  vec3 baseCol;
+  float slot = floor(v_tex + 0.5);
+  if (v_tex < -1.5) {
+    baseCol = vec3(0.22, 0.20, 0.18) * (0.7 + 0.55 * v_shade);
+  } else {
+    vec2 uv = v_uv;
+    if (slot > 6.5) {
+      // Swirling Quake *water
+      uv.x += sin(uv.y * 6.2831 + u_time * 2.4) * 0.075;
+      uv.y += cos(uv.x * 6.2831 + u_time * 1.9) * 0.075;
+    }
+    vec2 tiled = fract(uv);
+    vec2 atlasUv = vec2((slot + 0.015 + tiled.x * 0.97) / 8.0, 0.015 + tiled.y * 0.97);
+    baseCol = texture2D(u_atlas, atlasUv).rgb;
+  }
+
+  // Sample baked 2D world shadow + warm torchlight + ground AO map:
+  // R = shadow top height (0..1 -> 0..80m), G = warm torch intensity, B = ground contact AO, A = sun exposure
+  vec2 lmUv = vec2(
+    clamp((v_worldPos.x + u_radiusM) / (u_radiusM * 2.0), 0.005, 0.995),
+    clamp((u_radiusM - v_worldPos.y) / (u_radiusM * 2.0), 0.005, 0.995)
+  );
+  vec4 lm = texture2D(u_lightMap, lmUv);
+
+  // Height-aware cast shadows: lower walls in shadow canyon stay dark while upper skyscrapers catch sun!
+  float shadowRoofM = lm.r * 80.0;
+  float inSun = smoothstep(shadowRoofM - 3.5, shadowRoofM + 4.5, v_relH);
+  float sunFactor = mix(0.32, 1.18, max(inSun, lm.a));
+
+  // Contact AO near ground/wall seams
+  float heightAO = smoothstep(0.0, 3.8, v_relH);
+  float ao = mix(lm.b, 1.0, heightAO * 0.82);
+
+  // Flickering warm amber Quake torchlight pools along streets & lower facades
+  float torchFlicker = 0.92 + 0.08 * sin(u_time * 11.5 + v_worldPos.x * 0.6 + v_worldPos.y * 0.5);
+  float torchHeightFalloff = 1.0 / (1.0 + v_relH * v_relH * 0.018);
+  float torch = lm.g * 1.45 * torchFlicker * torchHeightFalloff;
+
+  // Real-time dynamic light from flying rockets / muzzle flash / explosions
+  float dDist = length(v_worldPos - u_dynLightPos);
+  float dyn = (u_dynLightIntensity * 42.0) / (12.0 + dDist * dDist);
+
+  // Preserve warm glowing gothic windows even inside deep shadows!
+  float isLitWin = (slot > 1.5 && slot < 2.5)
+    ? smoothstep(0.55, 0.85, baseCol.r - baseCol.b * 0.8)
+    : 0.0;
+
+  // Quake moody lighting mix: cool-dark ambient + warm ochre sunlight + orange torchlight
+  vec3 ambient = vec3(0.30, 0.27, 0.30);
+  vec3 sunLight = vec3(1.02, 0.88, 0.72) * (v_shade * sunFactor);
+  vec3 torchLight = vec3(1.15, 0.62, 0.22) * (torch + dyn + u_flash * 0.35);
+
+  vec3 lit = baseCol * ((ambient + sunLight * 0.85) * ao + torchLight);
+  lit = mix(lit, baseCol * vec3(1.25, 1.05, 0.78), isLitWin * 0.85);
+  lit *= u_tint;
+
+  // Brooding atmospheric distance fog blending smoothly into Quake storm sky
+  float fog = clamp((v_dist - 22.0) / 175.0, 0.0, 1.0);
+  lit = mix(lit, u_fogColor, fog * fog * 0.92);
+  gl_FragColor = vec4(lit, 1.0);
+}
+`;
+
+// Dedicated lit 3D weapon viewmodel shader (renders crisp faceted 3D Quake weapons in camera space)
+const WEAP_VS = `
+attribute vec3 a_pos;
+attribute vec3 a_norm;
+attribute vec3 a_col;
+uniform mat4 u_proj;
+uniform vec3 u_offset;
+varying vec3 v_norm;
+varying vec3 v_col;
+varying vec3 v_pos;
+void main() {
+  vec3 p = a_pos + u_offset;
+  gl_Position = u_proj * vec4(p, 1.0);
+  v_norm = a_norm;
+  v_col = a_col;
+  v_pos = p;
+}
+`;
+
+const WEAP_FS = `
+precision mediump float;
+uniform float u_flash;
+uniform float u_ambient;
+uniform vec3 u_tint;
+varying vec3 v_norm;
+varying vec3 v_col;
+varying vec3 v_pos;
+void main() {
+  vec3 n = normalize(v_norm);
+  // Crisp top-left key light + warm rim + fiery muzzle flash bounce
+  float key = max(0.0, dot(n, normalize(vec3(-0.45, 0.78, 0.42))));
+  float fill = max(0.0, dot(n, normalize(vec3(0.6, 0.2, 0.75)))) * 0.35;
+  vec3 light = vec3(0.32 + u_ambient * 0.28)
+    + vec3(0.95, 0.86, 0.72) * key * 0.95
+    + vec3(0.55, 0.58, 0.68) * fill
+    + vec3(1.25, 0.65, 0.18) * (u_flash * max(0.2, -n.z + 0.5));
+  gl_FragColor = vec4(v_col * light * u_tint, 1.0);
 }
 `;
 
@@ -101,18 +209,21 @@ uniform float u_time;
 uniform vec3 u_tint;
 varying vec2 v_ndc;
 void main() {
-  float u = v_ndc.x * 0.35 + u_yaw * 0.3183;
-  float v = 0.5 - (v_ndc.y * 0.45 + u_pitch * 0.55);
-  // Dual-layer scrolling Quake clouds
-  vec2 uvBack = vec2(0.5 + fract(u + u_time * 0.012) * 0.5, fract(v + u_time * 0.006));
-  vec2 uvFore = vec2(fract(u * 1.35 + u_time * 0.028) * 0.5, fract(v * 1.2 + u_time * 0.014));
+  float elev = clamp(v_ndc.y * 0.65 + u_pitch * 0.85, -0.35, 1.0);
+  float u = v_ndc.x * 0.38 + u_yaw * 0.3183;
+  float v = 0.5 - elev * 0.65;
+  // Dual-layer brooding Quake 1 scrolling storm clouds
+  vec2 uvBack = vec2(0.5 + fract(u + u_time * 0.009) * 0.5, fract(v + u_time * 0.005));
+  vec2 uvFore = vec2(fract(u * 1.3 + u_time * 0.022) * 0.5, fract(v * 1.15 + u_time * 0.011));
   vec3 back = texture2D(u_sky, uvBack).rgb;
   vec3 fore = texture2D(u_sky, uvFore).rgb;
   float foreMask = step(0.03, fore.r + fore.g + fore.b);
-  vec3 col = mix(back, fore * 1.15, foreMask * 0.85) * u_tint;
-  // Horizon haze blend
-  float horizon = clamp(1.0 - abs(v_ndc.y + u_pitch * 1.15) * 1.6, 0.0, 1.0);
-  col = mix(col, vec3(0.24, 0.19, 0.17) * u_tint, horizon * 0.55);
+  vec3 col = mix(back, fore * 1.1, foreMask * 0.82);
+  // Smoldering twilight horizon band blending smoothly into world fog
+  float horizon = exp(-abs(elev) * 4.8);
+  vec3 hazeCol = vec3(0.11, 0.08, 0.11);
+  vec3 glowCol = vec3(0.24, 0.13, 0.14);
+  col = mix(col, mix(hazeCol, glowCol, 0.45), horizon * 0.85) * u_tint;
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -121,14 +232,24 @@ function compileShader(gl: WebGLRenderingContext, type: number, src: string): We
   const s = gl.createShader(type)!;
   gl.shaderSource(s, src);
   gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error('[QuakeFPS shader]', gl.getShaderInfoLog(s));
+  }
   return s;
 }
 
 function linkProgram(gl: WebGLRenderingContext, vsSrc: string, fsSrc: string): WebGLProgram {
+  const vs = compileShader(gl, gl.VERTEX_SHADER, vsSrc);
+  const fs = compileShader(gl, gl.FRAGMENT_SHADER, fsSrc);
   const p = gl.createProgram()!;
-  gl.attachShader(p, compileShader(gl, gl.VERTEX_SHADER, vsSrc));
-  gl.attachShader(p, compileShader(gl, gl.FRAGMENT_SHADER, fsSrc));
+  gl.attachShader(p, vs);
+  gl.attachShader(p, fs);
   gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    console.error('[QuakeFPS program]', gl.getProgramInfoLog(p));
+  }
+  gl.deleteShader(vs);
+  gl.deleteShader(fs);
   return p;
 }
 
@@ -158,11 +279,181 @@ function buildSkyTexture(gl: WebGLRenderingContext, sky: ProceduralTexture): Web
   const tex = gl.createTexture()!;
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, sky.width, sky.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, sky.rgba);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
   return tex;
+}
+
+interface StreetTorch {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/**
+ * Places warm Quake street torches / iron lanterns along real OSM street corridors
+ * and bakes a 128x128 RGBA shadow + torchlight + ground-AO map across the world chunk.
+ */
+function buildLightMapAndTorches(
+  gl: WebGLRenderingContext,
+  world: OsmWorldData,
+  existingTex?: WebGLTexture | null
+): { tex: WebGLTexture; torches: StreetTorch[] } {
+  const N = world.gridSize; // 128
+  const cellM = world.cellM;
+  const rad = world.radiusM;
+
+  // 1. Building height field per grid cell (relative meters above ground)
+  const bHeight = new Float32Array(N * N);
+  for (let i = 0; i < N * N; i++) {
+    const bId = world.buildingGrid[i];
+    if (bId > 0) {
+      const b = world.buildings[bId - 1];
+      if (b) bHeight[i] = b.height;
+    }
+  }
+
+  // 2. Place warm Quake iron torches along OSM street polylines (spaced >= 28m apart, never inside buildings)
+  const torches: StreetTorch[] = [];
+  const tryAddTorch = (tx: number, ty: number) => {
+    if (torches.length >= 44) return;
+    if (Math.abs(tx) > rad - 16 || Math.abs(ty) > rad - 16) return;
+    const gx = Math.floor((tx + rad) / cellM);
+    const gy = Math.floor((rad - ty) / cellM);
+    if (gx < 1 || gx >= N - 1 || gy < 1 || gy >= N - 1) return;
+    if (world.buildingGrid[gy * N + gx] !== 0) return;
+    if (world.surfaceGrid[gy * N + gx] === SURFACE_WATER) return;
+    for (const t of torches) {
+      if (Math.hypot(t.x - tx, t.y - ty) < 26) return;
+    }
+    torches.push({ x: tx, y: ty, z: world.sampleRelHeight(tx, ty) });
+  };
+
+  // Place one welcoming brazier just down the initial street corridor so spawn always has warm light!
+  const fwdX = Math.sin(world.spawnCompassRad);
+  const fwdY = Math.cos(world.spawnCompassRad);
+  const rightX = Math.cos(world.spawnCompassRad);
+  const rightY = -Math.sin(world.spawnCompassRad);
+  tryAddTorch(world.spawnX + fwdX * 14 + rightX * 3.8, world.spawnY + fwdY * 14 + rightY * 3.8);
+  tryAddTorch(world.spawnX + fwdX * 34 - rightX * 3.8, world.spawnY + fwdY * 34 - rightY * 3.8);
+
+  for (const pl of world.polylines) {
+    if (pl.kind !== 'major' && pl.kind !== 'minor' && pl.kind !== 'highway') continue;
+    let accum = 8;
+    for (let i = 0; i < pl.points.length - 1; i++) {
+      const [x0, y0] = pl.points[i];
+      const [x1, y1] = pl.points[i + 1];
+      const segLen = Math.hypot(x1 - x0, y1 - y0);
+      if (segLen < 1) continue;
+      const nx = -(y1 - y0) / segLen;
+      const ny = (x1 - x0) / segLen;
+      const curbOff = pl.widthM * 0.48 + 0.6;
+      for (let d = accum; d < segLen; d += 30) {
+        const t = d / segLen;
+        const side = (torches.length & 1) === 0 ? 1 : -1;
+        tryAddTorch(x0 + (x1 - x0) * t + nx * curbOff * side, y0 + (y1 - y0) * t + ny * curbOff * side);
+      }
+      accum = (accum + segLen) % 30;
+    }
+  }
+
+  // 3. Bake 128x128 RGBA LightMap:
+  // R = max cast shadow roof height (0..80m), G = warm torchlight, B = building-edge contact AO, A = direct sun visibility
+  const shadowH = new Float32Array(N * N);
+  const torchG = new Float32Array(N * N);
+  const aoB = new Float32Array(N * N);
+  const sunA = new Float32Array(N * N);
+
+  // Sun coming from SW-W at ~36° altitude so long dramatic Quake shadows slash across streets
+  const sunDx = -0.68;
+  const sunDy = -0.44;
+  const sunTanElev = 0.72;
+
+  for (let gy = 0; gy < N; gy++) {
+    const wy = rad - (gy + 0.5) * cellM;
+    for (let gx = 0; gx < N; gx++) {
+      const idx = gy * N + gx;
+      const wx = -rad + (gx + 0.5) * cellM;
+
+      // Cast ray toward sun to compute maximum height of any building shadow falling on this point
+      let maxCast = 0;
+      for (let s = 1; s <= 18; s++) {
+        const sx = Math.round(gx + sunDx * s);
+        const sy = Math.round(gy - sunDy * s);
+        if (sx < 0 || sx >= N || sy < 0 || sy >= N) break;
+        const h = bHeight[sy * N + sx];
+        if (h > 0) {
+          const castH = h - s * cellM * sunTanElev;
+          if (castH > maxCast) maxCast = castH;
+        }
+      }
+      shadowH[idx] = Math.max(0, Math.min(80, maxCast));
+      sunA[idx] = maxCast > 0.5 ? 0 : 1;
+
+      // Ground contact AO near building walls
+      let wallNeighbors = 0;
+      for (let oy = -1; oy <= 1; oy++) {
+        const ny = gy + oy;
+        if (ny < 0 || ny >= N) continue;
+        for (let ox = -1; ox <= 1; ox++) {
+          const nx = gx + ox;
+          if (nx < 0 || nx >= N) continue;
+          if (bHeight[ny * N + nx] > 0) wallNeighbors++;
+        }
+      }
+      aoB[idx] = Math.max(0.42, 1.0 - wallNeighbors * 0.068);
+
+      // Sum warm torchlight from nearby streetlamps
+      let tSum = 0;
+      for (let ti = 0; ti < torches.length; ti++) {
+        const t = torches[ti];
+        const d2 = (wx - t.x) * (wx - t.x) + (wy - t.y) * (wy - t.y);
+        if (d2 < 780) {
+          tSum += 1.0 / (1.0 + d2 / 86.0);
+        }
+      }
+      torchG[idx] = Math.min(1.0, tSum);
+    }
+  }
+
+  // Soft 3x3 penumbra blur for authentic baked Quake lightmap look
+  const rgba = new Uint8Array(N * N * 4);
+  for (let gy = 0; gy < N; gy++) {
+    for (let gx = 0; gx < N; gx++) {
+      let sH = 0, sT = 0, sAO = 0, sSun = 0, cnt = 0;
+      for (let oy = -1; oy <= 1; oy++) {
+        const ny = gy + oy;
+        if (ny < 0 || ny >= N) continue;
+        for (let ox = -1; ox <= 1; ox++) {
+          const nx = gx + ox;
+          if (nx < 0 || nx >= N) continue;
+          const k = ny * N + nx;
+          const w = ox === 0 && oy === 0 ? 2 : 1;
+          sH += shadowH[k] * w;
+          sT += torchG[k] * w;
+          sAO += aoB[k] * w;
+          sSun += sunA[k] * w;
+          cnt += w;
+        }
+      }
+      const off = (gy * N + gx) << 2;
+      rgba[off] = Math.min(255, Math.round((sH / cnt / 80) * 255));
+      rgba[off + 1] = Math.min(255, Math.round((sT / cnt) * 255));
+      rgba[off + 2] = Math.min(255, Math.round((sAO / cnt) * 255));
+      rgba[off + 3] = Math.min(255, Math.round((sSun / cnt) * 255));
+    }
+  }
+
+  const tex = existingTex ?? gl.createTexture()!;
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return { tex, torches };
 }
 
 function mat4Perspective(fovY: number, aspect: number, near: number, far: number): Float32Array {
@@ -208,17 +499,14 @@ function buildCameraMatrix(
   const cp = Math.cos(pitch);
   const sp = Math.sin(pitch);
 
-  // Forward vector in (East, North, Up)
   const fx = sy * cp;
   const fy = cy * cp;
   const fz = sp;
 
-  // Right = normalize(Forward x WorldUp(0,0,1)) = (cy, -sy, 0)
   const rx = cy;
   const ry = -sy;
   const rz = 0;
 
-  // Camera Up = Right x Forward
   const ux = ry * fz - rz * fy;
   const uy = rz * fx - rx * fz;
   const uz = rx * fy - ry * fx;
@@ -244,15 +532,19 @@ function buildCameraMatrix(
   view[11] = 0;
   view[15] = 1;
 
-  const proj = mat4Perspective((72 * Math.PI) / 180, aspect, 0.35, 340);
+  const proj = mat4Perspective((74 * Math.PI) / 180, aspect, 0.3, 340);
   return mat4Multiply(proj, view);
 }
 
 /**
- * Packs OsmWorldData (terrain mesh + extruded OSM buildings) into an interleaved WebGL vertex buffer:
- * [x, y, z, u, v, texSlot, shade] (7 floats per vertex).
+ * Builds rich 3D WebGL geometry for:
+ * - Continuous DEM terrain (basalt flagstones, earthy moss parks, swirling *water)
+ * - Smooth real-vector OSM road ribbons + raised stone curbs (zero jagged grid sawtooth!)
+ * - Multi-part Quake buildings (dressed-stone ground plinth, main masonry/tech/gothic facade,
+ *   protruding roof cornice & parapet rim, rooftop gothic penthouses)
+ * - 3D forged-iron streetlamp / torch posts with glowing amber brazier flames
  */
-function buildWorldMesh(world: OsmWorldData): Float32Array {
+function buildWorldMesh(world: OsmWorldData, torches: readonly StreetTorch[]): Float32Array {
   const floats: number[] = [];
   const pushVert = (
     x: number,
@@ -261,12 +553,66 @@ function buildWorldMesh(world: OsmWorldData): Float32Array {
     u: number,
     v: number,
     tex: number,
-    shade: number
+    shade: number,
+    relH: number
   ) => {
-    floats.push(x, y, z, u, v, tex, shade);
+    floats.push(x, y, z, u, v, tex, shade, relH);
   };
 
-  // 1. Continuous DEM Terrain Mesh (stepped 2x2 from 128x128 grid -> 64x64 quads = 8,192 tris)
+  const pushBox = (
+    cx: number,
+    cy: number,
+    z0: number,
+    z1: number,
+    hx: number,
+    hy: number,
+    tex: number,
+    shade: number,
+    relHBase: number
+  ) => {
+    const x0 = cx - hx, x1 = cx + hx, y0 = cy - hy, y1 = cy + hy;
+    const h = z1 - z0;
+    const uX = (hx * 2) / 3.2;
+    const uY = (hy * 2) / 3.2;
+    const vH = h / 3.2;
+    // South (-Y)
+    pushVert(x0, y0, z0, 0, vH, tex, shade * 0.85, relHBase);
+    pushVert(x1, y0, z0, uX, vH, tex, shade * 0.85, relHBase);
+    pushVert(x0, y0, z1, 0, 0, tex, shade * 0.95, relHBase + h);
+    pushVert(x1, y0, z0, uX, vH, tex, shade * 0.85, relHBase);
+    pushVert(x1, y0, z1, uX, 0, tex, shade * 0.95, relHBase + h);
+    pushVert(x0, y0, z1, 0, 0, tex, shade * 0.95, relHBase + h);
+    // North (+Y)
+    pushVert(x1, y1, z0, 0, vH, tex, shade * 0.62, relHBase);
+    pushVert(x0, y1, z0, uX, vH, tex, shade * 0.62, relHBase);
+    pushVert(x1, y1, z1, 0, 0, tex, shade * 0.72, relHBase + h);
+    pushVert(x0, y1, z0, uX, vH, tex, shade * 0.62, relHBase);
+    pushVert(x0, y1, z1, uX, 0, tex, shade * 0.72, relHBase + h);
+    pushVert(x1, y1, z1, 0, 0, tex, shade * 0.72, relHBase + h);
+    // East (+X)
+    pushVert(x1, y0, z0, 0, vH, tex, shade * 0.68, relHBase);
+    pushVert(x1, y1, z0, uY, vH, tex, shade * 0.68, relHBase);
+    pushVert(x1, y0, z1, 0, 0, tex, shade * 0.78, relHBase + h);
+    pushVert(x1, y1, z0, uY, vH, tex, shade * 0.68, relHBase);
+    pushVert(x1, y1, z1, uY, 0, tex, shade * 0.78, relHBase + h);
+    pushVert(x1, y0, z1, 0, 0, tex, shade * 0.78, relHBase + h);
+    // West (-X)
+    pushVert(x0, y1, z0, 0, vH, tex, shade * 1.05, relHBase);
+    pushVert(x0, y0, z0, uY, vH, tex, shade * 1.05, relHBase);
+    pushVert(x0, y1, z1, 0, 0, tex, shade * 1.15, relHBase + h);
+    pushVert(x0, y0, z0, uY, vH, tex, shade * 1.05, relHBase);
+    pushVert(x0, y0, z1, uY, 0, tex, shade * 1.15, relHBase + h);
+    pushVert(x0, y1, z1, 0, 0, tex, shade * 1.15, relHBase + h);
+    // Top (+Z)
+    pushVert(x0, y0, z1, 0, 0, tex, shade * 1.0, relHBase + h);
+    pushVert(x1, y0, z1, uX, 0, tex, shade * 1.0, relHBase + h);
+    pushVert(x1, y1, z1, uX, uY, tex, shade * 1.0, relHBase + h);
+    pushVert(x0, y0, z1, 0, 0, tex, shade * 1.0, relHBase + h);
+    pushVert(x1, y1, z1, uX, uY, tex, shade * 1.0, relHBase + h);
+    pushVert(x0, y1, z1, 0, uY, tex, shade * 1.0, relHBase + h);
+  };
+
+  // 1. Continuous DEM Terrain Base (urban basalt flagstone sidewalks, earthy parks, swirling *water)
   const meshN = 64;
   const span = world.radiusM * 2;
   const stepM = span / meshN;
@@ -283,52 +629,134 @@ function buildWorldMesh(world: OsmWorldData): Float32Array {
 
       const surf = world.surfaceGrid[gr * world.gridSize + gc];
       const tex =
-        surf === SURFACE_WATER
-          ? TEX_WATER
-          : surf === SURFACE_ROAD_MINOR || surf === SURFACE_ROAD_MAJOR || surf === SURFACE_HIGHWAY
-            ? TEX_ROAD
-            : surf === SURFACE_PARK
-              ? TEX_MOSS
-              : TEX_MOSS;
+        surf === SURFACE_WATER ? TEX_WATER : surf === SURFACE_PARK ? TEX_MOSS : TEX_ROOF;
 
       const z00 = world.sampleRelHeight(x0, y0);
       const z10 = world.sampleRelHeight(x1, y0);
       const z01 = world.sampleRelHeight(x0, y1);
       const z11 = world.sampleRelHeight(x1, y1);
 
-      // Sunlit NW terrain normal lighting
       const dzx = (z10 - z00) / stepM;
       const dzy = (z00 - z01) / stepM;
       const nLen = Math.hypot(dzx, dzy, 1);
-      const dot = (-dzx * -0.55 - dzy * 0.45 + 0.7) / nLen;
-      const roadBoost = surf === SURFACE_HIGHWAY ? 1.08 : surf === SURFACE_ROAD_MAJOR ? 1.0 : 0.88;
-      const shade = Math.max(0.45, Math.min(1.2, (0.55 + dot * 0.55) * roadBoost));
+      const dot = (-dzx * -0.62 - dzy * -0.4 + 0.67) / nLen;
+      const shade = Math.max(0.48, Math.min(1.15, 0.45 + dot * 0.65));
 
-      const u0 = x0 * 0.22;
-      const u1 = x1 * 0.22;
-      const v0 = y0 * 0.22;
-      const v1 = y1 * 0.22;
+      const u0 = x0 * 0.28;
+      const u1 = x1 * 0.28;
+      const v0 = y0 * 0.28;
+      const v1 = y1 * 0.28;
 
-      pushVert(x0, y0, z00, u0, v0, tex, shade);
-      pushVert(x0, y1, z01, u0, v1, tex, shade);
-      pushVert(x1, y0, z10, u1, v0, tex, shade);
+      pushVert(x0, y0, z00, u0, v0, tex, shade, 0.2);
+      pushVert(x0, y1, z01, u0, v1, tex, shade, 0.2);
+      pushVert(x1, y0, z10, u1, v0, tex, shade, 0.2);
 
-      pushVert(x1, y0, z10, u1, v0, tex, shade);
-      pushVert(x0, y1, z01, u0, v1, tex, shade);
-      pushVert(x1, y1, z11, u1, v1, tex, shade);
+      pushVert(x1, y0, z10, u1, v0, tex, shade, 0.2);
+      pushVert(x0, y1, z01, u0, v1, tex, shade, 0.2);
+      pushVert(x1, y1, z11, u1, v1, tex, shade, 0.2);
     }
   }
 
-  // 2. Extruded OSM Buildings with Quake 1 wall masonry / Slipgate metal / gothic windows + roofs
-  const sunX = 0.58;
-  const sunY = 0.48;
+  // 2. Crisp Real-Vector OSM Road Ribbons + Raised Stone Sidewalk Curbs (zero sawtooth grid roads!)
+  for (const pl of world.polylines) {
+    if (pl.kind !== 'highway' && pl.kind !== 'major' && pl.kind !== 'minor') continue;
+    const halfW = pl.widthM * 0.48;
+    const curbW = 1.15;
+    let distU = 0;
+    for (let i = 0; i < pl.points.length - 1; i++) {
+      const [ax, ay] = pl.points[i];
+      const [bx, by] = pl.points[i + 1];
+      const len = Math.hypot(bx - ax, by - ay);
+      if (len < 0.8) continue;
+      if (
+        Math.max(ax, bx) < -world.radiusM ||
+        Math.min(ax, bx) > world.radiusM ||
+        Math.max(ay, by) < -world.radiusM ||
+        Math.min(ay, by) > world.radiusM
+      ) {
+        continue;
+      }
+      const nx = -(by - ay) / len;
+      const ny = (bx - ax) / len;
+      const u0 = distU * 0.25;
+      const u1 = (distU + len) * 0.25;
+      distU += len;
+
+      // Subdivide long road segments so ribbons hug hilly terrain cleanly
+      const segs = Math.max(1, Math.min(8, Math.ceil(len / 14)));
+      for (let s = 0; s < segs; s++) {
+        const t0 = s / segs;
+        const t1 = (s + 1) / segs;
+        const x0 = ax + (bx - ax) * t0;
+        const y0 = ay + (by - ay) * t0;
+        const x1 = ax + (bx - ax) * t1;
+        const y1 = ay + (by - ay) * t1;
+        const su0 = u0 + (u1 - u0) * t0;
+        const su1 = u0 + (u1 - u0) * t1;
+
+        const lx0 = x0 + nx * halfW, ly0 = y0 + ny * halfW;
+        const rx0 = x0 - nx * halfW, ry0 = y0 - ny * halfW;
+        const lx1 = x1 + nx * halfW, ly1 = y1 + ny * halfW;
+        const rx1 = x1 - nx * halfW, ry1 = y1 - ny * halfW;
+
+        const zl0 = world.sampleRelHeight(lx0, ly0) + 0.09;
+        const zr0 = world.sampleRelHeight(rx0, ry0) + 0.09;
+        const zl1 = world.sampleRelHeight(lx1, ly1) + 0.09;
+        const zr1 = world.sampleRelHeight(rx1, ry1) + 0.09;
+        const vSpan = (halfW * 2) * 0.26;
+
+        // Dark worn street cobble ribbon
+        pushVert(lx0, ly0, zl0, su0, 0, TEX_ROAD, 0.88, 0.25);
+        pushVert(rx0, ry0, zr0, su0, vSpan, TEX_ROAD, 0.88, 0.25);
+        pushVert(lx1, ly1, zl1, su1, 0, TEX_ROAD, 0.88, 0.25);
+        pushVert(lx1, ly1, zl1, su1, 0, TEX_ROAD, 0.88, 0.25);
+        pushVert(rx0, ry0, zr0, su0, vSpan, TEX_ROAD, 0.88, 0.25);
+        pushVert(rx1, ry1, zr1, su1, vSpan, TEX_ROAD, 0.88, 0.25);
+
+        // Raised granite curb ledges flanking both sides of the street
+        for (const side of [-1, 1]) {
+          const cx0 = x0 + nx * halfW * side;
+          const cy0 = y0 + ny * halfW * side;
+          const cx1 = x1 + nx * halfW * side;
+          const cy1 = y1 + ny * halfW * side;
+          const ox0 = x0 + nx * (halfW + curbW) * side;
+          const oy0 = y0 + ny * (halfW + curbW) * side;
+          const ox1 = x1 + nx * (halfW + curbW) * side;
+          const oy1 = y1 + ny * (halfW + curbW) * side;
+          const zc0 = world.sampleRelHeight(cx0, cy0) + 0.22;
+          const zc1 = world.sampleRelHeight(cx1, cy1) + 0.22;
+          pushVert(cx0, cy0, zc0, su0, 0, TEX_STONE, 0.96, 0.4);
+          pushVert(ox0, oy0, zc0, su0, 0.35, TEX_STONE, 0.92, 0.4);
+          pushVert(cx1, cy1, zc1, su1, 0, TEX_STONE, 0.96, 0.4);
+          pushVert(cx1, cy1, zc1, su1, 0, TEX_STONE, 0.96, 0.4);
+          pushVert(ox0, oy0, zc0, su0, 0.35, TEX_STONE, 0.92, 0.4);
+          pushVert(ox1, oy1, zc1, su1, 0.35, TEX_STONE, 0.92, 0.4);
+        }
+      }
+    }
+  }
+
+  // 3. Multi-Part Architectural OSM Buildings (ground stone plinth + main facade + roof parapet + penthouse)
+  const sunX = -0.68;
+  const sunY = -0.44;
   for (const b of world.buildings) {
     const ring = b.ring;
     const n = ring.length;
     if (n < 3) continue;
-    const zBot = b.baseZ - 6; // Bury foundation into hills
+    const zFoundation = b.baseZ - 5;
+    const plinthTop = b.baseZ + Math.min(3.6, b.height * 0.35);
     const zTop = b.baseZ + b.height;
-    const wallTex = b.texIndex & 3; // TEX_STONE..TEX_RUST
+    const wallTex = b.texIndex & 3;
+    const plinthTex = wallTex === TEX_STONE ? TEX_ROOF : TEX_STONE;
+
+    // Ensure outward wall normals regardless of CW/CCW OSM ring winding
+    let signedArea2 = 0;
+    for (let i = 0; i < n; i++) {
+      const [ax, ay] = ring[i];
+      const [bx, by] = ring[(i + 1) % n];
+      signedArea2 += ax * by - bx * ay;
+    }
+    const normalSign = signedArea2 < 0 ? -1 : 1;
 
     for (let i = 0; i < n; i++) {
       const [x0, y0] = ring[i];
@@ -338,36 +766,197 @@ function buildWorldMesh(world: OsmWorldData): Float32Array {
       const len = Math.hypot(dx, dy);
       if (len < 0.4) continue;
 
-      // Wall outward directional Quake lighting
-      const nx = dy / len;
-      const ny = -dx / len;
-      const ndot = Math.abs(nx * sunX + ny * sunY);
-      const shade = 0.52 + ndot * 0.58;
+      // Outward wall normal & directional sunlight contrast (bright sunlit face vs moody shadow face)
+      const nx = (dy / len) * normalSign;
+      const ny = (-dx / len) * normalSign;
+      const ndl = nx * sunX + ny * sunY;
+      const shade = 0.42 + Math.max(0, ndl) * 0.78 + Math.max(0, -ndl) * 0.14;
+      const uSpan = len / 3.6;
 
-      const uSpan = len / 4.2;
-      const vSpan = (zTop - zBot) / 4.2;
+      // Ground-floor heavy dressed-stone plinth
+      const vPlinth = (plinthTop - zFoundation) / 3.4;
+      pushVert(x0, y0, zFoundation, 0, vPlinth, plinthTex, shade * 0.8, 0.0);
+      pushVert(x1, y1, zFoundation, uSpan, vPlinth, plinthTex, shade * 0.8, 0.0);
+      pushVert(x0, y0, plinthTop, 0, 0, plinthTex, shade * 0.96, plinthTop - b.baseZ);
 
-      pushVert(x0, y0, zBot, 0, vSpan, wallTex, shade * 0.72);
-      pushVert(x1, y1, zBot, uSpan, vSpan, wallTex, shade * 0.72);
-      pushVert(x0, y0, zTop, 0, 0, wallTex, shade * 1.1);
+      pushVert(x1, y1, zFoundation, uSpan, vPlinth, plinthTex, shade * 0.8, 0.0);
+      pushVert(x1, y1, plinthTop, uSpan, 0, plinthTex, shade * 0.96, plinthTop - b.baseZ);
+      pushVert(x0, y0, plinthTop, 0, 0, plinthTex, shade * 0.96, plinthTop - b.baseZ);
 
-      pushVert(x1, y1, zBot, uSpan, vSpan, wallTex, shade * 0.72);
-      pushVert(x1, y1, zTop, uSpan, 0, wallTex, shade * 1.1);
-      pushVert(x0, y0, zTop, 0, 0, wallTex, shade * 1.1);
+      // Upper main textured Quake facade
+      if (zTop > plinthTop + 0.5) {
+        const upperH = zTop - plinthTop;
+        const vSpan = upperH / 3.8;
+        pushVert(x0, y0, plinthTop, 0, vSpan, wallTex, shade * 0.92, plinthTop - b.baseZ);
+        pushVert(x1, y1, plinthTop, uSpan, vSpan, wallTex, shade * 0.92, plinthTop - b.baseZ);
+        pushVert(x0, y0, zTop, 0, 0, wallTex, shade * 1.12, b.height);
+
+        pushVert(x1, y1, plinthTop, uSpan, vSpan, wallTex, shade * 0.92, plinthTop - b.baseZ);
+        pushVert(x1, y1, zTop, uSpan, 0, wallTex, shade * 1.12, b.height);
+        pushVert(x0, y0, zTop, 0, 0, wallTex, shade * 1.12, b.height);
+
+        // Dark overhanging roof cornice / parapet band (0.85m tall)
+        const cTop = zTop + 0.85;
+        pushVert(x0, y0, zTop, 0, 0.35, TEX_ROOF, shade * 0.72, b.height);
+        pushVert(x1, y1, zTop, uSpan, 0.35, TEX_ROOF, shade * 0.72, b.height);
+        pushVert(x0, y0, cTop, 0, 0, TEX_ROOF, shade * 0.88, b.height + 0.85);
+        pushVert(x1, y1, zTop, uSpan, 0.35, TEX_ROOF, shade * 0.72, b.height);
+        pushVert(x1, y1, cTop, uSpan, 0, TEX_ROOF, shade * 0.88, b.height + 0.85);
+        pushVert(x0, y0, cTop, 0, 0, TEX_ROOF, shade * 0.88, b.height + 0.85);
+      }
     }
 
-    // Roof cap (centroid fan — fast & solid for convex/near-convex urban footprints)
-    const roofShade = 0.96;
+    // Roof cap
     for (let i = 0; i < n; i++) {
       const [x0, y0] = ring[i];
       const [x1, y1] = ring[(i + 1) % n];
-      pushVert(b.cx, b.cy, zTop, b.cx * 0.2, b.cy * 0.2, TEX_ROOF, roofShade);
-      pushVert(x0, y0, zTop, x0 * 0.2, y0 * 0.2, TEX_ROOF, roofShade);
-      pushVert(x1, y1, zTop, x1 * 0.2, y1 * 0.2, TEX_ROOF, roofShade);
+      pushVert(b.cx, b.cy, zTop + 0.65, b.cx * 0.2, b.cy * 0.2, TEX_ROOF, 0.92, b.height + 0.65);
+      pushVert(x0, y0, zTop + 0.65, x0 * 0.2, y0 * 0.2, TEX_ROOF, 0.92, b.height + 0.65);
+      pushVert(x1, y1, zTop + 0.65, x1 * 0.2, y1 * 0.2, TEX_ROOF, 0.92, b.height + 0.65);
+    }
+
+    // Rooftop mechanical tower / gothic turret on tall buildings for richer skyline silhouettes
+    if (b.height >= 20 && b.areaM2 >= 180) {
+      const pSpan = Math.min(5.2, Math.sqrt(b.areaM2) * 0.16);
+      const pHeight = Math.min(7.5, b.height * 0.14);
+      pushBox(b.cx, b.cy, zTop + 0.6, zTop + 0.6 + pHeight, pSpan, pSpan, TEX_STONE, 0.92, b.height + 1);
     }
   }
 
+  // 4. Forged-Iron Quake Street Torch / Lantern Posts with Glowing Amber Flames
+  for (const t of torches) {
+    // Stone base pedestal
+    pushBox(t.x, t.y, t.z - 0.5, t.z + 0.65, 0.42, 0.42, TEX_STONE, 0.9, 0.4);
+    // Tall forged iron lamp post
+    pushBox(t.x, t.y, t.z + 0.65, t.z + 4.3, 0.12, 0.12, TEX_DARK_IRON, 0.85, 2.5);
+    // Lantern iron cap & base bracket
+    pushBox(t.x, t.y, t.z + 4.2, t.z + 4.38, 0.34, 0.34, TEX_DARK_IRON, 0.9, 4.3);
+    pushBox(t.x, t.y, t.z + 5.0, t.z + 5.18, 0.36, 0.36, TEX_DARK_IRON, 0.9, 5.1);
+    // Glowing fullbright amber brazier flame core
+    pushBox(t.x, t.y, t.z + 4.38, t.z + 5.0, 0.23, 0.23, TEX_EMISSIVE_FLAME, 0.85, 4.7);
+  }
+
   return new Float32Array(floats);
+}
+
+/**
+ * Builds crisp lit 3D WebGL geometry for camera-space Quake weapons:
+ * Vertex format: [x, y, z, nx, ny, nz, r, g, b] (9 floats per vertex).
+ * Camera looks along -Z; +X is right; +Y is up.
+ */
+function build3dWeaponMesh(kind: 'rocket' | 'shotgun'): Float32Array {
+  const out: number[] = [];
+
+  const pushTri = (
+    a: [number, number, number],
+    b: [number, number, number],
+    c: [number, number, number],
+    col: [number, number, number]
+  ) => {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const nx = uy * vz - uz * vy;
+    const ny = uz * vx - ux * vz;
+    const nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    out.push(
+      a[0], a[1], a[2], nx / l, ny / l, nz / l, col[0], col[1], col[2],
+      b[0], b[1], b[2], nx / l, ny / l, nz / l, col[0], col[1], col[2],
+      c[0], c[1], c[2], nx / l, ny / l, nz / l, col[0], col[1], col[2]
+    );
+  };
+
+  const pushQuad = (
+    p0: [number, number, number],
+    p1: [number, number, number],
+    p2: [number, number, number],
+    p3: [number, number, number],
+    col: [number, number, number]
+  ) => {
+    pushTri(p0, p1, p2, col);
+    pushTri(p0, p2, p3, col);
+  };
+
+  const pushBox = (
+    cx: number, cy: number, cz: number,
+    hx: number, hy: number, hz: number,
+    col: [number, number, number]
+  ) => {
+    const x0 = cx - hx, x1 = cx + hx;
+    const y0 = cy - hy, y1 = cy + hy;
+    const z0 = cz - hz, z1 = cz + hz;
+    pushQuad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], col); // Top (+Y)
+    pushQuad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], col); // Bottom (-Y)
+    pushQuad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], col); // Left (-X)
+    pushQuad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], col); // Right (+X)
+    pushQuad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], col); // Front (-Z)
+    pushQuad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], col); // Back (+Z)
+  };
+
+  const pushTube = (
+    cx: number, cy: number, zNear: number, zFar: number,
+    rNear: number, rFar: number, sides: number,
+    col: [number, number, number]
+  ) => {
+    for (let s = 0; s < sides; s++) {
+      const a0 = ((s + 0.5) / sides) * Math.PI * 2;
+      const a1 = ((s + 1.5) / sides) * Math.PI * 2;
+      const p00: [number, number, number] = [cx + Math.cos(a0) * rNear, cy + Math.sin(a0) * rNear, zNear];
+      const p01: [number, number, number] = [cx + Math.cos(a1) * rNear, cy + Math.sin(a1) * rNear, zNear];
+      const p11: [number, number, number] = [cx + Math.cos(a1) * rFar, cy + Math.sin(a1) * rFar, zFar];
+      const p10: [number, number, number] = [cx + Math.cos(a0) * rFar, cy + Math.sin(a0) * rFar, zFar];
+      // Outward radial normal for zNear > zFar cylinder
+      pushQuad(p00, p10, p11, p01, col);
+    }
+  };
+
+  if (kind === 'rocket') {
+    const gunmetal: [number, number, number] = [0.36, 0.34, 0.31];
+    const darkSteel: [number, number, number] = [0.22, 0.21, 0.19];
+    const bronze: [number, number, number] = [0.56, 0.36, 0.19];
+    const brass: [number, number, number] = [0.76, 0.58, 0.28];
+    const bore: [number, number, number] = [0.06, 0.05, 0.05];
+
+    // Held slightly right-of-center & low like Quake 1 / GLQuake viewmodel
+    const x = 0.22;
+    const y = -0.25;
+    // Main heavy octagonal launcher tube extending forward into -Z
+    pushTube(x, y, -0.22, -0.98, 0.088, 0.072, 8, gunmetal);
+    // Heavy rear breech housing
+    pushTube(x, y, -0.10, -0.36, 0.105, 0.095, 8, darkSteel);
+    // Raised hammered bronze clamp rings
+    pushTube(x, y, -0.36, -0.44, 0.102, 0.102, 8, bronze);
+    pushTube(x, y, -0.66, -0.73, 0.092, 0.092, 8, bronze);
+    pushTube(x, y, -0.92, -1.00, 0.086, 0.082, 8, darkSteel);
+    // Dark recessed muzzle bore
+    pushTube(x, y, -0.99, -1.01, 0.056, 0.01, 8, bore);
+    // Top sight rail & brass front iron sight fin
+    pushBox(x, y + 0.092, -0.58, 0.018, 0.014, 0.24, darkSteel);
+    pushBox(x, y + 0.112, -0.94, 0.008, 0.028, 0.032, brass);
+    // Side exhaust vents & side ammo drum lug
+    pushBox(x - 0.088, y - 0.01, -0.50, 0.024, 0.042, 0.14, bronze);
+    pushBox(x + 0.082, y - 0.03, -0.46, 0.02, 0.03, 0.12, darkSteel);
+  } else {
+    const steel: [number, number, number] = [0.38, 0.39, 0.41];
+    const darkSteel: [number, number, number] = [0.22, 0.23, 0.25];
+    const walnut: [number, number, number] = [0.46, 0.27, 0.14];
+    const brass: [number, number, number] = [0.78, 0.62, 0.28];
+
+    const x = 0.18;
+    const y = -0.24;
+    // Twin side-by-side shotgun barrels
+    pushTube(x - 0.036, y + 0.02, -0.28, -1.02, 0.034, 0.028, 8, steel);
+    pushTube(x + 0.036, y + 0.02, -0.28, -1.02, 0.034, 0.028, 8, steel);
+    // Center sight rib & brass bead
+    pushBox(x, y + 0.052, -0.65, 0.012, 0.008, 0.34, darkSteel);
+    pushBox(x, y + 0.068, -0.99, 0.006, 0.012, 0.012, brass);
+    // Walnut forend & receiver breech
+    pushBox(x, y - 0.025, -0.46, 0.072, 0.038, 0.18, walnut);
+    pushBox(x, y - 0.01, -0.24, 0.076, 0.048, 0.12, darkSteel);
+    pushBox(x, y - 0.05, -0.14, 0.066, 0.055, 0.12, walnut);
+  }
+
+  return new Float32Array(out);
 }
 
 function getAdapterTint(displayMode: DisplayMode): [number, number, number] {
@@ -399,6 +988,13 @@ interface Rocket {
   ttl: number;
 }
 
+interface ExplosionFlash {
+  x: number;
+  y: number;
+  z: number;
+  life: number; // 1 -> 0
+}
+
 export function QuakeFPSMode({
   mapRef,
   initialCenter,
@@ -411,7 +1007,6 @@ export function QuakeFPSMode({
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const hudCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [loading, setLoading] = useState(true);
-  const [pointerLocked, setPointerLocked] = useState(false);
   const [flyMode, setFlyMode] = useState(false);
   const [weapon, setWeapon] = useState<'rocket' | 'shotgun'>('rocket');
   const [hudStats, setHudStats] = useState({
@@ -435,7 +1030,6 @@ export function QuakeFPSMode({
   displayModeRef.current = displayMode;
   resolutionModeRef.current = resolutionMode;
 
-  // Capture mount center & sync callback in refs so walking updates to App mapCenter never tear down WebGL
   const mountCenterRef = useRef(initialCenter);
   const onSyncCenterRef = useRef(onSyncCenter);
   onSyncCenterRef.current = onSyncCenter;
@@ -452,7 +1046,70 @@ export function QuakeFPSMode({
 
     const pack = getQuakeTexturePack();
     const worldProg = linkProgram(gl, VS_SRC, FS_SRC);
+    const weapProg = linkProgram(gl, WEAP_VS, WEAP_FS);
     const skyProg = linkProgram(gl, SKY_VS, SKY_FS);
+
+    // Cache all attribute & uniform locations once (zero per-frame string lookups)
+    const skyLoc = {
+      a_ndc: gl.getAttribLocation(skyProg, 'a_ndc'),
+      u_sky: gl.getUniformLocation(skyProg, 'u_sky'),
+      u_yaw: gl.getUniformLocation(skyProg, 'u_yaw'),
+      u_pitch: gl.getUniformLocation(skyProg, 'u_pitch'),
+      u_time: gl.getUniformLocation(skyProg, 'u_time'),
+      u_tint: gl.getUniformLocation(skyProg, 'u_tint'),
+    };
+    const worldLoc = {
+      a_pos: gl.getAttribLocation(worldProg, 'a_pos'),
+      a_uv: gl.getAttribLocation(worldProg, 'a_uv'),
+      a_tex: gl.getAttribLocation(worldProg, 'a_tex'),
+      a_shade: gl.getAttribLocation(worldProg, 'a_shade'),
+      a_relH: gl.getAttribLocation(worldProg, 'a_relH'),
+      u_mvp: gl.getUniformLocation(worldProg, 'u_mvp'),
+      u_atlas: gl.getUniformLocation(worldProg, 'u_atlas'),
+      u_lightMap: gl.getUniformLocation(worldProg, 'u_lightMap'),
+      u_radiusM: gl.getUniformLocation(worldProg, 'u_radiusM'),
+      u_time: gl.getUniformLocation(worldProg, 'u_time'),
+      u_flash: gl.getUniformLocation(worldProg, 'u_flash'),
+      u_dynLightPos: gl.getUniformLocation(worldProg, 'u_dynLightPos'),
+      u_dynLightIntensity: gl.getUniformLocation(worldProg, 'u_dynLightIntensity'),
+      u_fogColor: gl.getUniformLocation(worldProg, 'u_fogColor'),
+      u_tint: gl.getUniformLocation(worldProg, 'u_tint'),
+    };
+    const weapLoc = {
+      a_pos: gl.getAttribLocation(weapProg, 'a_pos'),
+      a_norm: gl.getAttribLocation(weapProg, 'a_norm'),
+      a_col: gl.getAttribLocation(weapProg, 'a_col'),
+      u_proj: gl.getUniformLocation(weapProg, 'u_proj'),
+      u_offset: gl.getUniformLocation(weapProg, 'u_offset'),
+      u_flash: gl.getUniformLocation(weapProg, 'u_flash'),
+      u_ambient: gl.getUniformLocation(weapProg, 'u_ambient'),
+      u_tint: gl.getUniformLocation(weapProg, 'u_tint'),
+    };
+
+    const maxAttribSlot = Math.max(
+      0,
+      skyLoc.a_ndc,
+      worldLoc.a_pos,
+      worldLoc.a_uv,
+      worldLoc.a_tex,
+      worldLoc.a_shade,
+      worldLoc.a_relH,
+      weapLoc.a_pos,
+      weapLoc.a_norm,
+      weapLoc.a_col
+    );
+    const setActiveAttribs = (active: readonly number[]) => {
+      for (let slot = 0; slot <= maxAttribSlot; slot++) {
+        if (active.includes(slot)) gl.enableVertexAttribArray(slot);
+        else gl.disableVertexAttribArray(slot);
+      }
+    };
+    const skyAttribs = [skyLoc.a_ndc].filter((i) => i >= 0);
+    const worldAttribs = [worldLoc.a_pos, worldLoc.a_uv, worldLoc.a_tex, worldLoc.a_shade, worldLoc.a_relH].filter(
+      (i) => i >= 0
+    );
+    const weapAttribs = [weapLoc.a_pos, weapLoc.a_norm, weapLoc.a_col].filter((i) => i >= 0);
+
     const atlasTex = buildAtlasTexture(gl, [
       pack.stoneBrick,
       pack.techMetal,
@@ -464,6 +1121,7 @@ export function QuakeFPSMode({
       pack.water,
     ]);
     const skyTex = buildSkyTexture(gl, pack.sky);
+    let lightMapTex: WebGLTexture | null = null;
 
     const skyBuf = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf);
@@ -473,7 +1131,18 @@ export function QuakeFPSMode({
       gl.STATIC_DRAW
     );
 
+    const rocketWeapVerts = build3dWeaponMesh('rocket');
+    const rocketWeapBuf = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, rocketWeapBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, rocketWeapVerts, gl.STATIC_DRAW);
+
+    const shotgunWeapVerts = build3dWeaponMesh('shotgun');
+    const shotgunWeapBuf = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, shotgunWeapBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, shotgunWeapVerts, gl.STATIC_DRAW);
+
     const worldBuf = gl.createBuffer()!;
+    const fxBuf = gl.createBuffer()!;
     let worldVertCount = 0;
 
     let world: OsmWorldData | null = null;
@@ -488,7 +1157,7 @@ export function QuakeFPSMode({
       vy: 0,
       vz: 0,
       yaw: 0,
-      pitch: 0,
+      pitch: 0.08,
       onGround: true,
       bobPhase: 0,
       recoil: 0,
@@ -497,14 +1166,17 @@ export function QuakeFPSMode({
     };
 
     const rockets: Rocket[] = [];
+    const explosions: ExplosionFlash[] = [];
     const keys = new Set<string>();
 
     const uploadWorld = (next: OsmWorldData, preserveVelocity: boolean) => {
       if (disposed) return;
       const prevWorld = world;
       world = next;
-      const verts = buildWorldMesh(next);
-      worldVertCount = verts.length / 7;
+      const lm = buildLightMapAndTorches(gl, next, lightMapTex);
+      lightMapTex = lm.tex;
+      const verts = buildWorldMesh(next, lm.torches);
+      worldVertCount = verts.length / VERT_FLOATS;
       gl.bindBuffer(gl.ARRAY_BUFFER, worldBuf);
       gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
 
@@ -513,12 +1185,11 @@ export function QuakeFPSMode({
         player.y = next.spawnY;
         player.z = next.spawnZ;
         player.yaw = next.spawnCompassRad;
-        player.pitch = 0.05;
+        player.pitch = 0.08;
         player.vx = 0;
         player.vy = 0;
         player.vz = 0;
       } else {
-        // Seamlessly rebase player position into the newly streamed chunk
         const [lng, lat] = prevWorld.localToLngLat(player.x, player.y);
         player.x = (lng - next.centerLng) * next.mPerDegLng;
         player.y = (lat - next.centerLat) * next.mPerDegLat;
@@ -559,14 +1230,16 @@ export function QuakeFPSMode({
       if (weaponRef.current === 'rocket') {
         player.ammo = player.ammo > 1 ? player.ammo - 1 : 25;
         rockets.push({
-          x: player.x + fx * 1.1,
-          y: player.y + fy * 1.1,
-          z: player.z + 1.45 + fz * 1.1,
-          vx: fx * 42,
-          vy: fy * 42,
-          vz: fz * 42,
+          x: player.x + fx * 1.2 + cy * 0.25,
+          y: player.y + fy * 1.2 - sy * 0.25,
+          z: player.z + 1.45 + fz * 1.2,
+          vx: fx * 40,
+          vy: fy * 40,
+          vz: fz * 40,
           ttl: 4.5,
         });
+      } else {
+        player.ammo = player.ammo > 1 ? player.ammo - 1 : 25;
       }
     };
 
@@ -635,7 +1308,11 @@ export function QuakeFPSMode({
       dragLastX = e.clientX;
       dragLastY = e.clientY;
       if (document.pointerLockElement !== glCanvas) {
-        glCanvas.requestPointerLock?.();
+        try {
+          Promise.resolve(glCanvas.requestPointerLock?.()).catch(() => {});
+        } catch {
+          // Ignore pointer lock rejection in restricted contexts
+        }
       } else {
         fireWeapon();
       }
@@ -645,18 +1322,12 @@ export function QuakeFPSMode({
       draggingLook = false;
     };
 
-    const onPointerLockChange = () => {
-      setPointerLocked(document.pointerLockElement === glCanvas);
-    };
-
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp, true);
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mouseup', onMouseUp);
     glCanvas.addEventListener('mousedown', onMouseDown);
-    document.addEventListener('pointerlockchange', onPointerLockChange);
 
-    // Building AABB + grid solid check (allows climbing roofs if player z >= roof)
     const isSolidAt = (w: OsmWorldData, x: number, y: number, footZ: number): boolean => {
       const r = 0.7;
       for (const ox of [-r, r]) {
@@ -692,195 +1363,43 @@ export function QuakeFPSMode({
       return floor;
     };
 
-    let rafId = 0;
-    let lastTime = performance.now();
-    let uiTick = 0;
-    let syncTick = 0;
-
-    const drawWeaponOverlay = (
-      ctx: CanvasRenderingContext2D,
-      cw: number,
-      ch: number,
-      bobX: number,
-      bobY: number,
-      recoil: number,
-      flash: number,
-      activeWeapon: 'rocket' | 'shotgun'
-    ) => {
+    const drawCrosshair = (ctx: CanvasRenderingContext2D, cw: number, ch: number) => {
       ctx.clearRect(0, 0, cw, ch);
-      // Center Quake crosshair
       const cx = Math.floor(cw / 2);
       const cy = Math.floor(ch / 2);
-      ctx.fillStyle = '#18120c';
+      ctx.fillStyle = '#120d09';
       ctx.fillRect(cx - 7, cy - 2, 5, 4);
       ctx.fillRect(cx + 2, cy - 2, 5, 4);
       ctx.fillRect(cx - 2, cy - 7, 4, 5);
       ctx.fillRect(cx - 2, cy + 2, 4, 5);
-      ctx.fillStyle = '#f2cc78';
+      ctx.fillStyle = '#f0ca78';
       ctx.fillRect(cx - 6, cy - 1, 4, 2);
       ctx.fillRect(cx + 2, cy - 1, 4, 2);
       ctx.fillRect(cx - 1, cy - 6, 2, 4);
       ctx.fillRect(cx - 1, cy + 2, 2, 4);
-
-      const s = Math.max(0.85, Math.min(1.65, ch / 620));
-      const bx = cx + Math.round(bobX * s);
-      const by = ch - 44 + Math.round((bobY + recoil * 28) * s);
-
-      // Explosive starburst muzzle flash
-      if (flash > 0.25) {
-        const f = Math.min(1, (flash - 0.25) * 1.4);
-        ctx.save();
-        ctx.translate(bx, by - 148 * s);
-        ctx.fillStyle = `rgba(255, 138, 36, ${f * 0.85})`;
-        ctx.beginPath();
-        for (let i = 0; i < 12; i++) {
-          const ang = (i / 12) * Math.PI * 2;
-          const r = (i % 2 === 0 ? 52 : 22) * f * s;
-          if (i === 0) ctx.moveTo(Math.cos(ang) * r, Math.sin(ang) * r);
-          else ctx.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = `rgba(255, 244, 170, ${f})`;
-        ctx.beginPath();
-        ctx.arc(0, 0, 20 * f * s, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      // Centered chunky low-poly 1996 Quake weapon viewmodel
-      ctx.save();
-      if (activeWeapon === 'rocket') {
-        // Perspective-foreshortened Quake Rocket Launcher
-        // Outer dark cast-iron silhouette
-        ctx.fillStyle = '#1e1a16';
-        ctx.beginPath();
-        ctx.moveTo(bx - 52 * s, by + 6 * s);
-        ctx.lineTo(bx - 26 * s, by - 142 * s);
-        ctx.lineTo(bx + 26 * s, by - 142 * s);
-        ctx.lineTo(bx + 52 * s, by + 6 * s);
-        ctx.closePath();
-        ctx.fill();
-
-        // Main gunmetal barrel faces (left dark, center-left lit ridge, right shaded)
-        ctx.fillStyle = '#3f3830';
-        ctx.beginPath();
-        ctx.moveTo(bx - 46 * s, by + 4 * s);
-        ctx.lineTo(bx - 22 * s, by - 138 * s);
-        ctx.lineTo(bx - 7 * s, by - 138 * s);
-        ctx.lineTo(bx - 16 * s, by + 4 * s);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.fillStyle = '#6c6052';
-        ctx.beginPath();
-        ctx.moveTo(bx - 16 * s, by + 4 * s);
-        ctx.lineTo(bx - 7 * s, by - 138 * s);
-        ctx.lineTo(bx + 9 * s, by - 138 * s);
-        ctx.lineTo(bx + 18 * s, by + 4 * s);
-        ctx.closePath();
-        ctx.fill();
-
-        // Crisp specular top highlight strip
-        ctx.fillStyle = '#928371';
-        ctx.beginPath();
-        ctx.moveTo(bx - 9 * s, by + 4 * s);
-        ctx.lineTo(bx - 3 * s, by - 136 * s);
-        ctx.lineTo(bx + 3 * s, by - 136 * s);
-        ctx.lineTo(bx + 5 * s, by + 4 * s);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.fillStyle = '#302a24';
-        ctx.beginPath();
-        ctx.moveTo(bx + 18 * s, by + 4 * s);
-        ctx.lineTo(bx + 9 * s, by - 138 * s);
-        ctx.lineTo(bx + 22 * s, by - 138 * s);
-        ctx.lineTo(bx + 46 * s, by + 4 * s);
-        ctx.closePath();
-        ctx.fill();
-
-        // Flared muzzle collar + recessed dark bore
-        ctx.fillStyle = '#4e4438';
-        ctx.fillRect(bx - 27 * s, by - 146 * s, 54 * s, 14 * s);
-        ctx.fillStyle = '#120f0c';
-        ctx.fillRect(bx - 15 * s, by - 144 * s, 30 * s, 10 * s);
-        // Front iron sight fin
-        ctx.fillStyle = '#c88c42';
-        ctx.fillRect(bx - 3 * s, by - 160 * s, 6 * s, 16 * s);
-        ctx.fillStyle = '#f2c874';
-        ctx.fillRect(bx - 1 * s, by - 158 * s, 2 * s, 12 * s);
-
-        // Hammered bronze clamp bands + rivets
-        const drawBand = (yOff: number, halfW: number, h: number) => {
-          ctx.fillStyle = '#73441e';
-          ctx.fillRect(bx - halfW * s, by - yOff * s, halfW * 2 * s, h * s);
-          ctx.fillStyle = '#b47232';
-          ctx.fillRect(bx - (halfW - 4) * s, by - yOff * s, (halfW * 2 - 8) * s, (h * 0.45) * s);
-          ctx.fillStyle = '#e0aa58';
-          ctx.fillRect(bx - (halfW - 8) * s, by - (yOff - 2) * s, 4 * s, 4 * s);
-          ctx.fillRect(bx + (halfW - 12) * s, by - (yOff - 2) * s, 4 * s, 4 * s);
-        };
-        drawBand(104, 34, 12);
-        drawBand(60, 42, 14);
-        drawBand(22, 48, 12);
-      } else {
-        // Quake Double-Barrel Shotgun (perspective tapered twin steel barrels + mahogany stock)
-        const drawBarrel = (xOffTop: number, xOffBot: number) => {
-          ctx.fillStyle = '#1d1c1b';
-          ctx.beginPath();
-          ctx.moveTo(bx + (xOffBot - 18) * s, by - 28 * s);
-          ctx.lineTo(bx + (xOffTop - 11) * s, by - 154 * s);
-          ctx.lineTo(bx + (xOffTop + 11) * s, by - 154 * s);
-          ctx.lineTo(bx + (xOffBot + 18) * s, by - 28 * s);
-          ctx.closePath();
-          ctx.fill();
-
-          ctx.fillStyle = '#5c5854';
-          ctx.beginPath();
-          ctx.moveTo(bx + (xOffBot - 11) * s, by - 28 * s);
-          ctx.lineTo(bx + (xOffTop - 6) * s, by - 152 * s);
-          ctx.lineTo(bx + (xOffTop + 5) * s, by - 152 * s);
-          ctx.lineTo(bx + (xOffBot + 8) * s, by - 28 * s);
-          ctx.closePath();
-          ctx.fill();
-
-          ctx.fillStyle = '#8e8880';
-          ctx.beginPath();
-          ctx.moveTo(bx + (xOffBot - 4) * s, by - 28 * s);
-          ctx.lineTo(bx + (xOffTop - 2) * s, by - 152 * s);
-          ctx.lineTo(bx + (xOffTop + 2) * s, by - 152 * s);
-          ctx.lineTo(bx + (xOffBot + 1) * s, by - 28 * s);
-          ctx.closePath();
-          ctx.fill();
-        };
-        drawBarrel(-12, -19);
-        drawBarrel(12, 19);
-
-        // Brass sight bead between twin barrels
-        ctx.fillStyle = '#e8c468';
-        ctx.fillRect(bx - 2 * s, by - 159 * s, 4 * s, 6 * s);
-
-        // Checkered walnut forend & stock
-        ctx.fillStyle = '#4a2b14';
-        ctx.beginPath();
-        ctx.moveTo(bx - 48 * s, by + 6 * s);
-        ctx.lineTo(bx - 36 * s, by - 46 * s);
-        ctx.lineTo(bx + 36 * s, by - 46 * s);
-        ctx.lineTo(bx + 48 * s, by + 6 * s);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#7d4b24';
-        ctx.beginPath();
-        ctx.moveTo(bx - 24 * s, by + 4 * s);
-        ctx.lineTo(bx - 16 * s, by - 44 * s);
-        ctx.lineTo(bx + 14 * s, by - 44 * s);
-        ctx.lineTo(bx + 20 * s, by + 4 * s);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.restore();
     };
+
+    const appendGlowingCube = (arr: number[], x: number, y: number, z: number, r: number, shade: number) => {
+      const x0 = x - r, x1 = x + r, y0 = y - r, y1 = y + r, z0 = z - r, z1 = z + r;
+      const pv = (px: number, py: number, pz: number, sh: number) =>
+        arr.push(px, py, pz, 0, 0, TEX_EMISSIVE_FLAME, sh, 4);
+      // 6 faces
+      pv(x0, y0, z0, shade); pv(x1, y0, z0, shade); pv(x1, y0, z1, shade);
+      pv(x0, y0, z0, shade); pv(x1, y0, z1, shade); pv(x0, y0, z1, shade);
+      pv(x1, y1, z0, shade); pv(x0, y1, z0, shade); pv(x0, y1, z1, shade);
+      pv(x1, y1, z0, shade); pv(x0, y1, z1, shade); pv(x1, y1, z1, shade);
+      pv(x1, y0, z0, shade); pv(x1, y1, z0, shade); pv(x1, y1, z1, shade);
+      pv(x1, y0, z0, shade); pv(x1, y1, z1, shade); pv(x1, y0, z1, shade);
+      pv(x0, y1, z0, shade); pv(x0, y0, z0, shade); pv(x0, y0, z1, shade);
+      pv(x0, y1, z0, shade); pv(x0, y0, z1, shade); pv(x0, y1, z1, shade);
+      pv(x0, y0, z1, shade); pv(x1, y0, z1, shade); pv(x1, y1, z1, shade);
+      pv(x0, y0, z1, shade); pv(x1, y1, z1, shade); pv(x0, y1, z1, shade);
+    };
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    let uiTick = 0;
+    let syncTick = 0;
 
     const frame = (now: number) => {
       if (disposed) return;
@@ -889,11 +1408,10 @@ export function QuakeFPSMode({
 
       const hostW = glCanvas.clientWidth || window.innerWidth;
       const hostH = glCanvas.clientHeight || window.innerHeight;
-      const isNative = resolutionModeRef.current === 'native';
-      const grid = getPixelGrid(displayModeRef.current, resolutionModeRef.current, 'quakefps');
-      const dpr = isNative ? getNativePixelRatio() : 1 / grid.x;
-      const targetW = Math.max(160, Math.round(hostW * dpr));
-      const targetH = Math.max(100, Math.round(hostH * dpr));
+      const metrics = getFramebufferMetrics(resolutionModeRef.current, hostW, hostH);
+      const targetW = metrics.cols;
+      const targetH = metrics.rows;
+      glCanvas.style.imageRendering = metrics.isNative ? 'auto' : 'pixelated';
 
       if (glCanvas.width !== targetW || glCanvas.height !== targetH) {
         glCanvas.width = targetW;
@@ -902,14 +1420,15 @@ export function QuakeFPSMode({
       if (hudCanvas.width !== hostW || hudCanvas.height !== hostH) {
         hudCanvas.width = hostW;
         hudCanvas.height = hostH;
+        drawCrosshair(hudCtx, hostW, hostH);
       }
 
-      // Keyboard turn fallback
       if (keys.has('ArrowLeft')) player.yaw = (player.yaw - 2.1 * dt + Math.PI * 2) % (Math.PI * 2);
       if (keys.has('ArrowRight')) player.yaw = (player.yaw + 2.1 * dt + Math.PI * 2) % (Math.PI * 2);
 
-      // Quake 1 movement vectors (X = East, Y = North)
-      const fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+      const fwd =
+        (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) -
+        (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
       const strafe = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
       const cy = Math.cos(player.yaw);
       const sy = Math.sin(player.yaw);
@@ -921,7 +1440,7 @@ export function QuakeFPSMode({
         wishY /= wishLen;
       }
 
-      const maxSpeed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 18.5 : 11.5; // ~320 Quake ups
+      const maxSpeed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 18.5 : 11.5;
 
       if (world) {
         if (flyRef.current) {
@@ -935,7 +1454,6 @@ export function QuakeFPSMode({
           player.z = Math.max(world.sampleRelHeight(player.x, player.y) + 0.5, player.z + player.vz * dt);
           player.onGround = false;
         } else {
-          // Ground friction
           if (player.onGround) {
             const speed = Math.hypot(player.vx, player.vy);
             if (speed > 0.05) {
@@ -947,7 +1465,6 @@ export function QuakeFPSMode({
               player.vx = 0;
               player.vy = 0;
             }
-            // PM_Accelerate
             const curSpeed = player.vx * wishX + player.vy * wishY;
             const addSpeed = maxSpeed - curSpeed;
             if (addSpeed > 0 && wishLen > 0) {
@@ -956,11 +1473,10 @@ export function QuakeFPSMode({
               player.vy += accel * wishY;
             }
             if (keys.has('Space')) {
-              player.vz = 8.4; // Classic Quake 270 ups jump
+              player.vz = 8.4;
               player.onGround = false;
             }
           } else {
-            // Authentic Quake PM_AirAccelerate (enables bunnyhopping & air-strafing!)
             const wishAirSpd = Math.min(maxSpeed, 2.4);
             const curSpeed = player.vx * wishX + player.vy * wishY;
             const addSpeed = wishAirSpd - curSpeed;
@@ -969,22 +1485,16 @@ export function QuakeFPSMode({
               player.vx += accel * wishX;
               player.vy += accel * wishY;
             }
-            player.vz -= 22.5 * dt; // sv_gravity 800
+            player.vz -= 22.5 * dt;
           }
 
-          // Slide collision against buildings along X and Y independently
           const nx = player.x + player.vx * dt;
-          if (!isSolidAt(world, nx, player.y, player.z)) {
-            player.x = nx;
-          } else {
-            player.vx = 0;
-          }
+          if (!isSolidAt(world, nx, player.y, player.z)) player.x = nx;
+          else player.vx = 0;
+
           const ny = player.y + player.vy * dt;
-          if (!isSolidAt(world, player.x, ny, player.z)) {
-            player.y = ny;
-          } else {
-            player.vy = 0;
-          }
+          if (!isSolidAt(world, player.x, ny, player.z)) player.y = ny;
+          else player.vy = 0;
 
           player.z += player.vz * dt;
           const floorZ = getFloorAt(world, player.x, player.y, player.z);
@@ -993,14 +1503,13 @@ export function QuakeFPSMode({
             player.vz = 0;
             player.onGround = true;
           } else if (player.onGround && player.z - floorZ < 1.2) {
-            // Smooth stair / slope downhill hug
             player.z = floorZ;
           } else {
             player.onGround = false;
           }
         }
 
-        // Update rockets & rocket-jump splash impulse
+        // Update rockets & rocket-jump splash + fireballs
         for (let i = rockets.length - 1; i >= 0; i--) {
           const r = rockets[i];
           r.x += r.vx * dt;
@@ -1023,11 +1532,15 @@ export function QuakeFPSMode({
               player.onGround = false;
             }
             player.flash = Math.max(player.flash, 0.9);
+            explosions.push({ x: r.x, y: r.y, z: r.z, life: 1.0 });
             rockets.splice(i, 1);
           }
         }
+        for (let i = explosions.length - 1; i >= 0; i--) {
+          explosions[i].life -= dt * 2.8;
+          if (explosions[i].life <= 0) explosions.splice(i, 1);
+        }
 
-        // Continuously stream new OSM + DEM chunk when approaching chunk edge (>145m from origin)
         if (!streamingChunk && Math.hypot(player.x, player.y) > 145) {
           const [lng, lat] = world.localToLngLat(player.x, player.y);
           void loadChunkAt(lng, lat, true);
@@ -1046,33 +1559,35 @@ export function QuakeFPSMode({
         player.bobPhase += dt * (7.5 + horizSpeed * 0.35);
       }
       player.recoil = Math.max(0, player.recoil - dt * 3.8);
-      player.flash = Math.max(0, player.flash - dt * 5.2);
+      player.flash = Math.max(0, player.flash - dt * 5.0);
 
       // Render WebGL Scene
       gl.viewport(0, 0, targetW, targetH);
-      gl.clearColor(0.18, 0.14, 0.13, 1);
+      gl.clearColor(0.08, 0.06, 0.08, 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
       const tint = getAdapterTint(displayModeRef.current);
+      const aspect = targetW / Math.max(1, targetH);
 
-      // Pass 1: Scrolling Quake Sky
+      // Pass 1: Brooding Scrolling Quake 1 Storm Sky
       gl.disable(gl.DEPTH_TEST);
       gl.useProgram(skyProg);
       gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf);
-      const skyPosLoc = gl.getAttribLocation(skyProg, 'a_ndc');
-      gl.enableVertexAttribArray(skyPosLoc);
-      gl.vertexAttribPointer(skyPosLoc, 2, gl.FLOAT, false, 0, 0);
+      setActiveAttribs(skyAttribs);
+      if (skyLoc.a_ndc >= 0) {
+        gl.vertexAttribPointer(skyLoc.a_ndc, 2, gl.FLOAT, false, 0, 0);
+      }
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, skyTex);
-      gl.uniform1i(gl.getUniformLocation(skyProg, 'u_sky'), 0);
-      gl.uniform1f(gl.getUniformLocation(skyProg, 'u_yaw'), player.yaw);
-      gl.uniform1f(gl.getUniformLocation(skyProg, 'u_pitch'), player.pitch);
-      gl.uniform1f(gl.getUniformLocation(skyProg, 'u_time'), now * 0.001);
-      gl.uniform3fv(gl.getUniformLocation(skyProg, 'u_tint'), tint);
+      gl.uniform1i(skyLoc.u_sky, 0);
+      gl.uniform1f(skyLoc.u_yaw, player.yaw);
+      gl.uniform1f(skyLoc.u_pitch, player.pitch);
+      gl.uniform1f(skyLoc.u_time, now * 0.001);
+      gl.uniform3fv(skyLoc.u_tint, tint);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-      // Pass 2: 3D DEM Terrain + Quake-Textured OSM Buildings
-      if (worldVertCount > 0) {
+      // Pass 2: 3D Shadow-Mapped & Torch-Lit Quake World + Flying Rockets / Explosions
+      if (world && worldVertCount > 0 && lightMapTex) {
         gl.enable(gl.DEPTH_TEST);
         gl.useProgram(worldProg);
         const eyeBob = player.onGround ? Math.sin(player.bobPhase) * 0.11 * Math.min(1, horizSpeed / 8) : 0;
@@ -1082,50 +1597,97 @@ export function QuakeFPSMode({
           player.z + 1.75 + eyeBob,
           player.yaw,
           player.pitch,
-          targetW / Math.max(1, targetH)
+          aspect
         );
-        gl.uniformMatrix4fv(gl.getUniformLocation(worldProg, 'u_mvp'), false, mvp);
+        gl.uniformMatrix4fv(worldLoc.u_mvp, false, mvp);
+
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, atlasTex);
-        gl.uniform1i(gl.getUniformLocation(worldProg, 'u_atlas'), 0);
-        gl.uniform1f(gl.getUniformLocation(worldProg, 'u_time'), now * 0.001);
-        gl.uniform1f(gl.getUniformLocation(worldProg, 'u_flash'), player.flash);
-        gl.uniform3f(
-          gl.getUniformLocation(worldProg, 'u_fogColor'),
-          0.22 * tint[0],
-          0.17 * tint[1],
-          0.15 * tint[2]
-        );
-        gl.uniform3fv(gl.getUniformLocation(worldProg, 'u_tint'), tint);
+        gl.uniform1i(worldLoc.u_atlas, 0);
 
-        gl.bindBuffer(gl.ARRAY_BUFFER, worldBuf);
-        const stride = 7 * 4;
-        const aPos = gl.getAttribLocation(worldProg, 'a_pos');
-        const aUv = gl.getAttribLocation(worldProg, 'a_uv');
-        const aTex = gl.getAttribLocation(worldProg, 'a_tex');
-        const aShade = gl.getAttribLocation(worldProg, 'a_shade');
-        gl.enableVertexAttribArray(aPos);
-        gl.enableVertexAttribArray(aUv);
-        gl.enableVertexAttribArray(aTex);
-        gl.enableVertexAttribArray(aShade);
-        gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, stride, 0);
-        gl.vertexAttribPointer(aUv, 2, gl.FLOAT, false, stride, 12);
-        gl.vertexAttribPointer(aTex, 1, gl.FLOAT, false, stride, 20);
-        gl.vertexAttribPointer(aShade, 1, gl.FLOAT, false, stride, 24);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, lightMapTex);
+        gl.uniform1i(worldLoc.u_lightMap, 1);
+
+        // Dynamic light position (active explosion > flying rocket > player muzzle flash)
+        let dlx = player.x, dly = player.y, dlz = player.z + 1.6, dli = player.flash * 1.4;
+        if (explosions.length > 0) {
+          const ex = explosions[explosions.length - 1];
+          dlx = ex.x; dly = ex.y; dlz = ex.z; dli = ex.life * 2.8;
+        } else if (rockets.length > 0) {
+          const rk = rockets[rockets.length - 1];
+          dlx = rk.x; dly = rk.y; dlz = rk.z; dli = 1.6;
+        }
+
+        gl.uniform1f(worldLoc.u_radiusM, world.radiusM);
+        gl.uniform1f(worldLoc.u_time, now * 0.001);
+        gl.uniform1f(worldLoc.u_flash, player.flash);
+        gl.uniform3f(worldLoc.u_dynLightPos, dlx, dly, dlz);
+        gl.uniform1f(worldLoc.u_dynLightIntensity, dli);
+        gl.uniform3f(
+          worldLoc.u_fogColor,
+          0.11 * tint[0],
+          0.08 * tint[1],
+          0.11 * tint[2]
+        );
+        gl.uniform3fv(worldLoc.u_tint, tint);
+
+        const stride = VERT_FLOATS * 4;
+        const bindWorldAttrs = (buf: WebGLBuffer) => {
+          gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+          setActiveAttribs(worldAttribs);
+          if (worldLoc.a_pos >= 0) gl.vertexAttribPointer(worldLoc.a_pos, 3, gl.FLOAT, false, stride, 0);
+          if (worldLoc.a_uv >= 0) gl.vertexAttribPointer(worldLoc.a_uv, 2, gl.FLOAT, false, stride, 12);
+          if (worldLoc.a_tex >= 0) gl.vertexAttribPointer(worldLoc.a_tex, 1, gl.FLOAT, false, stride, 20);
+          if (worldLoc.a_shade >= 0) gl.vertexAttribPointer(worldLoc.a_shade, 1, gl.FLOAT, false, stride, 24);
+          if (worldLoc.a_relH >= 0) gl.vertexAttribPointer(worldLoc.a_relH, 1, gl.FLOAT, false, stride, 28);
+        };
+
+        bindWorldAttrs(worldBuf);
         gl.drawArrays(gl.TRIANGLES, 0, worldVertCount);
+
+        // Flying glowing rockets + fireball explosions
+        if (rockets.length > 0 || explosions.length > 0) {
+          const fxVerts: number[] = [];
+          for (const rk of rockets) {
+            appendGlowingCube(fxVerts, rk.x, rk.y, rk.z, 0.32, 0.95);
+          }
+          for (const ex of explosions) {
+            appendGlowingCube(fxVerts, ex.x, ex.y, ex.z, 0.8 + (1 - ex.life) * 2.8, ex.life);
+          }
+          if (fxVerts.length > 0) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, fxBuf);
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(fxVerts), gl.DYNAMIC_DRAW);
+            bindWorldAttrs(fxBuf);
+            gl.drawArrays(gl.TRIANGLES, 0, fxVerts.length / VERT_FLOATS);
+          }
+        }
       }
 
-      // Pass 3: Crosshair & Quake Weapon Viewmodel
-      drawWeaponOverlay(
-        hudCtx,
-        hostW,
-        hostH,
-        Math.cos(player.bobPhase * 0.5) * 9 * Math.min(1, horizSpeed / 8),
-        Math.abs(Math.sin(player.bobPhase * 0.5)) * 7 * Math.min(1, horizSpeed / 8),
-        player.recoil,
-        player.flash,
-        weaponRef.current
-      );
+      // Pass 3: Real Lit 3D WebGL Weapon Viewmodel
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.DEPTH_TEST);
+      gl.useProgram(weapProg);
+      const weapProj = mat4Perspective((62 * Math.PI) / 180, aspect, 0.05, 10);
+      const bobScale = Math.min(1, horizSpeed / 8);
+      const wx = Math.cos(player.bobPhase * 0.5) * 0.018 * bobScale;
+      const wy = -Math.abs(Math.sin(player.bobPhase * 0.5)) * 0.014 * bobScale - player.recoil * 0.035;
+      const wz = player.recoil * 0.14;
+      gl.uniformMatrix4fv(weapLoc.u_proj, false, weapProj);
+      gl.uniform3f(weapLoc.u_offset, wx, wy, wz);
+      gl.uniform1f(weapLoc.u_flash, player.flash);
+      gl.uniform1f(weapLoc.u_ambient, 0.45);
+      gl.uniform3fv(weapLoc.u_tint, tint);
+
+      const isRocket = weaponRef.current === 'rocket';
+      const wBuf = isRocket ? rocketWeapBuf : shotgunWeapBuf;
+      const wCount = (isRocket ? rocketWeapVerts.length : shotgunWeapVerts.length) / 9;
+      gl.bindBuffer(gl.ARRAY_BUFFER, wBuf);
+      setActiveAttribs(weapAttribs);
+      if (weapLoc.a_pos >= 0) gl.vertexAttribPointer(weapLoc.a_pos, 3, gl.FLOAT, false, 36, 0);
+      if (weapLoc.a_norm >= 0) gl.vertexAttribPointer(weapLoc.a_norm, 3, gl.FLOAT, false, 36, 12);
+      if (weapLoc.a_col >= 0) gl.vertexAttribPointer(weapLoc.a_col, 3, gl.FLOAT, false, 36, 24);
+      gl.drawArrays(gl.TRIANGLES, 0, wCount);
 
       uiTick += dt;
       if (uiTick > 0.1 && world) {
@@ -1165,15 +1727,19 @@ export function QuakeFPSMode({
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
       glCanvas.removeEventListener('mousedown', onMouseDown);
-      document.removeEventListener('pointerlockchange', onPointerLockChange);
       if (document.pointerLockElement === glCanvas) {
         document.exitPointerLock?.();
       }
       gl.deleteTexture(atlasTex);
       gl.deleteTexture(skyTex);
+      if (lightMapTex) gl.deleteTexture(lightMapTex);
       gl.deleteBuffer(worldBuf);
+      gl.deleteBuffer(fxBuf);
       gl.deleteBuffer(skyBuf);
+      gl.deleteBuffer(rocketWeapBuf);
+      gl.deleteBuffer(shotgunWeapBuf);
       gl.deleteProgram(worldProg);
+      gl.deleteProgram(weapProg);
       gl.deleteProgram(skyProg);
     };
   }, [mapRef]);
@@ -1191,33 +1757,28 @@ export function QuakeFPSMode({
         <div className="game-top-actions">
           <button
             type="button"
-            className={`btn btn-sm ${flyMode ? 'btn-primary' : ''}`}
+            className={`game-btn${flyMode ? ' active' : ''}`}
             onClick={() => setFlyMode((v) => !v)}
           >
             {flyMode ? 'FLY: ON' : 'FLY: OFF'}
           </button>
           <button
             type="button"
-            className="btn btn-sm"
+            className="game-btn"
             onClick={() => setWeapon((w) => (w === 'rocket' ? 'shotgun' : 'rocket'))}
           >
             {weapon === 'rocket' ? '1:ROCKET' : '2:SHOTGUN'}
           </button>
-          <button type="button" className="btn btn-sm" onClick={onOpenDrawer}>
+          <button type="button" className="game-btn" onClick={onOpenDrawer}>
             MENU
           </button>
-          <button type="button" className="btn btn-sm" onClick={onExit}>
-            EXIT
+          <button type="button" className="game-btn" onClick={onExit}>
+            EXIT 2D
           </button>
         </div>
       </div>
 
       {loading && <div className="game-center-banner">BUILDING OSM + DEM TERRAIN...</div>}
-      {!loading && !pointerLocked && (
-        <div className="game-hint-banner">
-          CLICK VIEW FOR MOUSELOOK · WASD MOVE · SPACE JUMP · CLICK FIRE · F FLY
-        </div>
-      )}
 
       <div className="quake-sbar" aria-label="Quake status bar">
         <div className="quake-sbar-cell">
