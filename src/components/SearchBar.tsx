@@ -265,6 +265,8 @@ export function SearchBar({
           <PixelIcon name="search" size={16} color="var(--text-muted)" />
 
           <input
+            id="map-search-input"
+            name="q"
             className="search-input"
             type="search"
             value={query}

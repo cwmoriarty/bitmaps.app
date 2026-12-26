@@ -257,45 +257,98 @@ input[type='search']::-webkit-search-results-decoration {
   letter-spacing: 0px;
 }
 
-/* 3. ARC/INFO (1991 ESRI ARC/INFO Workstation UNIX X11 / Tektronix 4105 Wireframe Terminal) */
+/* 3. ARC/INFO (1991 ESRI ARC/INFO Workstation UNIX X11 / OSF/Motif + Tektronix 4105) */
 .app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] {
   --accent: #ff00ff;
   --accent-hover: #ffff00;
   --accent-tint: #002424;
   --on-accent: #000000;
-  --surface: #000000;
-  --surface-solid: #000000;
+  --surface: #344248;
+  --surface-solid: #243035;
   --surface-muted: #000000;
-  --bevel-light: #00ffff;
-  --bevel-dark: #00ffff;
-  --bevel-mid: #008888;
+  --bevel-light: #7c96a2;
+  --bevel-dark: #10171a;
+  --bevel-mid: #4e626b;
   --border: #00ffff;
   --text: #00ff00;
   --text-muted: #00cccc;
-  --shadow: none;
+  --shadow: 3px 3px 0 #000000;
 }
 
 .app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .search-bar,
 .app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .search-results,
 .app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .floating-panel,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .drawer,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .icon-btn,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .btn,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .mode-tab,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .search-input,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .text-input,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .route-input-row,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .list-card,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .maplibregl-ctrl-group {
-  border: var(--px) solid #00ffff !important;
-  box-shadow: none !important;
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .drawer {
+  background: #344248;
+  color: #e6f4f1;
+  border: 2px solid;
+  border-color: #7c96a2 #10171a #10171a #7c96a2;
+  box-shadow: inset 1px 1px 0 #4e626b, inset -1px -1px 0 #1c262b, 3px 3px 0 #000000;
 }
 
 .app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .panel-header,
 .app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .drawer-header {
+  margin: 2px 2px 0;
+  padding: 4px 6px;
+  background: #1f5c66;
+  color: #ffff00;
+  border: 1px solid;
+  border-color: #6ab0bc #0c2c33 #0c2c33 #6ab0bc;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .props-sheet-frame,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .search-input,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .text-input,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .route-input-row,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .list-card {
+  background: #000000;
+  color: #00ff00;
+  border: 2px solid;
+  border-color: #10171a #7c96a2 #7c96a2 #10171a;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .props-group {
+  background: #000000;
+  border: 1px solid #00aaaa;
+  box-shadow: none;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .props-legend {
+  background: #000000;
+  color: #00ffff;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .btn,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .icon-btn,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .mode-tab {
+  background: #2b383e;
+  color: #00ff00;
+  border: 2px solid;
+  border-color: #7c96a2 #10171a #10171a #7c96a2;
+  box-shadow: none;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .mode-tab.active,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .btn-primary {
+  background: #005566;
+  color: #ffff00;
+  border-color: #10171a #7c96a2 #7c96a2 #10171a;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .props-tab {
+  background: #243035;
+  color: #00cccc;
+  border: 2px solid;
+  border-color: #7c96a2 #10171a transparent #7c96a2;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .props-tab[aria-selected='true'] {
   background: #000000;
   color: #ffff00;
-  border-bottom: var(--px) solid #ff00ff;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .props-tab[aria-selected='true']::after {
+  background: #000000;
 }
 
 /* 4. WEB MAPS 05 (2005 Slippy Web Maps Beta) */
@@ -2011,38 +2064,88 @@ input[type='search']::-webkit-search-results-decoration {
   flex-direction: column;
 }
 
+.win95-caption-btn {
+  width: 22px;
+  height: 20px;
+}
+
 .props-tab-strip {
   display: flex;
   align-items: flex-end;
   gap: 2px;
   padding: 8px 10px 0;
   background: var(--surface);
-  border-bottom: var(--px) solid var(--bevel-light);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.props-tab-strip::-webkit-scrollbar {
+  display: none;
 }
 
 .props-tab {
   position: relative;
-  bottom: calc(var(--px) * -1);
+  flex: none;
+  margin-top: 2px;
   padding: 5px 12px 6px;
   background: var(--surface-muted);
   color: var(--text-muted);
   border-top: var(--px) solid var(--bevel-light);
   border-left: var(--px) solid var(--bevel-light);
   border-right: var(--px) solid var(--bevel-dark);
-  border-bottom: var(--px) solid var(--bevel-light);
+  border-bottom: none;
   font-family: inherit;
   font-size: var(--ui-font-size);
   line-height: 1.1;
   cursor: pointer;
 }
 
-.props-tab.active {
+.props-tab[aria-selected='true'] {
   background: var(--surface);
   color: var(--text);
-  padding-top: 7px;
-  padding-bottom: 7px;
-  border-bottom-color: var(--surface);
-  z-index: 2;
+  z-index: 3;
+}
+
+/* Visual raised cap & bottom seam cover without shifting tab dimensions */
+.props-tab[aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  inset: -2px -1px auto -1px;
+  height: 2px;
+  border-top: var(--px) solid var(--bevel-light);
+  border-left: var(--px) solid var(--bevel-light);
+  border-right: var(--px) solid var(--bevel-dark);
+  background: var(--surface);
+  pointer-events: none;
+}
+
+.props-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 3px;
+  background: var(--surface);
+  pointer-events: none;
+}
+
+.props-tab:focus-visible {
+  outline: 1px dotted var(--accent);
+  outline-offset: -3px;
+}
+
+.props-sheet-frame {
+  flex: 1;
+  min-height: 0;
+  margin: 0 8px;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-top: var(--px) solid var(--bevel-light);
+  border-left: var(--px) solid var(--bevel-light);
+  border-right: var(--px) solid var(--bevel-dark);
+  border-bottom: var(--px) solid var(--bevel-dark);
 }
 
 .props-sheet-body {
@@ -2127,14 +2230,15 @@ input[type='search']::-webkit-search-results-decoration {
   display: flex;
   justify-content: flex-end;
   gap: 6px;
-  padding: 8px 10px;
+  padding: 8px 10px 10px;
   background: var(--surface);
-  border-top: var(--px) solid var(--bevel-dark);
 }
 
-.props-ok-btn {
-  min-width: 78px;
+.props-ok-btn,
+.props-cancel-btn {
+  min-width: 76px;
   justify-content: center;
+  text-transform: none;
 }
 
 /* Global CRT scanline overlay (active across native, drafting, and 3D modes when CRT scanlines is enabled) */
@@ -3118,6 +3222,626 @@ input[type='search']::-webkit-search-results-decoration {
   height: 112px;
   border: 1px solid #3c444c;
   image-rendering: pixelated;
+}
+
+/* ==========================================================================
+   Authentic Classic OS Chrome Variants
+   1) Windows 95 / NT 4.0 Display Properties & Classic Silver Toolbars
+   2) Macintosh System 6/7 1-Bit Pinstripe Windows
+   3) MS-DOS EDIT.COM / QBASIC Double-Frame TUI Windows
+   ========================================================================== */
+
+/* --- 1. Windows 95 / NT 4.0 Classic Desktop Chrome --- */
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  :is(.win95-props-dialog, .floating-panel, .search-bar, .search-results, .compass-rose-btn, .pixel-zoom-btn) {
+  color-scheme: only light;
+  --surface: #c0c0c0;
+  --surface-solid: #c0c0c0;
+  --surface-muted: #ffffff;
+  --accent: #000080;
+  --accent-hover: #1034a6;
+  --accent-tint: #dcdcdc;
+  --on-accent: #ffffff;
+  --bevel-light: #ffffff;
+  --bevel-dark: #808080;
+  --bevel-mid: #808080;
+  --border: #000000;
+  --text: #000000;
+  --text-muted: #404040;
+  background: #c0c0c0;
+  color: #000000;
+  border: 1px solid;
+  border-color: #dfdfdf #000000 #000000 #dfdfdf;
+  box-shadow:
+    inset 1px 1px 0 #ffffff,
+    inset -1px -1px 0 #808080,
+    2px 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  :is(.drawer-header, .panel-header) {
+  margin: 3px 3px 0;
+  padding: 3px 4px 3px 6px;
+  background: #000080;
+  color: #ffffff;
+  border: none;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  .brand-mark {
+  text-transform: none;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  :is(.win95-caption-btn, .panel-header .icon-btn) {
+  width: 20px;
+  height: 18px;
+  background: #c0c0c0;
+  color: #000000;
+  border: 1px solid;
+  border-color: #ffffff #000000 #000000 #ffffff;
+  box-shadow:
+    inset 1px 1px 0 #dfdfdf,
+    inset -1px -1px 0 #808080;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  .props-tab-strip {
+  padding: 10px 8px 0;
+  background: #c0c0c0;
+  gap: 0;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  .props-tab {
+  background: #c0c0c0;
+  color: #000000;
+  padding: 4px 12px 5px;
+  border-top-left-radius: 3px;
+  border-top-right-radius: 3px;
+  border-top: 1px solid #ffffff;
+  border-left: 1px solid #ffffff;
+  border-right: 1px solid #000000;
+  border-bottom: none;
+  box-shadow:
+    inset 1px 1px 0 #dfdfdf,
+    inset -1px 0 0 #808080;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  .props-tab[aria-selected='true']::before {
+  border-top-left-radius: 3px;
+  border-top-right-radius: 3px;
+  border-top: 1px solid #ffffff;
+  border-left: 1px solid #ffffff;
+  border-right: 1px solid #000000;
+  box-shadow: inset -1px 0 0 #808080;
+  background: #c0c0c0;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  .props-tab[aria-selected='true']::after {
+  left: 1px;
+  right: 1px;
+  background: #c0c0c0;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  .props-sheet-frame {
+  margin: 0 8px;
+  background: #c0c0c0;
+  border: 1px solid;
+  border-color: #ffffff #000000 #000000 #ffffff;
+  box-shadow:
+    inset 1px 1px 0 #dfdfdf,
+    inset -1px -1px 0 #808080;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  .props-group {
+  background: transparent;
+  border: 1px solid #808080;
+  box-shadow:
+    inset 1px 1px 0 #ffffff,
+    1px 1px 0 #ffffff;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  .props-legend {
+  background: #c0c0c0;
+  color: #000000;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  :is(.search-input, .text-input, .route-input-row, .list-card, .maneuver-list, .route-summary) {
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid;
+  border-color: #808080 #ffffff #ffffff #808080;
+  box-shadow:
+    inset 1px 1px 0 #000000,
+    inset -1px -1px 0 #dfdfdf;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  .vintage-check-box {
+  width: 13px;
+  height: 13px;
+  background: #ffffff;
+  border: 1px solid;
+  border-color: #808080 #ffffff #ffffff #808080;
+  box-shadow:
+    inset 1px 1px 0 #000000,
+    inset -1px -1px 0 #dfdfdf;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  .vintage-check input:checked + .vintage-check-box::after {
+  border-left-color: #000000;
+  border-bottom-color: #000000;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  :is(.btn, .icon-btn, .mode-tab) {
+  background: #c0c0c0;
+  color: #000000;
+  border: 1px solid;
+  border-color: #ffffff #000000 #000000 #ffffff;
+  box-shadow:
+    inset 1px 1px 0 #dfdfdf,
+    inset -1px -1px 0 #808080;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  :is(.btn, .icon-btn, .mode-tab):hover {
+  background: #d0d0d0;
+  color: #000000;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  :is(.btn, .icon-btn, .mode-tab):active {
+  border-color: #000000 #ffffff #ffffff #000000;
+  box-shadow: inset 1px 1px 0 #808080;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  .mode-tab.active {
+  background: #000080;
+  color: #ffffff;
+  border-color: #000000 #ffffff #ffffff #000000;
+  box-shadow: inset 1px 1px 0 #000040;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  .btn-primary:not(.props-ok-btn) {
+  background: #000080;
+  color: #ffffff;
+  border-color: #ffffff #000000 #000000 #ffffff;
+  box-shadow:
+    inset 1px 1px 0 #4a66c0,
+    inset -1px -1px 0 #000040;
+}
+
+/* Iconic Win95 default OK button with bold 1px black outer frame */
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  .props-ok-btn {
+  background: #c0c0c0;
+  color: #000000;
+  border: 1px solid;
+  border-color: #ffffff #000000 #000000 #ffffff;
+  outline: 1px solid #000000;
+  box-shadow:
+    inset 1px 1px 0 #dfdfdf,
+    inset -1px -1px 0 #808080;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+    [data-mode='tiger'],
+    [data-mode='topo'],
+    [data-mode='streetatlas'],
+    [data-mode='pmtiles'],
+    [data-mode='flightsim'],
+    [data-mode='quake1'],
+    [data-mode='quakefps'],
+    [data-mode='doom1'],
+    [data-mode='simcity2000']
+  )
+  .props-footer {
+  padding: 8px 8px 10px;
+  background: #c0c0c0;
+}
+
+/* --- 2. Macintosh System 6 / System 7 Classic 1-Bit Chrome --- */
+.app-shell[data-display='mac1bit']
+  :is(.win95-props-dialog, .floating-panel, .search-bar, .search-results, .compass-rose-btn, .pixel-zoom-btn) {
+  color-scheme: only light;
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid #000000;
+  box-shadow: 2px 2px 0 #000000;
+}
+
+.app-shell[data-display='mac1bit'] :is(.drawer-header, .panel-header) {
+  position: relative;
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 4px 6px;
+  background-color: #ffffff;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    #000000 0px,
+    #000000 1px,
+    #ffffff 1px,
+    #ffffff 2px
+  );
+  background-origin: content-box;
+  background-clip: content-box;
+  color: #000000;
+  border-bottom: 1px solid #000000;
+}
+
+.app-shell[data-display='mac1bit'] :is(.drawer-header .brand-mark, .panel-header > div) {
+  margin: 0 auto;
+  padding: 0 8px;
+  background: #ffffff;
+  color: #000000;
+  text-transform: none;
+}
+
+/* Iconic Mac left-aligned 11x11 square close box */
+.app-shell[data-display='mac1bit'] :is(.win95-caption-btn, .panel-header .icon-btn) {
+  width: 13px;
+  height: 13px;
+  background: #ffffff;
+  color: transparent;
+  border: 1px solid #000000;
+  outline: 2px solid #ffffff;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+.app-shell[data-display='mac1bit'] :is(.win95-caption-btn, .panel-header .icon-btn) svg {
+  opacity: 0;
+}
+
+.app-shell[data-display='mac1bit'] :is(.win95-caption-btn, .panel-header .icon-btn):active {
+  background: #000000;
+}
+
+.app-shell[data-display='mac1bit'] .props-tab-strip {
+  padding: 8px 8px 0;
+  background: #ffffff;
+}
+
+.app-shell[data-display='mac1bit'] .props-tab {
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid #000000;
+  border-bottom: none;
+  border-top-left-radius: 4px;
+  border-top-right-radius: 4px;
+}
+
+.app-shell[data-display='mac1bit'] .props-tab[aria-selected='true'] {
+  background: #000000;
+  color: #ffffff;
+}
+
+.app-shell[data-display='mac1bit'] .props-tab[aria-selected='true']::before,
+.app-shell[data-display='mac1bit'] .props-tab[aria-selected='true']::after {
+  display: none;
+}
+
+.app-shell[data-display='mac1bit'] .props-sheet-frame,
+.app-shell[data-display='mac1bit'] .props-group {
+  background: #ffffff;
+  border: 1px solid #000000;
+  box-shadow: none;
+}
+
+.app-shell[data-display='mac1bit'] :is(.btn, .mode-tab, .icon-btn:not(.win95-caption-btn)) {
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid #000000;
+  border-radius: 4px;
+  box-shadow: none;
+}
+
+.app-shell[data-display='mac1bit'] :is(.mode-tab.active, .btn:active, .icon-btn.active) {
+  background: #000000;
+  color: #ffffff;
+}
+
+/* Iconic Classic Mac double-ring default OK button */
+.app-shell[data-display='mac1bit'] button.btn.props-ok-btn {
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid #000000;
+  border-radius: 5px;
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 0 4px #000000;
+  margin-right: 5px;
+}
+
+.app-shell[data-display='mac1bit'] .vintage-check-box {
+  background: #ffffff;
+  border: 1px solid #000000;
+}
+
+.app-shell[data-display='mac1bit'] .vintage-check input:checked + .vintage-check-box::after {
+  border-left-color: #000000;
+  border-bottom-color: #000000;
+}
+
+/* --- 3. MS-DOS EDIT.COM / QBASIC Double-Frame TUI Chrome --- */
+.app-shell[data-display='ega'] :is(.win95-props-dialog, .floating-panel, .search-bar, .search-results) {
+  background: #0000aa;
+  color: #ffffff;
+  border: 3px double #ffffff;
+  box-shadow: 8px 8px 0 #000000;
+}
+
+.app-shell[data-display='ega'] :is(.drawer-header, .panel-header) {
+  background: #aaaaaa;
+  color: #000000;
+  border-bottom: 2px solid #000000;
+}
+
+.app-shell[data-display='ega'] :is(.win95-caption-btn, .panel-header .icon-btn) {
+  background: #0000aa;
+  color: #55ff55;
+  border: 1px solid #000000;
+  box-shadow: none;
+}
+
+.app-shell[data-display='ega'] .props-sheet-frame,
+.app-shell[data-display='ega'] .props-group {
+  background: #0000aa;
+  border: 2px solid #55ffff;
+  box-shadow: none;
+}
+
+.app-shell[data-display='ega'] .props-legend {
+  background: #0000aa;
+  color: #ffff55;
+}
+
+.app-shell[data-display='ega'] :is(.btn, .mode-tab, .icon-btn:not(.win95-caption-btn)) {
+  background: #aaaaaa;
+  color: #000000;
+  border: 1px solid #ffffff;
+  box-shadow: 3px 3px 0 #000000;
+}
+
+.app-shell[data-display='ega'] :is(.mode-tab.active, .props-ok-btn, .btn-primary) {
+  background: #00aaaa;
+  color: #ffffff;
+  border: 1px solid #55ffff;
+  box-shadow: 3px 3px 0 #000000;
+}
+
+.app-shell[data-display='ega'] .props-tab {
+  background: #000000;
+  color: #aaaaaa;
+  border: 2px solid #55ffff;
+  border-bottom: none;
+}
+
+.app-shell[data-display='ega'] .props-tab[aria-selected='true'] {
+  background: #0000aa;
+  color: #ffff55;
+}
+
+.app-shell[data-display='ega'] .props-tab[aria-selected='true']::after {
+  background: #0000aa;
+}
+
+.app-shell:is([data-display='cga'], [data-display='cgarg'])
+  :is(.win95-props-dialog, .floating-panel, .search-bar, .search-results) {
+  border: 3px double var(--bevel-light);
+  box-shadow: 6px 6px 0 var(--bevel-dark);
 }
 
 @media (max-width: 640px) {

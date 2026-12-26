@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { isFirebaseConfigured } from '../lib/firebase';
 import type { ColorScheme } from '../lib/theme';
@@ -62,32 +62,45 @@ function tagIcon(tag: SavedPlaceTag) {
 }
 
 const SUITE_TITLES: Record<MapStylePreset, string> = {
-  tiger: 'Display Properties — TIGER 90',
-  topo: 'Display Properties — TOPO 3DEP',
-  encarta98: 'ENCARTA 98 ATLAS',
-  arcinfo: 'ARC/INFO X11',
-  webmaps2005: 'WEB MAPS 2005',
-  streetatlas: 'CD-ROM ATLAS 95',
+  tiger: 'Display Properties',
+  topo: 'Display Properties — TOPO',
+  encarta98: 'Encarta 98 World Atlas',
+  arcinfo: 'ARC/INFO — X11 Workstation',
+  webmaps2005: 'Web Maps 2005',
+  streetatlas: 'Atlas 95 — Properties',
   atlas86: '8-BIT ATLAS 86',
   indash99: 'IN-DASH GPS 99',
-  parchment: 'TABULA // PARCHMENT',
-  watercolor: 'INK & WATERCOLOR',
-  blueprint: 'SHEET // BLUEPRINT',
-  woodcut: 'PLATE // WOODCUT',
+  parchment: 'Tabula — Parchment',
+  watercolor: 'Ink & Watercolor',
+  blueprint: 'Sheet — Blueprint',
+  woodcut: 'Plate — Woodcut',
   basic: 'BASIC // LPT1:',
-  flightsim: 'MS FLIGHT SIM 4.0',
-  battlehawks: 'BATTLEHAWKS 1942',
-  f15: 'F-15 SE III',
-  falcon4: 'FALCON 4.0',
+  flightsim: 'Flight Simulator 4.0',
+  battlehawks: 'Battlehawks 1942',
+  f15: 'F-15 Strike Eagle III',
+  falcon4: 'Falcon 4.0',
   owlfly2: 'OWL FLY II',
-  quakefps: 'QUAKE FPS // LIVE',
-  quake1: 'QUAKE 1 // WEBQUAKE',
-  doom1: 'DOOM 1 // SECTOR',
-  simcity2000: 'SIMCITY 2000 // ISO',
-  pmtiles: 'BITMAPS // PMTILES',
+  quakefps: 'Quake FPS',
+  quake1: 'Quake 1 — WebQuake',
+  doom1: 'DOOM 1',
+  simcity2000: 'SimCity 2000',
+  pmtiles: 'Display Properties — R2',
 };
 
 type DrawerTab = 'modes' | 'display' | 'places';
+
+interface SettingsSnapshot {
+  stylePreset: MapStylePreset;
+  displayMode: DisplayMode;
+  resolutionMode: ResolutionMode;
+  ansiMode: boolean;
+  crtScanlines: boolean;
+  showTrainStations: boolean;
+  showSlopeShading: boolean;
+  showContours: boolean;
+  pmtilesUrl: string;
+  colorScheme: ColorScheme;
+}
 
 export function SavedDrawer({
   open,
@@ -122,6 +135,45 @@ export function SavedDrawer({
   onToggleColorScheme,
 }: SavedDrawerProps) {
   const [activeTab, setActiveTab] = useState<DrawerTab>('modes');
+  const snapshotRef = useRef<SettingsSnapshot | null>(null);
+  const tabRefs = useRef<Partial<Record<DrawerTab, HTMLButtonElement | null>>>({});
+
+  // Capture initial settings when the dialog opens so Cancel genuinely reverts edits.
+  useEffect(() => {
+    if (open) {
+      snapshotRef.current = {
+        stylePreset,
+        displayMode,
+        resolutionMode,
+        ansiMode,
+        crtScanlines,
+        showTrainStations,
+        showSlopeShading,
+        showContours,
+        pmtilesUrl,
+        colorScheme,
+      };
+    }
+    // Intentionally snapshot only when `open` transitions to true
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const handleCancel = () => {
+    const snap = snapshotRef.current;
+    if (snap) {
+      if (snap.stylePreset !== stylePreset) onChangeStylePreset(snap.stylePreset);
+      if (snap.displayMode !== displayMode) onChangeDisplayMode(snap.displayMode);
+      if (snap.resolutionMode !== resolutionMode) onChangeResolutionMode(snap.resolutionMode);
+      if (snap.ansiMode !== ansiMode) onToggleAnsiMode();
+      if (snap.crtScanlines !== crtScanlines) onToggleCrtScanlines();
+      if (snap.showTrainStations !== showTrainStations) onToggleTrainStations();
+      if (snap.showSlopeShading !== showSlopeShading) onToggleSlopeShading();
+      if (snap.showContours !== showContours) onToggleContours();
+      if (snap.pmtilesUrl !== pmtilesUrl) onChangePmtilesUrl(snap.pmtilesUrl);
+      if (snap.colorScheme !== colorScheme) onToggleColorScheme();
+    }
+    onClose();
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -145,6 +197,26 @@ export function SavedDrawer({
   const isSimOrGame = isFlightSimPreset(stylePreset) || isInteractiveWorldPreset(stylePreset);
   const hasPlacesTab = isFirebaseConfigured || savedPlaces.length > 0 || recentSearches.length > 0;
   const effectiveTab: DrawerTab = activeTab === 'places' && !hasPlacesTab ? 'modes' : activeTab;
+  const visibleTabs: { id: DrawerTab; label: string }[] = [
+    { id: 'modes', label: 'Modes' },
+    { id: 'display', label: 'Display' },
+    ...(hasPlacesTab ? [{ id: 'places' as const, label: 'Places' }] : []),
+  ];
+
+  const handleTabListKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const idx = visibleTabs.findIndex((t) => t.id === effectiveTab);
+    if (idx < 0) return;
+    let nextIdx = idx;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % visibleTabs.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + visibleTabs.length) % visibleTabs.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = visibleTabs.length - 1;
+    else return;
+    e.preventDefault();
+    const nextTab = visibleTabs[nextIdx].id;
+    setActiveTab(nextTab);
+    tabRefs.current[nextTab]?.focus();
+  };
 
   return (
     <>
@@ -156,50 +228,57 @@ export function SavedDrawer({
               <WebMaps2005Logo />
             ) : (
               <>
-                <PixelIcon name="logo" size={16} />
+                <PixelIcon name="logo" size={14} />
                 <span>{SUITE_TITLES[stylePreset]}</span>
               </>
             )}
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
-            <PixelIcon name="close" size={16} />
+          <button
+            type="button"
+            className="icon-btn win95-caption-btn"
+            onClick={onClose}
+            aria-label="Close"
+            title="Close"
+          >
+            <PixelIcon name="close" size={12} />
           </button>
         </div>
 
         {/* Classic Windows 95 Display Properties property-sheet tabs */}
-        <div className="props-tab-strip" role="tablist" aria-label="Settings">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={effectiveTab === 'modes'}
-            className={`props-tab ${effectiveTab === 'modes' ? 'active' : ''}`}
-            onClick={() => setActiveTab('modes')}
-          >
-            Modes
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={effectiveTab === 'display'}
-            className={`props-tab ${effectiveTab === 'display' ? 'active' : ''}`}
-            onClick={() => setActiveTab('display')}
-          >
-            Display
-          </button>
-          {hasPlacesTab && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={effectiveTab === 'places'}
-              className={`props-tab ${effectiveTab === 'places' ? 'active' : ''}`}
-              onClick={() => setActiveTab('places')}
-            >
-              Places
-            </button>
-          )}
+        <div
+          className="props-tab-strip"
+          role="tablist"
+          aria-label="Settings"
+          onKeyDown={handleTabListKeyDown}
+        >
+          {visibleTabs.map((tab) => {
+            const selected = effectiveTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[tab.id] = el;
+                }}
+                id={`props-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                tabIndex={selected ? 0 : -1}
+                className={`props-tab ${selected ? 'active' : ''}`}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="drawer-body props-sheet-body">
+        <div className="props-sheet-frame">
+          <div
+            role="tabpanel"
+            aria-labelledby={`props-tab-${effectiveTab}`}
+            className="drawer-body props-sheet-body"
+          >
           {effectiveTab === 'modes' && (
             <>
               <fieldset className="props-group">
@@ -502,11 +581,15 @@ export function SavedDrawer({
               )}
             </>
           )}
+          </div>
         </div>
 
         <div className="props-footer">
           <button type="button" className="btn btn-primary btn-sm props-ok-btn" onClick={onClose}>
             OK
+          </button>
+          <button type="button" className="btn btn-sm props-cancel-btn" onClick={handleCancel}>
+            Cancel
           </button>
         </div>
       </aside>
