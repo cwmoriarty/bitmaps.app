@@ -4515,6 +4515,21 @@ input[type='search']::-webkit-search-results-decoration {
   padding-right: 260px;
 }
 
+/* --- USGS National Map Backcountry Stack (US Topo / Hybrid / 3DEP Relief) --- */
+.ws-usgs .ws-ribbon,
+.ws-usgs .ws-statusbar {
+  background: rgba(18, 28, 22, 0.9);
+  color: #edf3ee;
+  border: 1px solid #3c634d;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.ws-usgs .ws-btn.active {
+  background: #2d6a4f;
+  color: #ffffff;
+  border-color: #74c69d;
+}
+
 /* Lift .libleft above workstation status bars, CAD command dock, and quad collars before first interaction */
 .app-shell[data-mode='cad98'] .libleft {
   bottom: 92px;
@@ -4528,7 +4543,10 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='handheldgps'],
     [data-mode='vfrchart'],
     [data-mode='marineenc'],
-    [data-mode='topoquad']
+    [data-mode='topoquad'],
+    [data-mode='usgstopo'],
+    [data-mode='usgsimagery'],
+    [data-mode='usgsshaded']
   )
   .libleft {
   bottom: 36px;
@@ -4537,6 +4555,8 @@ input[type='search']::-webkit-search-results-decoration {
 /* Keep attribution crisp dark ink on light paper chart/atlas viewports even when OS is in dark mode */
 .app-shell:is(
     [data-mode='topoquad'],
+    [data-mode='usgstopo'],
+    [data-mode='usgsshaded'],
     [data-mode='vfrchart'],
     [data-mode='desktopgis'],
     [data-mode='webatlas98'],

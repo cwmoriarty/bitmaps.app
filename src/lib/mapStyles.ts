@@ -4,6 +4,12 @@ import type { ColorScheme } from './theme';
 
 const OPENFREEMAP_VECTOR_URL = 'https://tiles.openfreemap.org/planet';
 const OPENFREEMAP_GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
+const USGS_TOPO_TILES =
+  'https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}';
+const USGS_IMAGERY_TILES =
+  'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}';
+const USGS_SHADED_TILES =
+  'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}';
 
 let protocolRegistered = false;
 let protocolPromise: Promise<void> | null = null;
@@ -950,8 +956,8 @@ export function getEmulatorPalette(
         };
   }
 
-  // 10. Topo Quad 7.5' (Classic Topographic Paper Quadrangle — Woodland Green, Red Highways, Brown Contours)
-  if (preset === 'topoquad') {
+  // 10. Topo Quad 7.5' / USGS National Map (US Topo, Imagery Hybrid, 3DEP Shaded Relief)
+  if (preset === 'topoquad' || preset === 'usgstopo' || preset === 'usgsshaded') {
     return {
       bg: '#f7f3e3',
       water: '#a6d6ee',
@@ -968,7 +974,29 @@ export function getEmulatorPalette(
       label: '#1c1a16',
       subLabel: '#6b4822',
       labelHalo: '#f7f3e3',
-      routeLine: '#8a2be2',
+      routeLine: '#c92a2a',
+      routeCasing: '#ffffff',
+    };
+  }
+
+  if (preset === 'usgsimagery') {
+    return {
+      bg: '#101814',
+      water: '#0c2338',
+      waterLine: '#52b8e8',
+      park: '#1b3022',
+      boundary: '#ffd24c',
+      rail: '#d4dce0',
+      transit: '#52e0ff',
+      roadMinor: 'rgba(255, 255, 255, 0.78)',
+      roadMajor: '#ffe380',
+      roadMajorCasing: '#1a1406',
+      highway: '#ff922b',
+      highwayCasing: '#2b1200',
+      label: '#ffffff',
+      subLabel: '#ffe8a3',
+      labelHalo: '#080e0a',
+      routeLine: '#ff4f33',
       routeCasing: '#ffffff',
     };
   }
@@ -1230,6 +1258,8 @@ export function resolveMapStyle(
   // Flat 2D Mercator across all vintage cartography & hand-drawn modes (zero globe curvature)
   const projectionType = 'mercator' as const;
 
+  const isUsgsRaster =
+    preset === 'usgstopo' || preset === 'usgsimagery' || preset === 'usgsshaded';
   const layers: LayerSpecification[] = [
     {
       id: 'background',
@@ -1238,8 +1268,23 @@ export function resolveMapStyle(
     },
   ];
 
-  // Water: hollow wireframe polygon arcs in ARC/INFO & CGA; hard-edged solid fill (zero AA!) elsewhere
-  if (isWireframePlot) {
+  // Official public-domain USGS National Map raster basemaps (US Topo, Aerial Imagery, 3DEP Shaded Relief)
+  if (isUsgsRaster) {
+    layers.push({
+      id: 'usgs-basemap-raster',
+      type: 'raster',
+      source: 'usgs-basemap',
+      paint: {
+        'raster-opacity': 1,
+        'raster-fade-duration': 0,
+      },
+    });
+  }
+
+  // Water: hollow wireframe polygon arcs in ARC/INFO & CGA; skip opaque vector fills over USGS raster basemaps
+  if (preset === 'usgstopo' || preset === 'usgsimagery') {
+    // Keep USGS raster water/land untouched; vector roads/trails overlay cleanly on Hybrid
+  } else if (isWireframePlot) {
     layers.push({
       id: 'water-wireframe',
       type: 'line',
@@ -1426,21 +1471,25 @@ export function resolveMapStyle(
     });
   }
 
-  layers.push({
-    id: 'waterway-lines',
-    type: 'line',
-    source: 'openmaptiles',
-    'source-layer': 'waterway',
-    minzoom: 9,
-    layout: sharpLineLayout,
-    paint: {
-      'line-color': p.waterLine,
-      'line-width': pxW(1.08),
-    },
-  });
+  if (!isUsgsRaster) {
+    layers.push({
+      id: 'waterway-lines',
+      type: 'line',
+      source: 'openmaptiles',
+      'source-layer': 'waterway',
+      minzoom: 9,
+      layout: sharpLineLayout,
+      paint: {
+        'line-color': p.waterLine,
+        'line-width': pxW(1.08),
+      },
+    });
+  }
 
-  // Parks: wireframe arcs in ARC/INFO & XY Vector, omitted in 4-color CGA/Mono/Amber/TIGER, solid fill elsewhere
-  if (preset === 'arcinfo' || displayMode === 'xyvector') {
+  // Parks: wireframe arcs in ARC/INFO & XY Vector, omitted in 4-color CGA/Mono/Amber/TIGER/USGS raster
+  if (isUsgsRaster) {
+    // Preserve official USGS raster terrain, woodland, and aerial imagery unobstructed
+  } else if (preset === 'arcinfo' || displayMode === 'xyvector') {
     layers.push({
       id: 'parks-wireframe',
       type: 'line',
@@ -1580,6 +1629,8 @@ export function resolveMapStyle(
     }
   }
 
+  // Political, rail & road vector layers (skipped on USGSTopo since official USGS Topo bakes roads/trails/contours)
+  if (preset !== 'usgstopo') {
   // Political & Census boundaries
   layers.push({
     id: 'boundaries',
@@ -1755,6 +1806,8 @@ export function resolveMapStyle(
     );
   }
 
+  } // end if (preset !== 'usgstopo')
+
   // Flat-shaded 3D polygon buildings ONLY in polygon flight sims (omitted in sprite-based 1988 Battlehawks 1942 & pure wireframe XY Vector!)
   if (
     displayMode !== 'xyvector' &&
@@ -1896,6 +1949,23 @@ export function resolveMapStyle(
         url: sourceUrl,
         attribution: '© OpenStreetMap contributors · © OpenMapTiles',
       },
+      ...(isUsgsRaster
+        ? {
+            'usgs-basemap': {
+              type: 'raster' as const,
+              tiles: [
+                preset === 'usgsimagery'
+                  ? USGS_IMAGERY_TILES
+                  : preset === 'usgsshaded'
+                    ? USGS_SHADED_TILES
+                    : USGS_TOPO_TILES,
+              ],
+              tileSize: 256,
+              maxzoom: 16,
+              attribution: 'USGS The National Map',
+            },
+          }
+        : {}),
       ...(preset === 'flightsim'
         ? {
             'meigs-field': {

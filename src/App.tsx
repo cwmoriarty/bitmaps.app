@@ -180,7 +180,12 @@ function readInitialUrlParams() {
   const preset: MapStylePreset = modeParam ?? 'tiger';
   const forceNative = isDraftingPreset(preset);
   const defaultNative = isNativeDefaultPreset(preset) && !displayParam;
-  const autoContours = preset === 'topo' || preset === 'topoquad' || preset === 'vfrchart';
+  const autoContours =
+    preset === 'topo' ||
+    preset === 'topoquad' ||
+    preset === 'vfrchart' ||
+    preset === 'usgsimagery' ||
+    preset === 'usgsshaded';
 
   const display: DisplayMode = forceNative || defaultNative
     ? 'native'
@@ -327,8 +332,17 @@ export function App() {
       setDisplayMode('native');
       setResolutionMode('native');
       setAnsiMode(false);
-      if (nextPreset === 'topo' || nextPreset === 'topoquad' || nextPreset === 'vfrchart') {
+      if (
+        nextPreset === 'topo' ||
+        nextPreset === 'topoquad' ||
+        nextPreset === 'vfrchart' ||
+        nextPreset === 'usgsimagery' ||
+        nextPreset === 'usgsshaded'
+      ) {
         setShowContours(true);
+      } else if (nextPreset === 'usgstopo') {
+        // USGSTopo already bakes USGS contours; keep extra DEM contour overlay off unless user toggles it
+        setShowContours(false);
       }
     } else if (isDraftingPreset(prevPreset) || isNativeDefaultPreset(prevPreset)) {
       setDisplayMode(lastRetroDisplayRef.current);
@@ -604,7 +618,12 @@ export function App() {
       else params.delete('trains');
       if (showSlopeShading) params.set('slope', '1');
       else params.delete('slope');
-      const autoContours = stylePreset === 'topo' || stylePreset === 'topoquad' || stylePreset === 'vfrchart';
+      const autoContours =
+        stylePreset === 'topo' ||
+        stylePreset === 'topoquad' ||
+        stylePreset === 'vfrchart' ||
+        stylePreset === 'usgsimagery' ||
+        stylePreset === 'usgsshaded';
       if (showContours) params.set('contours', '1');
       else if (autoContours) params.set('contours', '0');
       else params.delete('contours');
@@ -1130,6 +1149,7 @@ export function App() {
                 markInteracted();
                 void handleSelectPlace(place, q);
               }}
+              onChangeStylePreset={handleSelectStylePreset}
               onOpenDrawer={() => {
                 markInteracted();
                 setDrawerOpen(true);

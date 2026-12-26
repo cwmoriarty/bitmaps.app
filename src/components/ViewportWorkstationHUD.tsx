@@ -22,6 +22,7 @@ interface ViewportWorkstationHUDProps {
   onExportPng: () => void;
   onCopyLink: () => void;
   onSelectPlace: (place: Place, query?: string) => void;
+  onChangeStylePreset: (preset: MapStylePreset) => void;
   onOpenDrawer: () => void;
 }
 
@@ -82,6 +83,7 @@ export function ViewportWorkstationHUD({
   onExportPng,
   onCopyLink,
   onSelectPlace,
+  onChangeStylePreset,
   onOpenDrawer,
 }: ViewportWorkstationHUDProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -520,6 +522,65 @@ export function ViewportWorkstationHUD({
           <span className="vga-status-hide-sm">
             {isMarine ? `${nm.toFixed(nm < 1 ? 2 : 1)} NM / 100px` : `HDG ${String(Math.round(bearing)).padStart(3, '0')}° MAG`}
           </span>
+        </div>
+      </div>
+    );
+  }
+
+  // 5b. Official Public-Domain USGS National Map Backcountry Stack (US Topo / Imagery Hybrid / 3DEP Relief)
+  if (preset === 'usgstopo' || preset === 'usgsimagery' || preset === 'usgsshaded') {
+    return (
+      <div className={`ws-hud ws-usgs ws-${preset}`}>
+        <div className="ws-ribbon" role="toolbar" aria-label="USGS Topo layers">
+          <button
+            type="button"
+            className={`ws-btn ${preset === 'usgstopo' ? 'active' : ''}`}
+            onClick={() => onChangeStylePreset('usgstopo')}
+          >
+            US Topo
+          </button>
+          <button
+            type="button"
+            className={`ws-btn ${preset === 'usgsimagery' ? 'active' : ''}`}
+            onClick={() => onChangeStylePreset('usgsimagery')}
+          >
+            Hybrid
+          </button>
+          <button
+            type="button"
+            className={`ws-btn ${preset === 'usgsshaded' ? 'active' : ''}`}
+            onClick={() => onChangeStylePreset('usgsshaded')}
+          >
+            Relief
+          </button>
+          <button
+            type="button"
+            className={`ws-btn ${showSlopeShading ? 'active' : ''}`}
+            onClick={onToggleSlopeShading}
+          >
+            Slope
+          </button>
+          <button
+            type="button"
+            className={`ws-btn ${showContours ? 'active' : ''}`}
+            onClick={onToggleContours}
+          >
+            Contours
+          </button>
+          <button type="button" className="ws-btn" onClick={onExportPng}>
+            PNG
+          </button>
+          <button type="button" className="ws-btn" onClick={onCopyLink}>
+            Share
+          </button>
+        </div>
+
+        <div className="ws-statusbar">
+          <strong>USGS 3DEP</strong>
+          <span>
+            {formatDms(displayCoords.lat, 'N', 'S')} · {formatDms(displayCoords.lng, 'E', 'W')}
+          </span>
+          <span>1:{scaleDenom.toLocaleString()}</span>
         </div>
       </div>
     );

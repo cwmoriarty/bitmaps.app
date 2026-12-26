@@ -2426,6 +2426,8 @@ export function MapView({
 
       for (const item of sorted) {
         if (seen.has(item.name)) continue;
+        // Official USGS US Topo tiles already render baked topo labels; only draw explicit transit stations if toggled
+        if (stylePreset === 'usgstopo' && item.kind !== 'station') continue;
         // Keep hand-drafted cartographic sheets free of cluttered commercial shop POIs
         if (isDraftingPreset(stylePreset) && item.kind === 'poi') continue;
 
@@ -3381,10 +3383,16 @@ export function MapView({
         </div>
       )}
       <div className="osm-attribution">
+        {(stylePreset === 'usgstopo' || stylePreset === 'usgsimagery' || stylePreset === 'usgsshaded') && (
+          <>
+            <a href="https://apps.nationalmap.gov/" target="_blank" rel="noreferrer">USGS National Map</a>
+            {' · '}
+          </>
+        )}
         © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>
         {' · '}
         <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>
-        {(showContours || showSlopeShading || stylePreset === 'topo' || stylePreset === 'topoquad' || stylePreset === 'vfrchart') && (
+        {(showContours || showSlopeShading || stylePreset === 'topo' || stylePreset === 'topoquad' || stylePreset === 'vfrchart' || stylePreset === 'usgsimagery' || stylePreset === 'usgsshaded') && (
           <>
             {' · '}
             <span>AWS/USGS Terrain</span>

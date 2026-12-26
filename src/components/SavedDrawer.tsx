@@ -97,6 +97,9 @@ const SUITE_TITLES: Record<MapStylePreset, string> = {
   vfrchart: 'VFR Sectional',
   marineenc: 'Marine ENC',
   topoquad: "Topo Quad 7.5'",
+  usgstopo: 'USGS US Topo',
+  usgsimagery: 'USGS Imagery + Topo',
+  usgsshaded: 'USGS 3DEP Relief',
   parchment: 'Tabula — Parchment',
   watercolor: 'Ink & Watercolor',
   blueprint: 'Sheet — Blueprint',
@@ -244,13 +247,16 @@ export function SavedDrawer({
     ['progis', 'PRO GIS'],
     ['desktopgis', 'DESKTOP GIS'],
     ['opengis', 'OPEN GIS 3'],
+    ['usgstopo', 'USGS TOPO'],
+    ['usgsimagery', 'USGS HYBRID'],
+    ['usgsshaded', 'USGS RELIEF'],
+    ['topoquad', 'TOPO QUAD'],
     ['cad98', 'CAD R14'],
     ['webatlas98', 'WEB ATLAS 98'],
     ['earth3d', 'GLOBE 3D 04'],
     ['handheldgps', 'HANDHELD GPS'],
     ['vfrchart', 'VFR CHART'],
     ['marineenc', 'MARINE ENC'],
-    ['topoquad', 'TOPO QUAD'],
   ];
 
   return (
@@ -669,7 +675,7 @@ export function SavedDrawer({
                       .
                     </div>
                     <div>
-                      Elevation: AWS Terrain Tiles (USGS 3DEP/NED, SRTM, ArcticDEM, EUDEM, GMTED).
+                      Elevation &amp; Topo: USGS The National Map (Public Domain) &amp; AWS Terrain Tiles (USGS 3DEP/NED, SRTM, ArcticDEM, EUDEM, GMTED).
                     </div>
                     <div>
                       Fonts:{' '}

@@ -147,6 +147,18 @@ export default defineConfig({
               },
             },
           },
+          {
+            urlPattern: /^https:\/\/basemap\.nationalmap\.gov\/arcgis\/rest\/services\/.*/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'usgs-nationalmap-tiles',
+              cacheableResponse: { statuses: [200] },
+              expiration: {
+                maxEntries: 400,
+                maxAgeSeconds: 60 * 60 * 24 * 14,
+              },
+            },
+          },
         ],
       },
     }),

@@ -70,6 +70,9 @@ export type MapStylePreset =
   | 'vfrchart'
   | 'marineenc'
   | 'topoquad'
+  | 'usgstopo'
+  | 'usgsimagery'
+  | 'usgsshaded'
   // Hand-Drawn Drafting
   | 'parchment'
   | 'watercolor'
@@ -112,7 +115,10 @@ export function isNativeDefaultPreset(preset: MapStylePreset): boolean {
     preset === 'earth3d' ||
     preset === 'vfrchart' ||
     preset === 'marineenc' ||
-    preset === 'topoquad'
+    preset === 'topoquad' ||
+    preset === 'usgstopo' ||
+    preset === 'usgsimagery' ||
+    preset === 'usgsshaded'
   );
 }
 
@@ -128,7 +134,10 @@ export function isWorkstationHudPreset(preset: MapStylePreset): boolean {
     preset === 'handheldgps' ||
     preset === 'vfrchart' ||
     preset === 'marineenc' ||
-    preset === 'topoquad'
+    preset === 'topoquad' ||
+    preset === 'usgstopo' ||
+    preset === 'usgsimagery' ||
+    preset === 'usgsshaded'
   );
 }
 
@@ -173,6 +182,9 @@ export const PRESET_URL_SLUGS: Record<MapStylePreset, string> = {
   vfrchart: 'vfrchart',
   marineenc: 'marineenc',
   topoquad: 'topoquad',
+  usgstopo: 'usgstopo',
+  usgsimagery: 'usgsimagery',
+  usgsshaded: 'usgsshaded',
   parchment: 'parchment',
   watercolor: 'watercolor',
   blueprint: 'blueprint',
@@ -210,6 +222,9 @@ export const PRESET_SHORT_LABELS: Record<MapStylePreset, string> = {
   vfrchart: 'VFR SECTIONAL',
   marineenc: 'MARINE ENC',
   topoquad: 'TOPO QUAD 7.5',
+  usgstopo: 'USGS TOPO',
+  usgsimagery: 'USGS HYBRID',
+  usgsshaded: 'USGS RELIEF',
   parchment: 'PARCHMENT',
   watercolor: 'WATERCOLOR',
   blueprint: 'BLUEPRINT',
@@ -242,6 +257,8 @@ export function parsePresetFromSlug(raw: string | null): MapStylePreset | null {
     bsp3d: 'quake1',
     sectorfps: 'doom1',
     isocity94: 'simcity2000',
+    caltopo: 'usgstopo',
+    ustopo: 'usgstopo',
   };
   if (key in aliasMap) return aliasMap[key];
   if (key in PRESET_URL_SLUGS) return key as MapStylePreset;
