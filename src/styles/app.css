@@ -1145,6 +1145,12 @@ input[type='search']::-webkit-search-results-decoration {
   z-index: 6;
 }
 
+/* In Drafting modes, keep terrain contours/shading underneath the paper grain & neatline frame (z-index: 3) */
+.app-shell:is([data-mode='parchment'], [data-mode='watercolor'], [data-mode='blueprint'], [data-mode='woodcut'])
+  .terrain-dem-overlay {
+  z-index: 2;
+}
+
 .crisp-labels-overlay {
   z-index: 7;
 }
@@ -1307,7 +1313,7 @@ input[type='search']::-webkit-search-results-decoration {
   pointer-events: none;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
-  z-index: 6;
+  z-index: 7;
 }
 
 .basic-printer-overlay {
@@ -2241,8 +2247,8 @@ input[type='search']::-webkit-search-results-decoration {
   text-transform: none;
 }
 
-/* Global CRT scanline overlay (active across native, drafting, and 3D modes when CRT scanlines is enabled) */
-.app-shell[data-scanlines='1']::after {
+/* Global CRT scanline overlay (skipped when WebGL retro shader already renders framebuffer scanlines) */
+.app-shell[data-scanlines='1']:not(:has(.hw-quantizer-overlay))::after {
   content: '';
   position: fixed;
   inset: 0;
@@ -2749,6 +2755,46 @@ input[type='search']::-webkit-search-results-decoration {
   border-bottom: 2px solid #55ffff !important;
 }
 
+.app-shell[data-display='amber'] .fs-sky-plane {
+  background: #080400 !important;
+  border-bottom: 2px solid #ffb000 !important;
+}
+
+.app-shell[data-display='plasma'] .fs-sky-plane {
+  background: #140401 !important;
+  border-bottom: 2px solid #ff5a14 !important;
+}
+
+.app-shell[data-display='mac1bit'] .fs-sky-plane {
+  background: #ffffff !important;
+  border-bottom: 2px solid #000000 !important;
+}
+
+.app-shell[data-display='stnlcd'] .fs-sky-plane {
+  background: #9bbc0f !important;
+  border-bottom: 2px solid #0f380f !important;
+}
+
+.app-shell[data-display='cgarg'] .fs-sky-plane {
+  background: #000000 !important;
+  border-bottom: 2px solid #55ff55 !important;
+}
+
+.app-shell[data-display='zxclash'] .fs-sky-plane {
+  background: #0000d7 !important;
+  border-bottom: 2px solid #00d7d7 !important;
+}
+
+.app-shell[data-display='vfd'] .fs-sky-plane {
+  background: #021210 !important;
+  border-bottom: 2px solid #38ffd7 !important;
+}
+
+.app-shell[data-display='xyvector'] .fs-sky-plane {
+  background: #020808 !important;
+  border-bottom: 2px solid #c8fff4 !important;
+}
+
 .fs-analog-dial {
   border-top: 2px solid var(--bevel-dark);
   border-left: 2px solid var(--bevel-dark);
@@ -3232,7 +3278,7 @@ input[type='search']::-webkit-search-results-decoration {
    ========================================================================== */
 
 /* --- 1. Windows 95 / NT 4.0 Classic Desktop Chrome --- */
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3268,7 +3314,7 @@ input[type='search']::-webkit-search-results-decoration {
     2px 2px 0 rgba(0, 0, 0, 0.35);
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3287,7 +3333,7 @@ input[type='search']::-webkit-search-results-decoration {
   border: none;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3302,7 +3348,7 @@ input[type='search']::-webkit-search-results-decoration {
   text-transform: none;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3325,7 +3371,7 @@ input[type='search']::-webkit-search-results-decoration {
     inset -1px -1px 0 #808080;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3342,7 +3388,7 @@ input[type='search']::-webkit-search-results-decoration {
   gap: 0;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3368,7 +3414,7 @@ input[type='search']::-webkit-search-results-decoration {
     inset -1px 0 0 #808080;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3389,7 +3435,7 @@ input[type='search']::-webkit-search-results-decoration {
   background: #c0c0c0;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3406,7 +3452,7 @@ input[type='search']::-webkit-search-results-decoration {
   background: #c0c0c0;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3427,7 +3473,7 @@ input[type='search']::-webkit-search-results-decoration {
     inset -1px -1px 0 #808080;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3446,7 +3492,7 @@ input[type='search']::-webkit-search-results-decoration {
     1px 1px 0 #ffffff;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3462,7 +3508,7 @@ input[type='search']::-webkit-search-results-decoration {
   color: #000000;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3483,7 +3529,7 @@ input[type='search']::-webkit-search-results-decoration {
     inset -1px -1px 0 #dfdfdf;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3505,7 +3551,7 @@ input[type='search']::-webkit-search-results-decoration {
     inset -1px -1px 0 #dfdfdf;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3521,7 +3567,7 @@ input[type='search']::-webkit-search-results-decoration {
   border-bottom-color: #000000;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3542,7 +3588,7 @@ input[type='search']::-webkit-search-results-decoration {
     inset -1px -1px 0 #808080;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3558,7 +3604,7 @@ input[type='search']::-webkit-search-results-decoration {
   color: #000000;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3574,7 +3620,7 @@ input[type='search']::-webkit-search-results-decoration {
   box-shadow: inset 1px 1px 0 #808080;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3592,7 +3638,7 @@ input[type='search']::-webkit-search-results-decoration {
   box-shadow: inset 1px 1px 0 #000040;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3613,7 +3659,7 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 /* Iconic Win95 default OK button with bold 1px black outer frame */
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3635,7 +3681,7 @@ input[type='search']::-webkit-search-results-decoration {
     inset -1px -1px 0 #808080;
 }
 
-.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native']):is(
+.app-shell:is([data-display='vga'], [data-display='svga']):is(
     [data-mode='tiger'],
     [data-mode='topo'],
     [data-mode='streetatlas'],
@@ -3844,7 +3890,688 @@ input[type='search']::-webkit-search-results-decoration {
   box-shadow: 6px 6px 0 var(--bevel-dark);
 }
 
+/* ==========================================================================
+   Discoverability Mode Pill, Export Toast, About Tab, ErrorBoundary &
+   All 10 Pro GIS / Desktop GIS / Open GIS / CAD / Web Atlas / Globe 3D /
+   Handheld GPS / VFR Sectional / Marine ENC / Topo Quad Viewports
+   ========================================================================== */
+
+.mode-badge-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.mode-badge-text {
+  font-size: var(--ui-font-size);
+  line-height: 1;
+}
+
+.props-export-btn {
+  margin-right: auto;
+  min-width: 52px;
+  justify-content: center;
+}
+
+.about-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--ui-font-size);
+  line-height: 1.35;
+}
+
+.about-list a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.app-toast {
+  position: fixed;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  padding: 6px 14px;
+  background: var(--accent);
+  color: var(--on-accent);
+  border: var(--px) solid var(--border);
+  box-shadow: var(--shadow);
+  font-size: var(--ui-font-size);
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.game-attribution {
+  position: absolute;
+  right: 8px;
+  bottom: max(6px, env(safe-area-inset-bottom));
+  z-index: 30;
+  padding: 2px 6px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #e4ece6;
+  font-size: 11px;
+  line-height: 1.2;
+  pointer-events: auto;
+}
+
+.game-attribution a {
+  color: #74c69d;
+  text-decoration: underline;
+}
+
+.error-boundary-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(8, 14, 11, 0.85);
+}
+
+.error-boundary-box {
+  width: min(380px, 100%);
+  background: #c0c0c0;
+  color: #000000;
+  border: 2px solid;
+  border-color: #ffffff #000000 #000000 #ffffff;
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.5);
+}
+
+.error-boundary-head {
+  margin: 3px 3px 0;
+  padding: 4px 8px;
+  background: #000080;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.error-boundary-body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.error-boundary-body p {
+  margin: 0;
+}
+
+/* --- Drafting attribution clearance --- */
+.app-shell:is([data-mode='parchment'], [data-mode='watercolor'], [data-mode='blueprint'], [data-mode='woodcut'])
+  .osm-attribution {
+  bottom: 22px;
+  right: 22px;
+}
+
+/* --- Workstation / CAD / Chart HUD overlays --- */
+.ws-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 18;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.ws-ribbon {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  right: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 6px;
+  pointer-events: auto;
+  border-radius: 3px;
+}
+
+.ws-progis[data-theme='dark'] .ws-ribbon,
+.ws-progis[data-theme='dark'] .ws-sidebar,
+.ws-progis[data-theme='dark'] .ws-statusbar {
+  background: #1f242c;
+  color: #e6edf5;
+  border: 1px solid #364150;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.ws-progis[data-theme='light'] .ws-ribbon,
+.ws-progis[data-theme='light'] .ws-sidebar,
+.ws-progis[data-theme='light'] .ws-statusbar {
+  background: #f5f6f8;
+  color: #1f242c;
+  border: 1px solid #c4ccd6;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+}
+
+.ws-desktopgis .ws-ribbon,
+.ws-desktopgis .ws-sidebar,
+.ws-desktopgis .ws-statusbar {
+  background: #d4d0c8;
+  color: #000000;
+  border: 1px solid;
+  border-color: #ffffff #404040 #404040 #ffffff;
+  border-radius: 0;
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.25);
+}
+
+.ws-opengis[data-theme='dark'] .ws-ribbon,
+.ws-opengis[data-theme='dark'] .ws-sidebar,
+.ws-opengis[data-theme='dark'] .ws-statusbar {
+  background: #232629;
+  color: #eff0f1;
+  border: 1px solid #4d545c;
+}
+
+.ws-opengis[data-theme='light'] .ws-ribbon,
+.ws-opengis[data-theme='light'] .ws-sidebar,
+.ws-opengis[data-theme='light'] .ws-statusbar {
+  background: #eff0f1;
+  color: #232629;
+  border: 1px solid #bdc3c7;
+}
+
+.ws-btn {
+  padding: 4px 9px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+  border-color: rgba(128, 140, 152, 0.45);
+  cursor: pointer;
+}
+
+.ws-btn.active {
+  background: #0079c1;
+  color: #ffffff;
+  border-color: #0079c1;
+}
+
+.ws-opengis .ws-btn.active {
+  background: #589632;
+  color: #ffffff;
+  border-color: #589632;
+}
+
+.ws-desktopgis .ws-btn {
+  background: #d4d0c8;
+  border: 1px solid;
+  border-color: #ffffff #404040 #404040 #ffffff;
+}
+
+.ws-desktopgis .ws-btn.active {
+  background: #0a246a;
+  color: #ffffff;
+  border-color: #404040 #ffffff #ffffff #404040;
+}
+
+.ws-sidebar {
+  position: absolute;
+  top: 56px;
+  right: 10px;
+  width: 230px;
+  pointer-events: auto;
+  font-size: 12px;
+}
+
+.ws-sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  font-weight: 700;
+  border-bottom: 1px solid rgba(128, 140, 152, 0.35);
+}
+
+.ws-desktopgis .ws-sidebar-head {
+  background: #0a246a;
+  color: #ffffff;
+}
+
+.ws-mini-close {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.ws-layer-tree {
+  padding: 6px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ws-tree-root {
+  font-weight: 700;
+  opacity: 0.85;
+  margin-bottom: 2px;
+}
+
+.ws-layer-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 8px;
+  cursor: pointer;
+}
+
+.ws-layout-frame {
+  position: absolute;
+  inset: 54px 28px 42px;
+  border: 3px double #222222;
+  box-shadow:
+    inset 0 0 0 8px rgba(255, 255, 255, 0.9),
+    0 0 0 24px rgba(130, 130, 130, 0.55);
+  pointer-events: none;
+}
+
+.ws-layout-title-box {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  padding: 6px 10px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #111111;
+  border: 1px solid #222222;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+}
+
+.ws-layout-north {
+  position: absolute;
+  right: 16px;
+  top: 16px;
+  padding: 4px 8px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #111111;
+  border: 1px solid #222222;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.ws-statusbar {
+  position: absolute;
+  left: 10px;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  pointer-events: auto;
+}
+
+.ws-statusbar-dark {
+  background: rgba(8, 16, 22, 0.86);
+  color: #d4e8f0;
+  border: 1px solid #2c5570;
+}
+
+/* --- CAD R14 Model Space --- */
+.ws-cad98.cad-grid-on {
+  background-image: radial-gradient(rgba(160, 160, 160, 0.45) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.cad-cross-h,
+.cad-cross-v {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.36);
+  will-change: transform;
+}
+
+.cad-cross-h {
+  width: 100%;
+  height: 1px;
+}
+
+.cad-cross-v {
+  width: 1px;
+  height: 100%;
+}
+
+.cad-cmd-dock {
+  position: absolute;
+  left: 10px;
+  right: 76px;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  max-width: 680px;
+  background: #c0c0c0;
+  color: #000000;
+  border: 1px solid;
+  border-color: #ffffff #000000 #000000 #ffffff;
+  padding: 4px 6px;
+  font-family: 'Courier New', Consolas, monospace;
+  font-size: 12px;
+  pointer-events: auto;
+}
+
+.cad-cmd-log {
+  background: #ffffff;
+  color: #222222;
+  padding: 2px 6px;
+  border: 1px solid #808080;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cad-cmd-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  background: #ffffff;
+  border: 1px solid #808080;
+  padding: 2px 6px;
+}
+
+.cad-cmd-prompt {
+  font-weight: 700;
+  color: #000000;
+}
+
+.cad-cmd-input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #000000;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.cad-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 11px;
+}
+
+.cad-toggle {
+  padding: 1px 6px;
+  border: 1px solid #808080;
+  background: #c0c0c0;
+  color: #555555;
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cad-toggle.active {
+  color: #000000;
+  font-weight: 700;
+  background: #dfdfdf;
+}
+
+/* --- Web Atlas 98 Perimeter Pan Arrows & 1-10 Zoom Ladder --- */
+.wa98-edge {
+  position: absolute;
+  pointer-events: auto;
+  background: #ffcc33;
+  color: #003366;
+  border: 2px solid #003366;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  cursor: pointer;
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+.wa98-n { top: 10px; left: 50%; transform: translateX(-50%); }
+.wa98-s { bottom: 14px; left: 50%; transform: translateX(-50%); }
+.wa98-w { left: 10px; top: 50%; transform: translateY(-50%); }
+.wa98-e { right: 52px; top: 50%; transform: translateY(-50%); }
+
+.wa98-zoom-bar {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: #e8e4c8;
+  border: 2px solid #003366;
+  pointer-events: auto;
+}
+
+.wa98-zoom-cap {
+  font-size: 10px;
+  font-weight: 700;
+  color: #003366;
+}
+
+.wa98-zoom-num {
+  width: 24px;
+  height: 18px;
+  padding: 0;
+  background: #ffffff;
+  color: #003366;
+  border: 1px solid #003366;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.wa98-zoom-num.active {
+  background: #cc2200;
+  color: #ffffff;
+}
+
+/* --- Globe 3D 04 Circular Nav Ring --- */
+.e3d-nav-ring {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.e3d-ring-circle {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  border-radius: 50% !important;
+  background: radial-gradient(circle, rgba(24, 38, 48, 0.92), rgba(8, 16, 22, 0.95));
+  border: 2px solid #52b8e8;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+
+.e3d-ring-n {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 20px;
+  height: 18px;
+  background: #ffd83d;
+  color: #08121a;
+  border: 1px solid #08121a;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.e3d-ring-btn {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border: none;
+  background: transparent;
+  color: #a8e4ff;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.e3d-up { top: 10px; left: 50%; transform: translateX(-50%); }
+.e3d-down { bottom: 6px; left: 50%; transform: translateX(-50%); }
+.e3d-left { left: 6px; top: 50%; transform: translateY(-50%); }
+.e3d-right { right: 6px; top: 50%; transform: translateY(-50%); }
+
+.e3d-zoom-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.e3d-zbtn {
+  width: 26px;
+  height: 24px;
+  background: rgba(12, 24, 32, 0.9);
+  color: #a8e4ff;
+  border: 1px solid #52b8e8;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* --- Handheld GPS / VFR Sectional / Marine ENC / Topo Quad Collar --- */
+.gps-lcd-bar,
+.chart-bar {
+  position: absolute;
+  left: 10px;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  pointer-events: auto;
+}
+
+.gps-lcd-bar {
+  background: #1b2914;
+  color: #c6d6aa;
+  border: 2px solid #0d1409;
+  font-weight: 700;
+}
+
+.ws-vfrchart .chart-bar {
+  background: rgba(247, 243, 228, 0.94);
+  color: #102854;
+  border: 2px solid #a31c78;
+}
+
+.ws-marineenc .chart-bar {
+  background: rgba(235, 244, 250, 0.94);
+  color: #142433;
+  border: 2px solid #2b6e9c;
+}
+
+.ws-topoquad .quad-collar-top,
+.ws-topoquad .quad-collar-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 14px;
+  background: rgba(247, 243, 227, 0.92);
+  color: #1c1a16;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
+.ws-topoquad .quad-collar-top {
+  top: 0;
+  border-bottom: 2px solid #2c261d;
+  padding-left: 440px;
+}
+
+.ws-topoquad .quad-collar-bottom {
+  bottom: 0;
+  border-top: 2px solid #2c261d;
+  padding-right: 260px;
+}
+
+/* Lift .libleft above workstation status bars, CAD command dock, and quad collars before first interaction */
+.app-shell[data-mode='cad98'] .libleft {
+  bottom: 92px;
+}
+
+.app-shell:is(
+    [data-mode='progis'],
+    [data-mode='desktopgis'],
+    [data-mode='opengis'],
+    [data-mode='earth3d'],
+    [data-mode='handheldgps'],
+    [data-mode='vfrchart'],
+    [data-mode='marineenc'],
+    [data-mode='topoquad']
+  )
+  .libleft {
+  bottom: 36px;
+}
+
+/* Keep attribution crisp dark ink on light paper chart/atlas viewports even when OS is in dark mode */
+.app-shell:is(
+    [data-mode='topoquad'],
+    [data-mode='vfrchart'],
+    [data-mode='desktopgis'],
+    [data-mode='webatlas98'],
+    [data-mode='handheldgps']
+  )
+  .osm-attribution {
+  color: #1c1a16;
+  text-shadow: 0 0 3px rgba(247, 243, 227, 0.95);
+}
+
 @media (max-width: 640px) {
+  .game-top-bar,
+  .sc2k-titlebar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  .mode-badge-text {
+    display: none;
+  }
+  .ws-ribbon {
+    top: auto;
+    bottom: 44px;
+    right: 8px;
+  }
+  .ws-topoquad .quad-collar-top {
+    display: none;
+  }
+  .ws-topoquad .quad-collar-bottom {
+    padding-right: 12px;
+  }
+  .cad-cmd-dock {
+    right: 10px;
+  }
   .quake-sbar-coords,
   .game-hint-banner {
     display: none;

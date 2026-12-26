@@ -508,13 +508,44 @@ export async function renderCalTopoTerrainOverlay(
       }
     }
   } else {
+    // Fast 16x12 coarse control-grid bilinear unprojection (~221 unproject calls instead of ~50,000)
+    const gxN = 16;
+    const gyN = 12;
+    const gLng = new Float64Array((gxN + 1) * (gyN + 1));
+    const gLat = new Float64Array((gxN + 1) * (gyN + 1));
+    for (let gy = 0; gy <= gyN; gy++) {
+      const sy = (gy / gyN) * h;
+      for (let gx = 0; gx <= gxN; gx++) {
+        const sx = (gx / gxN) * w;
+        const ll = map.unproject([sx, sy]);
+        const gi = gy * (gxN + 1) + gx;
+        gLng[gi] = ll.lng;
+        gLat[gi] = ll.lat;
+      }
+    }
+    const stride = gxN + 1;
     for (let r = 0; r < rows; r++) {
       const sy = Math.min(h, r * step);
+      const uy = (sy / Math.max(1, h)) * gyN;
+      const y0 = Math.min(gyN - 1, Math.floor(uy));
+      const fy = uy - y0;
       const rowOff = r * cols;
       for (let c = 0; c < cols; c++) {
         const sx = Math.min(w, c * step);
-        const ll = map.unproject([sx, sy]);
-        const zVal = sampleCachedElevationMeters(ll.lng, ll.lat, demZ) ?? 0;
+        const ux = (sx / Math.max(1, w)) * gxN;
+        const x0 = Math.min(gxN - 1, Math.floor(ux));
+        const fx = ux - x0;
+        const i00 = y0 * stride + x0;
+        const i10 = i00 + 1;
+        const i01 = i00 + stride;
+        const i11 = i01 + 1;
+        const lng =
+          (gLng[i00] + (gLng[i10] - gLng[i00]) * fx) * (1 - fy) +
+          (gLng[i01] + (gLng[i11] - gLng[i01]) * fx) * fy;
+        const lat =
+          (gLat[i00] + (gLat[i10] - gLat[i00]) * fx) * (1 - fy) +
+          (gLat[i01] + (gLat[i11] - gLat[i01]) * fx) * fy;
+        const zVal = sampleCachedElevationMeters(lng, lat, demZ) ?? 0;
         elev[rowOff + c] = zVal;
         if (zVal < minE) minE = zVal;
         if (zVal > maxE) maxE = zVal;
@@ -779,7 +810,6 @@ export async function renderCalTopoTerrainOverlay(
     ctx.strokeStyle = indexStroke;
     ctx.lineWidth = 1.5;
     ctx.stroke(indexPath);
-    lastOverlayKey = overlayKey;
 
     // Stamp well-spaced inline contour elevation labels along 5x index contours
     if (labelCandidates.length > 0) {
@@ -814,7 +844,7 @@ export async function renderCalTopoTerrainOverlay(
     }
   }
 
-  // 3. Compact CalTopo Slope Angle Legend (bottom-center-right, only when slope shading is active)
+  // 3. Compact Slope Angle Legend (bottom-center-right, only when slope shading is active)
   if (opts.showSlopeShading && w >= 420) {
     const isDark = opts.colorScheme === 'dark';
     const bands: ReadonlyArray<[string, string]> = [
@@ -849,4 +879,6 @@ export async function renderCalTopoTerrainOverlay(
     }
     ctx.restore();
   }
+
+  lastOverlayKey = overlayKey;
 }

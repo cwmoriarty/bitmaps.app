@@ -434,23 +434,23 @@ export function FlightSimHUD({ mapRef, variant, onOpenMenu, onExit }: FlightSimH
         }`}
         aria-label={
           isFalcon4
-            ? 'Falcon 4.0 Cockpit'
+            ? 'Viper Sim 98 Cockpit'
             : isF15
-              ? 'F-15 Strike Eagle III Cockpit'
+              ? 'Strike Jet 92 Cockpit'
               : isBattlehawks
-                ? 'Battlehawks 1942 Cockpit'
-                : 'Microsoft Flight Simulator 4.0 Cockpit'
+                ? 'Pacific 1942 Cockpit'
+                : 'Prop Flight 89 Cockpit'
         }
       >
         <div className="fs-cockpit-bar">
           <span>
             {isFalcon4
-              ? 'FALCON 4.0 // F-16C BLOCK 50'
+              ? 'VIPER SIM 98 // F-16C BLOCK 50'
               : isF15
-                ? 'F-15 STRIKE EAGLE III // F-15E'
+                ? 'STRIKE JET 92 // F-15E'
                 : isBattlehawks
-                  ? 'BATTLEHAWKS 1942 // SBD-3 DAUNTLESS'
-                  : 'MS FLIGHT SIMULATOR 4.0 // CESSNA SKYLANE'}
+                  ? 'PACIFIC 1942 // DIVE BOMBER'
+                  : 'PROP FLIGHT 89 // SINGLE PROP'}
           </span>
           <span className="vga-status-hide-sm">
             {isFalcon4

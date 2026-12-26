@@ -293,7 +293,7 @@ export function SimCity2000Mode({
   const [xrayMode, setXrayMode] = useState(false);
   const [rotDeg, setRotDeg] = useState(0);
   const [zoomUi, setZoomUi] = useState(1.0);
-  const [status, setStatus] = useState('Surveying OSM city & 3DEP terrain for SimCity 2000...');
+  const [status, setStatus] = useState('Surveying OSM city & DEM terrain...');
   const [queryInfo, setQueryInfo] = useState<QueryResult | null>(null);
   const [cityHeader, setCityHeader] = useState({
     name: 'New Bitmaps',
@@ -311,62 +311,66 @@ export function SimCity2000Mode({
         map = mapRef.current;
       }
       if (!map) return;
-      setStatus('Surveying OSM city & 3DEP terrain...');
-      const world = await extractOsmWorld(map, lng, lat, {
-        radiusM: 260,
-        gridSize: 128,
-        maxBuildings: 360,
-        targetZoom: 15.2,
-      });
-      const city = buildSc2kCity(world);
-      cityRef.current = city;
-      camRef.current.panX = 0;
-      camRef.current.panY = 0;
-      // Render SC2K minimap ONCE per loaded city using a single ImageData putImageData (zero per-pan fillRect storms!)
-      const mm = minimapRef.current;
-      if (mm) {
-        const mctx = mm.getContext('2d');
-        if (mctx) {
-          const N = city.size;
-          const ms = 112;
-          mm.width = ms;
-          mm.height = ms;
-          const img = mctx.createImageData(ms, ms);
-          const u32 = new Uint32Array(img.data.buffer);
-          const isRoadLikeM = (s: number) =>
-            s === SURFACE_ROAD_MINOR || s === SURFACE_ROAD_MAJOR || s === SURFACE_HIGHWAY;
-          for (let py = 0; py < ms; py++) {
-            const ty = Math.min(N - 1, Math.floor((py / ms) * N));
-            const rowOff = py * ms;
-            for (let px = 0; px < ms; px++) {
-              const tx = Math.min(N - 1, Math.floor((px / ms) * N));
-              const idx = ty * N + tx;
-              const s = city.surf[idx];
-              const bId = city.buildingAt[idx];
-              let col = 0xff5ca08f; // open land #8fa05c (ABGR)
-              if (s === SURFACE_WATER) col = 0xffa86e2d;
-              else if (bId > 0) {
-                const z = city.buildings[bId - 1]?.zone;
-                col = z === 'com' ? 0xffd6824d : z === 'ind' ? 0xff48b8d4 : z === 'civic' ? 0xffd8d8d8 : 0xff4ca84c;
-              } else if (isRoadLikeM(s)) col = 0xff3c3838;
-              else if (s === SURFACE_PARK) col = 0xff408c52;
-              u32[rowOff + px] = col;
+      setStatus('Surveying OSM city & DEM terrain...');
+      try {
+        const world = await extractOsmWorld(map, lng, lat, {
+          radiusM: 260,
+          gridSize: 128,
+          maxBuildings: 360,
+          targetZoom: 15.2,
+        });
+        const city = buildSc2kCity(world);
+        cityRef.current = city;
+        camRef.current.panX = 0;
+        camRef.current.panY = 0;
+        // Render isometric minimap ONCE per loaded city using a single ImageData putImageData
+        const mm = minimapRef.current;
+        if (mm) {
+          const mctx = mm.getContext('2d');
+          if (mctx) {
+            const N = city.size;
+            const ms = 112;
+            mm.width = ms;
+            mm.height = ms;
+            const img = mctx.createImageData(ms, ms);
+            const u32 = new Uint32Array(img.data.buffer);
+            const isRoadLikeM = (s: number) =>
+              s === SURFACE_ROAD_MINOR || s === SURFACE_ROAD_MAJOR || s === SURFACE_HIGHWAY;
+            for (let py = 0; py < ms; py++) {
+              const ty = Math.min(N - 1, Math.floor((py / ms) * N));
+              const rowOff = py * ms;
+              for (let px = 0; px < ms; px++) {
+                const tx = Math.min(N - 1, Math.floor((px / ms) * N));
+                const idx = ty * N + tx;
+                const s = city.surf[idx];
+                const bId = city.buildingAt[idx];
+                let col = 0xff5ca08f; // open land #8fa05c (ABGR)
+                if (s === SURFACE_WATER) col = 0xffa86e2d;
+                else if (bId > 0) {
+                  const z = city.buildings[bId - 1]?.zone;
+                  col = z === 'com' ? 0xffd6824d : z === 'ind' ? 0xff48b8d4 : z === 'civic' ? 0xffd8d8d8 : 0xff4ca84c;
+                } else if (isRoadLikeM(s)) col = 0xff3c3838;
+                else if (s === SURFACE_PARK) col = 0xff408c52;
+                u32[rowOff + px] = col;
+              }
             }
+            mctx.putImageData(img, 0, 0);
           }
-          mctx.putImageData(img, 0, 0);
         }
-      }
 
-      const minM = Math.round(world.baseElev + (city.minElevLevel - 1) * ELEV_METERS_PER_LEVEL);
-      const maxM = Math.round(world.baseElev + (city.maxElevLevel - 1) * ELEV_METERS_PER_LEVEL);
-      setCityHeader({
-        name: city.cityName,
-        pop: city.popEstimate,
-        elevRange: `${minM}–${maxM}m`,
-        buildings: city.buildings.length,
-      });
-      setStatus('');
-      setRenderTick((t) => t + 1);
+        const minM = Math.round(world.baseElev + (city.minElevLevel - 1) * ELEV_METERS_PER_LEVEL);
+        const maxM = Math.round(world.baseElev + (city.maxElevLevel - 1) * ELEV_METERS_PER_LEVEL);
+        setCityHeader({
+          name: city.cityName,
+          pop: city.popEstimate,
+          elevRange: `${minM}–${maxM}m`,
+          buildings: city.buildings.length,
+        });
+        setStatus('');
+        setRenderTick((t) => t + 1);
+      } catch (err) {
+        setStatus(`Survey failed: ${(err as Error)?.message || 'try again'}`);
+      }
     },
     [mapRef]
   );
@@ -1287,9 +1291,9 @@ export function SimCity2000Mode({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (document.querySelector('.drawer')) return;
       const step = 36;
       if (e.key === 'Escape') {
-        if (document.querySelector('.drawer')) return;
         e.preventDefault();
         e.stopPropagation();
         onExit();
@@ -1372,7 +1376,7 @@ export function SimCity2000Mode({
           MENU
         </button>
         <span className="sc2k-city-title">
-          SIMCITY 2000 · {cityHeader.name} · JAN 1996 · POP {cityHeader.pop.toLocaleString()} · $20,000 · {cityHeader.elevRange}
+          ISO CITY 94 · {cityHeader.name} · JAN 1996 · POP {cityHeader.pop.toLocaleString()} · $20,000 · {cityHeader.elevRange}
         </span>
         <div className="sc2k-title-actions">
           <button type="button" className="sc2k-btn" onClick={handleLoadPanCenter}>
@@ -1385,7 +1389,7 @@ export function SimCity2000Mode({
       </div>
 
       {/* Classic SC2K Floating Tool Palette */}
-      <div className="sc2k-toolbar" role="toolbar" aria-label="SimCity 2000 Tools">
+      <div className="sc2k-toolbar" role="toolbar" aria-label="Iso City Tools">
         <button
           type="button"
           className={`sc2k-tool${tool === 'pan' ? ' active' : ''}`}

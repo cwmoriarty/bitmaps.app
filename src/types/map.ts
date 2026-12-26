@@ -48,6 +48,7 @@ export interface RouteResult {
 }
 
 export type MapStylePreset =
+  // Classic & Retro Cartography
   | 'tiger'
   | 'topo'
   | 'encarta98'
@@ -56,11 +57,25 @@ export type MapStylePreset =
   | 'streetatlas'
   | 'atlas86'
   | 'indash99'
+  | 'basic'
+  | 'pmtiles'
+  // Modern & Classic Desktop GIS, CAD & Charts (10 new viewports)
+  | 'progis'
+  | 'desktopgis'
+  | 'opengis'
+  | 'cad98'
+  | 'webatlas98'
+  | 'earth3d'
+  | 'handheldgps'
+  | 'vfrchart'
+  | 'marineenc'
+  | 'topoquad'
+  // Hand-Drawn Drafting
   | 'parchment'
   | 'watercolor'
   | 'blueprint'
   | 'woodcut'
-  | 'basic'
+  // Flight Simulators & 3D Interactive Worlds
   | 'flightsim'
   | 'battlehawks'
   | 'f15'
@@ -69,8 +84,7 @@ export type MapStylePreset =
   | 'quakefps'
   | 'quake1'
   | 'doom1'
-  | 'simcity2000'
-  | 'pmtiles';
+  | 'simcity2000';
 
 export const DRAFTING_PRESETS: readonly MapStylePreset[] = [
   'parchment',
@@ -85,6 +99,36 @@ export function isDraftingPreset(preset: MapStylePreset): boolean {
     preset === 'watercolor' ||
     preset === 'blueprint' ||
     preset === 'woodcut'
+  );
+}
+
+/** Presets that default to crisp NATIVE adapter/resolution when chosen (user can still override on Display tab). */
+export function isNativeDefaultPreset(preset: MapStylePreset): boolean {
+  return (
+    preset === 'topo' ||
+    preset === 'progis' ||
+    preset === 'desktopgis' ||
+    preset === 'opengis' ||
+    preset === 'earth3d' ||
+    preset === 'vfrchart' ||
+    preset === 'marineenc' ||
+    preset === 'topoquad'
+  );
+}
+
+/** Presets that mount the dedicated lazy-loaded Workstation/Chart HUD overlay. */
+export function isWorkstationHudPreset(preset: MapStylePreset): boolean {
+  return (
+    preset === 'progis' ||
+    preset === 'desktopgis' ||
+    preset === 'opengis' ||
+    preset === 'cad98' ||
+    preset === 'webatlas98' ||
+    preset === 'earth3d' ||
+    preset === 'handheldgps' ||
+    preset === 'vfrchart' ||
+    preset === 'marineenc' ||
+    preset === 'topoquad'
   );
 }
 
@@ -105,6 +149,103 @@ export function isInteractiveWorldPreset(preset: MapStylePreset): boolean {
     preset === 'doom1' ||
     preset === 'simcity2000'
   );
+}
+
+/** Canonical trademark-clean URL slug for each preset (old slugs remain accepted on read). */
+export const PRESET_URL_SLUGS: Record<MapStylePreset, string> = {
+  tiger: 'tiger',
+  topo: 'topo',
+  encarta98: 'atlas98',
+  arcinfo: 'workstation',
+  webmaps2005: 'webmaps05',
+  streetatlas: 'streetatlas',
+  atlas86: 'atlas86',
+  indash99: 'indash99',
+  basic: 'basic',
+  pmtiles: 'pmtiles',
+  progis: 'progis',
+  desktopgis: 'desktopgis',
+  opengis: 'opengis',
+  cad98: 'cad98',
+  webatlas98: 'webatlas98',
+  earth3d: 'earth3d',
+  handheldgps: 'handheldgps',
+  vfrchart: 'vfrchart',
+  marineenc: 'marineenc',
+  topoquad: 'topoquad',
+  parchment: 'parchment',
+  watercolor: 'watercolor',
+  blueprint: 'blueprint',
+  woodcut: 'woodcut',
+  flightsim: 'propflight89',
+  battlehawks: 'pacific42',
+  f15: 'strikejet92',
+  falcon4: 'viper98',
+  owlfly2: 'owlfly2',
+  quakefps: 'retrofps',
+  quake1: 'bsp3d',
+  doom1: 'sectorfps',
+  simcity2000: 'isocity94',
+};
+
+/** Short human-readable mode badge label (trademark-clean). */
+export const PRESET_SHORT_LABELS: Record<MapStylePreset, string> = {
+  tiger: 'TIGER',
+  topo: 'TOPO 3DEP',
+  encarta98: 'WORLD ATLAS 98',
+  arcinfo: 'WORKSTATION 91',
+  webmaps2005: 'WEB MAPS 05',
+  streetatlas: 'ATLAS 95',
+  atlas86: '8-BIT ATLAS',
+  indash99: 'GPS 99',
+  basic: 'BASIC PRINT',
+  pmtiles: 'R2 PMTILES',
+  progis: 'PRO GIS',
+  desktopgis: 'DESKTOP GIS 9',
+  opengis: 'OPEN GIS 3',
+  cad98: 'CAD R14',
+  webatlas98: 'WEB ATLAS 98',
+  earth3d: 'GLOBE 3D 04',
+  handheldgps: 'HANDHELD GPS',
+  vfrchart: 'VFR SECTIONAL',
+  marineenc: 'MARINE ENC',
+  topoquad: 'TOPO QUAD 7.5',
+  parchment: 'PARCHMENT',
+  watercolor: 'WATERCOLOR',
+  blueprint: 'BLUEPRINT',
+  woodcut: 'WOODCUT',
+  flightsim: 'PROP FLIGHT 89',
+  battlehawks: 'PACIFIC 1942',
+  f15: 'STRIKE JET 92',
+  falcon4: 'VIPER SIM 98',
+  owlfly2: 'OWL FLY II',
+  quakefps: '90S 3D FPS',
+  quake1: 'BSP 3D ENGINE',
+  doom1: 'SECTOR FPS',
+  simcity2000: 'ISO CITY 94',
+};
+
+/** Parse either canonical slug or legacy bookmark slug to internal MapStylePreset. */
+export function parsePresetFromSlug(raw: string | null): MapStylePreset | null {
+  if (!raw) return null;
+  const key = raw.trim().toLowerCase();
+  const aliasMap: Record<string, MapStylePreset> = {
+    gmaps2005: 'webmaps2005',
+    webmaps05: 'webmaps2005',
+    atlas98: 'encarta98',
+    workstation: 'arcinfo',
+    propflight89: 'flightsim',
+    pacific42: 'battlehawks',
+    strikejet92: 'f15',
+    viper98: 'falcon4',
+    retrofps: 'quakefps',
+    bsp3d: 'quake1',
+    sectorfps: 'doom1',
+    isocity94: 'simcity2000',
+  };
+  if (key in aliasMap) return aliasMap[key];
+  if (key in PRESET_URL_SLUGS) return key as MapStylePreset;
+  return null;
 }
 
 export type DisplayMode =

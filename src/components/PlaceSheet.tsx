@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import type { Place, SavedPlaceTag } from '../types/map';
 import { PixelIcon } from './PixelIcon';
 
@@ -7,6 +8,7 @@ interface PlaceSheetProps {
   onClose: () => void;
   onDirections: (place: Place) => void;
   onSave: (place: Place, tag: SavedPlaceTag) => void;
+  onCopyLink?: () => void;
 }
 
 export function PlaceSheet({
@@ -15,7 +17,18 @@ export function PlaceSheet({
   onClose,
   onDirections,
   onSave,
+  onCopyLink,
 }: PlaceSheetProps) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('.drawer')) {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
   const { lat, lng } = place.coords;
   const appleMapsUrl = `https://maps.apple.com/?ll=${lat.toFixed(6)},${lng.toFixed(6)}&q=${encodeURIComponent(place.name)}`;
   const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat.toFixed(6)},${lng.toFixed(6)}`)}`;
@@ -105,6 +118,11 @@ export function PlaceSheet({
           >
             Google Maps ↗
           </a>
+          {onCopyLink && (
+            <button type="button" className="btn btn-sm" onClick={onCopyLink}>
+              Copy Link
+            </button>
+          )}
         </div>
       </div>
     </section>

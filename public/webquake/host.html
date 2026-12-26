@@ -1,9 +1,16 @@
 <!DOCTYPE html>
+<!--
+  bitmaps.app BSP 3D Host Harness (2026)
+  Derivative work integrating Triang3l/WebQuake (GPLv2, see ./GNU.md).
+  Modified 2026-12-26: in-memory VFS, procedural OSM BSP bridge, nearest-neighbor HUD,
+  network isolation stubs, and clean RAF lifecycle handling.
+  Licensed under the GNU General Public License v2.0 (see ./GNU.md).
+-->
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>bitmaps.app - Quake 1 Engine (WebQuake GPLv2)</title>
+<title>bitmaps.app — BSP 3D Engine (WebQuake GPLv2)</title>
 <style>
   html, body {
     margin: 0;
@@ -42,11 +49,22 @@
 </style>
 </head>
 <body>
-<span id="progress">Initializing Quake 1 Engine...</span>
+<span id="progress">Initializing BSP 3D Engine...</span>
 <div id="end"><span id="end1"></span><span id="end2"></span></div>
 <canvas id="mainwindow"></canvas>
 <img id="loading" alt="Loading">
 
+<script>
+  // Isolate legacy engine from outbound XHR/storage access
+  (function() {
+    var BlockedXHR = function() {};
+    BlockedXHR.prototype.open = function() {};
+    BlockedXHR.prototype.send = function() {
+      if (typeof this.onerror === 'function') this.onerror(new Event('error'));
+    };
+    window.XMLHttpRequest = BlockedXHR;
+  })();
+</script>
 <!-- Triang3l/WebQuake (GPLv2, see GNU.md) -->
 <script src="engine/CDAudio.js"></script>
 <script src="engine/Chase.js"></script>
@@ -530,8 +548,11 @@ void main(void)
     } catch (e) {}
   }
 
+  var frameRafId = 0;
+
   Sys.Error = function(text) {
     if (Sys.frame != null) clearInterval(Sys.frame);
+    if (frameRafId) { cancelAnimationFrame(frameRafId); frameRafId = 0; }
     if (telemetryTimer != null) clearInterval(telemetryTimer);
     console.error('[WebQuake Sys.Error]', text);
     postParent({ type: 'webquake:error', message: String(text) });
@@ -540,6 +561,7 @@ void main(void)
 
   Sys.Quit = function() {
     if (Sys.frame != null) clearInterval(Sys.frame);
+    if (frameRafId) { cancelAnimationFrame(frameRafId); frameRafId = 0; }
     if (telemetryTimer != null) clearInterval(telemetryTimer);
     postParent({ type: 'webquake:quit' });
   };
@@ -732,6 +754,8 @@ void main(void)
         postParent({ type: 'webquake:interacted' });
       }
       window.addEventListener('keydown', notifyParentInteract, true);
+      window.addEventListener('touchstart', notifyParentInteract, { capture: true, passive: true });
+      window.addEventListener('wheel', notifyParentInteract, { capture: true, passive: true });
       VID.mainwindow.addEventListener('mousedown', function(e) {
         notifyParentInteract();
         dragging = true;
@@ -749,7 +773,6 @@ void main(void)
         lastY = e.clientY;
       });
 
-      var frameRafId = 0;
       function rafTick() {
         frameRafId = requestAnimationFrame(rafTick);
         if (document.hidden) return;

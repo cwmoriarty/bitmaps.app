@@ -141,9 +141,13 @@ export function NavigationPanel({
       className="floating-panel"
       aria-label="Route planner"
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && suggestions) {
+        if (e.key === 'Escape') {
           e.stopPropagation();
-          setSuggestions(null);
+          if (suggestions) {
+            setSuggestions(null);
+          } else {
+            onClose();
+          }
         }
       }}
     >

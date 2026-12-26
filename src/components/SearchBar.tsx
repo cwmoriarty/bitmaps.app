@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { searchPlaces } from '../lib/api';
-import type { DisplayMode, LngLat, MapStylePreset, Place } from '../types/map';
+import {
+  PRESET_SHORT_LABELS,
+  type DisplayMode,
+  type LngLat,
+  type MapStylePreset,
+  type Place,
+} from '../types/map';
 import { WebMaps2005Logo } from './WebMaps2005Controls';
 import { PixelIcon } from './PixelIcon';
 
@@ -37,19 +43,29 @@ function parseLatLonInput(raw: string): Place | null {
 }
 
 const MODE_PLACEHOLDERS: Partial<Record<MapStylePreset, string>> = {
-  tiger: 'TIGER/90: Search street, place, station...',
-  topo: 'TOPO 3DEP: Search peak, trail, town...',
-  encarta98: 'Encarta 98: Find place in World Atlas...',
-  arcinfo: 'Arcplot: LOCATE <place or station>',
-  webmaps2005: 'Search Web Maps (e.g. Boston, MA)',
-  streetatlas: 'CD-ROM Atlas 95: Find city, ZIP, or street...',
-  atlas86: 'LOAD "ATLAS86",8,1 — FIND PLACE:',
-  indash99: 'GPS NAV 99: Enter waypoint or address...',
-  parchment: 'Tabula Geographica: Inquire place or port...',
-  watercolor: 'Field Sketchbook: Find town, trail, or harbor...',
-  blueprint: 'CYANOTYPE SHEET: LOCATE SITE OR GRID...',
-  woodcut: 'Engraved Atlas: Find city, coast, or road...',
-  basic: '10 INPUT "PLACE OR STATION"; Q$',
+  tiger: 'Search street, place, station...',
+  topo: 'Search peak, trail, town...',
+  encarta98: 'Find place in World Atlas...',
+  arcinfo: 'LOCATE <place or station>',
+  webmaps2005: 'Search Web Maps...',
+  streetatlas: 'Find city, ZIP, or street...',
+  atlas86: 'FIND PLACE...',
+  indash99: 'Enter waypoint or address...',
+  progis: 'Locate address, place, or coords...',
+  desktopgis: 'Find feature or address...',
+  opengis: 'Locate place or LAT, LON...',
+  cad98: 'LOCATE SITE OR GRID...',
+  webatlas98: 'City, address, or ZIP...',
+  earth3d: 'Fly to place or LAT, LON...',
+  handheldgps: 'Find waypoint...',
+  vfrchart: 'Find airport, town, or peak...',
+  marineenc: 'Find harbor, bay, or port...',
+  topoquad: 'Find quadrangle or peak...',
+  parchment: 'Inquire place or port...',
+  watercolor: 'Find town, trail, or harbor...',
+  blueprint: 'Locate site or grid...',
+  woodcut: 'Find city, coast, or road...',
+  basic: 'INPUT PLACE OR STATION...',
 };
 
 export function SearchBar({
@@ -165,6 +181,9 @@ export function SearchBar({
       if (items[0]) {
         onSelectPlace(items[0], trimmed);
         setOpen(false);
+      } else {
+        setError('No places found.');
+        setOpen(true);
       }
     } catch {
       setError('Search unavailable right now.');
@@ -254,15 +273,14 @@ export function SearchBar({
         <div className="search-bar">
           <button
             type="button"
-            className="icon-btn"
+            className="btn btn-sm mode-badge-btn"
             onClick={onOpenDrawer}
-            aria-label="Open saved places and settings"
-            title="Saved places & settings"
+            aria-label="Open modes and display settings"
+            title="Modes & Display (M)"
           >
             <PixelIcon name="menu" size={16} />
+            <span className="mode-badge-text">{PRESET_SHORT_LABELS[stylePreset]}</span>
           </button>
-
-          <PixelIcon name="search" size={16} color="var(--text-muted)" />
 
           <input
             id="map-search-input"

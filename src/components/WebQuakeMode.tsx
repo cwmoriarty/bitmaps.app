@@ -203,7 +203,7 @@ export function WebQuakeMode({
       <iframe
         ref={iframeRef}
         src="/webquake/host.html"
-        title="Quake 1 Engine (WebQuake GPLv2)"
+        title="BSP 3D Engine (WebQuake GPLv2)"
         className="webquake-iframe"
       />
 
@@ -212,7 +212,7 @@ export function WebQuakeMode({
           MENU
         </button>
         <span className="game-title">
-          QUAKE 1 (WEBQUAKE) · {hudStats.place} · {hudStats.buildings} BLDG · {hudStats.faces} FACES · {hudStats.elevM}M
+          BSP 3D · {hudStats.place} · {hudStats.buildings} BLDG · {hudStats.faces} FACES · {hudStats.elevM}M
         </span>
         <div className="game-actions">
           <button
@@ -248,12 +248,19 @@ export function WebQuakeMode({
 
       {errorMsg && (
         <div className="game-overlay-status game-overlay-error">
-          <div>QUAKE 1 ERROR: {errorMsg}</div>
+          <div>BSP 3D ERROR: {errorMsg}</div>
           <button type="button" className="game-btn" onClick={() => void compileAndSend(false)}>
             RETRY BSP
           </button>
         </div>
       )}
+
+      <div className="game-attribution">
+        © OpenStreetMap · © OpenMapTiles · AWS/USGS Terrain ·{' '}
+        <a href="/webquake/GNU.md" target="_blank" rel="noopener noreferrer">
+          WebQuake GPLv2
+        </a>
+      </div>
     </div>
   );
 }

@@ -21,6 +21,19 @@ import {
 import { WebMaps2005Logo } from './WebMaps2005Controls';
 import { PixelIcon } from './PixelIcon';
 
+export interface SettingsSnapshot {
+  stylePreset: MapStylePreset;
+  displayMode: DisplayMode;
+  resolutionMode: ResolutionMode;
+  ansiMode: boolean;
+  crtScanlines: boolean;
+  showTrainStations: boolean;
+  showSlopeShading: boolean;
+  showContours: boolean;
+  pmtilesUrl: string;
+  colorScheme: ColorScheme;
+}
+
 interface SavedDrawerProps {
   open: boolean;
   user: User | null;
@@ -35,8 +48,10 @@ interface SavedDrawerProps {
   showSlopeShading: boolean;
   showContours: boolean;
   pmtilesUrl: string;
+  hasPmtilesBackend: boolean;
   colorScheme: ColorScheme;
   onClose: () => void;
+  onRestoreSnapshot: (snap: SettingsSnapshot) => void;
   onSignIn: () => void;
   onSignInGuest: () => void;
   onSignOut: () => void;
@@ -52,6 +67,8 @@ interface SavedDrawerProps {
   onToggleContours: () => void;
   onChangePmtilesUrl: (url: string) => void;
   onToggleColorScheme: () => void;
+  onExportPng: () => void;
+  onCopyLink: () => void;
 }
 
 function tagIcon(tag: SavedPlaceTag) {
@@ -64,43 +81,40 @@ function tagIcon(tag: SavedPlaceTag) {
 const SUITE_TITLES: Record<MapStylePreset, string> = {
   tiger: 'Display Properties',
   topo: 'Display Properties — TOPO',
-  encarta98: 'Encarta 98 World Atlas',
-  arcinfo: 'ARC/INFO — X11 Workstation',
+  encarta98: 'World Atlas 98',
+  arcinfo: 'Workstation 91 — X11',
   webmaps2005: 'Web Maps 2005',
   streetatlas: 'Atlas 95 — Properties',
   atlas86: '8-BIT ATLAS 86',
   indash99: 'IN-DASH GPS 99',
+  progis: 'Pro GIS',
+  desktopgis: 'Desktop GIS 9',
+  opengis: 'Open GIS 3',
+  cad98: 'CAD R14 — Model Space',
+  webatlas98: 'Web Atlas 98',
+  earth3d: 'Globe 3D 04',
+  handheldgps: 'Handheld GPS',
+  vfrchart: 'VFR Sectional',
+  marineenc: 'Marine ENC',
+  topoquad: "Topo Quad 7.5'",
   parchment: 'Tabula — Parchment',
   watercolor: 'Ink & Watercolor',
   blueprint: 'Sheet — Blueprint',
   woodcut: 'Plate — Woodcut',
   basic: 'BASIC // LPT1:',
-  flightsim: 'Flight Simulator 4.0',
-  battlehawks: 'Battlehawks 1942',
-  f15: 'F-15 Strike Eagle III',
-  falcon4: 'Falcon 4.0',
+  flightsim: 'Prop Flight 89',
+  battlehawks: 'Pacific 1942',
+  f15: 'Strike Jet 92',
+  falcon4: 'Viper Sim 98',
   owlfly2: 'OWL FLY II',
-  quakefps: 'Quake FPS',
-  quake1: 'Quake 1 — WebQuake',
-  doom1: 'DOOM 1',
-  simcity2000: 'SimCity 2000',
+  quakefps: '90s 3D FPS',
+  quake1: 'BSP 3D Engine',
+  doom1: 'Sector FPS',
+  simcity2000: 'Iso City 94',
   pmtiles: 'Display Properties — R2',
 };
 
-type DrawerTab = 'modes' | 'display' | 'places';
-
-interface SettingsSnapshot {
-  stylePreset: MapStylePreset;
-  displayMode: DisplayMode;
-  resolutionMode: ResolutionMode;
-  ansiMode: boolean;
-  crtScanlines: boolean;
-  showTrainStations: boolean;
-  showSlopeShading: boolean;
-  showContours: boolean;
-  pmtilesUrl: string;
-  colorScheme: ColorScheme;
-}
+type DrawerTab = 'modes' | 'display' | 'places' | 'about';
 
 export function SavedDrawer({
   open,
@@ -116,8 +130,10 @@ export function SavedDrawer({
   showSlopeShading,
   showContours,
   pmtilesUrl,
+  hasPmtilesBackend,
   colorScheme,
   onClose,
+  onRestoreSnapshot,
   onSignIn,
   onSignInGuest,
   onSignOut,
@@ -133,12 +149,13 @@ export function SavedDrawer({
   onToggleContours,
   onChangePmtilesUrl,
   onToggleColorScheme,
+  onExportPng,
+  onCopyLink,
 }: SavedDrawerProps) {
   const [activeTab, setActiveTab] = useState<DrawerTab>('modes');
   const snapshotRef = useRef<SettingsSnapshot | null>(null);
   const tabRefs = useRef<Partial<Record<DrawerTab, HTMLButtonElement | null>>>({});
 
-  // Capture initial settings when the dialog opens so Cancel genuinely reverts edits.
   useEffect(() => {
     if (open) {
       snapshotRef.current = {
@@ -154,23 +171,13 @@ export function SavedDrawer({
         colorScheme,
       };
     }
-    // Intentionally snapshot only when `open` transitions to true
+    // Intentionally snapshot only when dialog opens
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const handleCancel = () => {
-    const snap = snapshotRef.current;
-    if (snap) {
-      if (snap.stylePreset !== stylePreset) onChangeStylePreset(snap.stylePreset);
-      if (snap.displayMode !== displayMode) onChangeDisplayMode(snap.displayMode);
-      if (snap.resolutionMode !== resolutionMode) onChangeResolutionMode(snap.resolutionMode);
-      if (snap.ansiMode !== ansiMode) onToggleAnsiMode();
-      if (snap.crtScanlines !== crtScanlines) onToggleCrtScanlines();
-      if (snap.showTrainStations !== showTrainStations) onToggleTrainStations();
-      if (snap.showSlopeShading !== showSlopeShading) onToggleSlopeShading();
-      if (snap.showContours !== showContours) onToggleContours();
-      if (snap.pmtilesUrl !== pmtilesUrl) onChangePmtilesUrl(snap.pmtilesUrl);
-      if (snap.colorScheme !== colorScheme) onToggleColorScheme();
+    if (snapshotRef.current) {
+      onRestoreSnapshot(snapshotRef.current);
     }
     onClose();
   };
@@ -197,10 +204,12 @@ export function SavedDrawer({
   const isSimOrGame = isFlightSimPreset(stylePreset) || isInteractiveWorldPreset(stylePreset);
   const hasPlacesTab = isFirebaseConfigured || savedPlaces.length > 0 || recentSearches.length > 0;
   const effectiveTab: DrawerTab = activeTab === 'places' && !hasPlacesTab ? 'modes' : activeTab;
+
   const visibleTabs: { id: DrawerTab; label: string }[] = [
     { id: 'modes', label: 'Modes' },
     { id: 'display', label: 'Display' },
     ...(hasPlacesTab ? [{ id: 'places' as const, label: 'Places' }] : []),
+    { id: 'about', label: 'About' },
   ];
 
   const handleTabListKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -218,6 +227,32 @@ export function SavedDrawer({
     tabRefs.current[nextTab]?.focus();
   };
 
+  const cartographyPresets: ReadonlyArray<readonly [MapStylePreset, string]> = [
+    ['tiger', 'TIGER'],
+    ['topo', 'TOPO 3DEP'],
+    ['encarta98', 'ATLAS 98'],
+    ['arcinfo', 'WORKSTATION'],
+    ['webmaps2005', 'WEB MAPS 05'],
+    ['streetatlas', 'ATLAS 95'],
+    ['atlas86', '8-BIT ATLAS'],
+    ['indash99', 'GPS 99'],
+    ['basic', 'BASIC PRINT'],
+    ...(hasPmtilesBackend || stylePreset === 'pmtiles' ? ([['pmtiles', 'R2 PMTILES']] as const) : []),
+  ];
+
+  const gisChartPresets: ReadonlyArray<readonly [MapStylePreset, string]> = [
+    ['progis', 'PRO GIS'],
+    ['desktopgis', 'DESKTOP GIS'],
+    ['opengis', 'OPEN GIS 3'],
+    ['cad98', 'CAD R14'],
+    ['webatlas98', 'WEB ATLAS 98'],
+    ['earth3d', 'GLOBE 3D 04'],
+    ['handheldgps', 'HANDHELD GPS'],
+    ['vfrchart', 'VFR CHART'],
+    ['marineenc', 'MARINE ENC'],
+    ['topoquad', 'TOPO QUAD'],
+  ];
+
   return (
     <>
       <div className="drawer-backdrop" onClick={onClose} aria-hidden="true" />
@@ -228,7 +263,7 @@ export function SavedDrawer({
               <WebMaps2005Logo />
             ) : (
               <>
-                <PixelIcon name="logo" size={14} />
+                <PixelIcon name="logo" size={16} />
                 <span>{SUITE_TITLES[stylePreset]}</span>
               </>
             )}
@@ -240,11 +275,10 @@ export function SavedDrawer({
             aria-label="Close"
             title="Close"
           >
-            <PixelIcon name="close" size={12} />
+            <PixelIcon name="close" size={16} />
           </button>
         </div>
 
-        {/* Classic Windows 95 Display Properties property-sheet tabs */}
         <div
           className="props-tab-strip"
           role="tablist"
@@ -279,312 +313,401 @@ export function SavedDrawer({
             aria-labelledby={`props-tab-${effectiveTab}`}
             className="drawer-body props-sheet-body"
           >
-          {effectiveTab === 'modes' && (
-            <>
-              <fieldset className="props-group">
-                <legend className="props-legend">Cartography</legend>
-                <div className="pill-group">
-                  {(
-                    [
-                      ['tiger', 'TIGER'],
-                      ['topo', 'TOPO 3DEP'],
-                      ['encarta98', 'ENCARTA 98'],
-                      ['arcinfo', 'ARC/INFO'],
-                      ['webmaps2005', 'WEB MAPS 05'],
-                      ['streetatlas', 'ATLAS 95'],
-                      ['atlas86', '8-BIT ATLAS'],
-                      ['indash99', 'GPS 99'],
-                      ['basic', 'BASIC PRINT'],
-                      ['pmtiles', 'R2 PMTILES'],
-                    ] as const
-                  ).map(([preset, label], idx) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
-                      onClick={() => onChangeStylePreset(preset)}
-                    >
-                      {isBasic ? `${(idx + 1) * 10} ${label}` : label}
-                    </button>
-                  ))}
-                </div>
-                {stylePreset === 'pmtiles' && (
-                  <div style={{ marginTop: 8 }}>
-                    <input
-                      className="text-input"
-                      type="url"
-                      value={pmtilesUrl}
-                      onChange={(e) => onChangePmtilesUrl(e.target.value)}
-                      placeholder="https://tiles.bitmaps.app/planet.pmtiles"
-                      aria-label="PMTiles URL"
-                    />
+            {effectiveTab === 'modes' && (
+              <>
+                <fieldset className="props-group">
+                  <legend className="props-legend">GIS &amp; Charts</legend>
+                  <div className="pill-group">
+                    {gisChartPresets.map(([preset, label]) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
+                        onClick={() => onChangeStylePreset(preset)}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
+                </fieldset>
+
+                <fieldset className="props-group">
+                  <legend className="props-legend">Cartography</legend>
+                  <div className="pill-group">
+                    {cartographyPresets.map(([preset, label], idx) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
+                        onClick={() => onChangeStylePreset(preset)}
+                      >
+                        {isBasic ? `${(idx + 1) * 10} ${label}` : label}
+                      </button>
+                    ))}
+                  </div>
+                  {stylePreset === 'pmtiles' && (
+                    <div style={{ marginTop: 8 }}>
+                      <input
+                        className="text-input"
+                        type="url"
+                        value={pmtilesUrl}
+                        onChange={(e) => onChangePmtilesUrl(e.target.value)}
+                        placeholder="https://tiles.bitmaps.app/planet.pmtiles"
+                        aria-label="PMTiles URL"
+                      />
+                    </div>
+                  )}
+                </fieldset>
+
+                <fieldset className="props-group">
+                  <legend className="props-legend">Drafting</legend>
+                  <div className="pill-group">
+                    {(
+                      [
+                        ['parchment', 'PARCHMENT'],
+                        ['watercolor', 'WATERCOLOR'],
+                        ['blueprint', 'BLUEPRINT'],
+                        ['woodcut', 'WOODCUT'],
+                      ] as const
+                    ).map(([preset, label], idx) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
+                        onClick={() => onChangeStylePreset(preset)}
+                      >
+                        {isBasic ? `${110 + idx * 10} ${label}` : label}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+
+                <fieldset className="props-group">
+                  <legend className="props-legend">Games</legend>
+                  <div className="pill-group">
+                    {(
+                      [
+                        ['quake1', 'BSP 3D'],
+                        ['quakefps', '90S 3D FPS'],
+                        ['doom1', 'SECTOR FPS'],
+                        ['simcity2000', 'ISO CITY 94'],
+                        ['flightsim', 'PROP FLIGHT'],
+                        ['battlehawks', 'PACIFIC 42'],
+                        ['f15', 'STRIKE JET'],
+                        ['falcon4', 'VIPER SIM'],
+                        ['owlfly2', 'OWL FLY II'],
+                      ] as const
+                    ).map(([preset, label]) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
+                        onClick={() => {
+                          onChangeStylePreset(preset);
+                          onClose();
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+              </>
+            )}
+
+            {effectiveTab === 'display' && (
+              <>
+                {!isDrafting && (
+                  <>
+                    <fieldset className="props-group">
+                      <legend className="props-legend">Adapter</legend>
+                      <div className="adapter-tabs">
+                        {DISPLAY_MODES.map((mode) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            className={`mode-tab ${displayMode === mode ? 'active' : ''}`}
+                            onClick={() => onChangeDisplayMode(mode)}
+                            title={`${DISPLAY_MODE_LABELS[mode]} (${MAX_RESOLUTION_FOR_DISPLAY[mode]})`}
+                          >
+                            {DISPLAY_MODE_LABELS[mode]}
+                          </button>
+                        ))}
+                      </div>
+                    </fieldset>
+
+                    <fieldset className="props-group">
+                      <legend className="props-legend">Resolution</legend>
+                      <div className="pill-group">
+                        {CRT_RESOLUTIONS.map((res) => (
+                          <button
+                            key={res.id}
+                            type="button"
+                            className={`mode-tab ${resolutionMode === res.id ? 'active' : ''}`}
+                            onClick={() => onChangeResolutionMode(res.id)}
+                          >
+                            {res.label}
+                          </button>
+                        ))}
+                      </div>
+                    </fieldset>
+                  </>
                 )}
-              </fieldset>
 
-              <fieldset className="props-group">
-                <legend className="props-legend">Drafting</legend>
-                <div className="pill-group">
-                  {(
-                    [
-                      ['parchment', 'PARCHMENT'],
-                      ['watercolor', 'WATERCOLOR'],
-                      ['blueprint', 'BLUEPRINT'],
-                      ['woodcut', 'WOODCUT'],
-                    ] as const
-                  ).map(([preset, label], idx) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
-                      onClick={() => onChangeStylePreset(preset)}
-                    >
-                      {isBasic ? `${110 + idx * 10} ${label}` : label}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-
-              <fieldset className="props-group">
-                <legend className="props-legend">Games</legend>
-                <div className="pill-group">
-                  {(
-                    [
-                      ['quake1', 'QUAKE 1'],
-                      ['quakefps', 'QUAKE FPS'],
-                      ['doom1', 'DOOM 1'],
-                      ['simcity2000', 'SIMCITY 2000'],
-                      ['flightsim', 'FLIGHT SIM'],
-                      ['battlehawks', 'BATTLEHAWKS'],
-                      ['f15', 'F-15 SE III'],
-                      ['falcon4', 'FALCON 4.0'],
-                      ['owlfly2', 'OWL FLY II'],
-                    ] as const
-                  ).map(([preset, label]) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
-                      onClick={() => {
-                        onChangeStylePreset(preset);
-                        onClose();
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-            </>
-          )}
-
-          {effectiveTab === 'display' && (
-            <>
-              {!isDrafting && (
-                <>
-                  <fieldset className="props-group">
-                    <legend className="props-legend">Adapter</legend>
-                    <div className="adapter-tabs">
-                      {DISPLAY_MODES.map((mode) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          className={`mode-tab ${displayMode === mode ? 'active' : ''}`}
-                          onClick={() => onChangeDisplayMode(mode)}
-                          title={`${DISPLAY_MODE_LABELS[mode]} (${MAX_RESOLUTION_FOR_DISPLAY[mode]})`}
-                        >
-                          {DISPLAY_MODE_LABELS[mode]}
-                        </button>
-                      ))}
-                    </div>
-                  </fieldset>
-
-                  <fieldset className="props-group">
-                    <legend className="props-legend">Resolution</legend>
-                    <div className="pill-group">
-                      {CRT_RESOLUTIONS.map((res) => (
-                        <button
-                          key={res.id}
-                          type="button"
-                          className={`mode-tab ${resolutionMode === res.id ? 'active' : ''}`}
-                          onClick={() => onChangeResolutionMode(res.id)}
-                        >
-                          {res.label}
-                        </button>
-                      ))}
-                    </div>
-                  </fieldset>
-                </>
-              )}
-
-              <fieldset className="props-group">
-                <legend className="props-legend">Render</legend>
-                <div className="props-checks">
-                  <label className="vintage-check">
-                    <input
-                      type="checkbox"
-                      checked={crtScanlines}
-                      onChange={onToggleCrtScanlines}
-                    />
-                    <span className="vintage-check-box" aria-hidden="true" />
-                    <span>CRT scanlines</span>
-                  </label>
-                  {!isSimOrGame && (
-                    <>
-                      <label className="vintage-check">
-                        <input
-                          type="checkbox"
-                          checked={showTrainStations}
-                          onChange={onToggleTrainStations}
-                        />
-                        <span className="vintage-check-box" aria-hidden="true" />
-                        <span>Major stations</span>
-                      </label>
-                      <label className="vintage-check">
-                        <input
-                          type="checkbox"
-                          checked={showSlopeShading}
-                          onChange={onToggleSlopeShading}
-                        />
-                        <span className="vintage-check-box" aria-hidden="true" />
-                        <span>Slope shading</span>
-                      </label>
-                      <label className="vintage-check">
-                        <input
-                          type="checkbox"
-                          checked={showContours}
-                          onChange={onToggleContours}
-                        />
-                        <span className="vintage-check-box" aria-hidden="true" />
-                        <span>Contours</span>
-                      </label>
-                      {!isDrafting && (
+                <fieldset className="props-group">
+                  <legend className="props-legend">Render</legend>
+                  <div className="props-checks">
+                    <label className="vintage-check">
+                      <input
+                        type="checkbox"
+                        checked={crtScanlines}
+                        onChange={onToggleCrtScanlines}
+                      />
+                      <span className="vintage-check-box" aria-hidden="true" />
+                      <span>CRT scanlines</span>
+                    </label>
+                    {!isSimOrGame && (
+                      <>
                         <label className="vintage-check">
                           <input
                             type="checkbox"
-                            checked={ansiMode}
-                            onChange={onToggleAnsiMode}
+                            checked={showTrainStations}
+                            onChange={onToggleTrainStations}
                           />
                           <span className="vintage-check-box" aria-hidden="true" />
-                          <span>ANSI art</span>
+                          <span>Major stations</span>
                         </label>
-                      )}
-                    </>
-                  )}
-                  <label className="vintage-check">
-                    <input
-                      type="checkbox"
-                      checked={colorScheme === 'dark'}
-                      onChange={onToggleColorScheme}
-                    />
-                    <span className="vintage-check-box" aria-hidden="true" />
-                    <span>Dark theme</span>
-                  </label>
-                </div>
-              </fieldset>
-            </>
-          )}
+                        <label className="vintage-check">
+                          <input
+                            type="checkbox"
+                            checked={showSlopeShading}
+                            onChange={onToggleSlopeShading}
+                          />
+                          <span className="vintage-check-box" aria-hidden="true" />
+                          <span>Slope shading</span>
+                        </label>
+                        <label className="vintage-check">
+                          <input
+                            type="checkbox"
+                            checked={showContours}
+                            onChange={onToggleContours}
+                          />
+                          <span className="vintage-check-box" aria-hidden="true" />
+                          <span>Contours</span>
+                        </label>
+                        {!isDrafting && (
+                          <label className="vintage-check">
+                            <input
+                              type="checkbox"
+                              checked={ansiMode}
+                              onChange={onToggleAnsiMode}
+                            />
+                            <span className="vintage-check-box" aria-hidden="true" />
+                            <span>ANSI art</span>
+                          </label>
+                        )}
+                      </>
+                    )}
+                    {!isDrafting && (
+                      <label className="vintage-check">
+                        <input
+                          type="checkbox"
+                          checked={colorScheme === 'dark'}
+                          onChange={onToggleColorScheme}
+                        />
+                        <span className="vintage-check-box" aria-hidden="true" />
+                        <span>Dark theme</span>
+                      </label>
+                    )}
+                  </div>
+                </fieldset>
+              </>
+            )}
 
-          {effectiveTab === 'places' && hasPlacesTab && (
-            <>
-              {isFirebaseConfigured && (
-                <fieldset className="props-group">
-                  <legend className="props-legend">Account</legend>
-                  {user ? (
-                    <div className="list-row">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                        <PixelIcon name="user" size={16} color="var(--accent)" />
-                        <div className="result-title" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {user.isAnonymous ? 'Guest' : user.displayName || user.email || 'Signed in'}
+            {effectiveTab === 'places' && hasPlacesTab && (
+              <>
+                {isFirebaseConfigured && (
+                  <fieldset className="props-group">
+                    <legend className="props-legend">Account</legend>
+                    {user ? (
+                      <div className="list-row">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                          <PixelIcon name="user" size={16} color="var(--accent)" />
+                          <div className="result-title" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {user.isAnonymous ? 'Guest' : user.displayName || user.email || 'Signed in'}
+                          </div>
                         </div>
-                      </div>
-                      <button type="button" className="btn btn-sm" onClick={onSignOut}>
-                        <PixelIcon name="logout" size={16} />
-                        Sign out
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="action-row">
-                      <button type="button" className="btn btn-primary btn-sm" onClick={onSignIn}>
-                        <PixelIcon name="login" size={16} />
-                        Sign in
-                      </button>
-                      <button type="button" className="btn btn-sm" onClick={onSignInGuest}>
-                        Guest
-                      </button>
-                    </div>
-                  )}
-                </fieldset>
-              )}
-
-              {savedPlaces.length > 0 && (
-                <fieldset className="props-group">
-                  <legend className="props-legend">Saved ({savedPlaces.length})</legend>
-                  <div className="list-card">
-                    {savedPlaces.map((place) => (
-                      <div key={place.id} className="list-row">
-                        <button
-                          type="button"
-                          className="list-row-btn"
-                          onClick={() => {
-                            onSelectPlace(place);
-                            onClose();
-                          }}
-                        >
-                          {tagIcon(place.tag)}
-                          <div style={{ minWidth: 0 }}>
-                            <div className="result-title">{place.name}</div>
-                            <div className="result-sub">{place.subtitle}</div>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          onClick={() => onDeleteSavedPlace(place.id)}
-                          aria-label={`Remove ${place.name}`}
-                          style={{ width: 32, height: 32 }}
-                        >
-                          <PixelIcon name="trash" size={16} />
+                        <button type="button" className="btn btn-sm" onClick={onSignOut}>
+                          <PixelIcon name="logout" size={16} />
+                          Sign out
                         </button>
                       </div>
-                    ))}
-                  </div>
-                </fieldset>
-              )}
+                    ) : (
+                      <div className="action-row">
+                        <button type="button" className="btn btn-primary btn-sm" onClick={onSignIn}>
+                          <PixelIcon name="login" size={16} />
+                          Sign in
+                        </button>
+                        <button type="button" className="btn btn-sm" onClick={onSignInGuest}>
+                          Guest
+                        </button>
+                      </div>
+                    )}
+                  </fieldset>
+                )}
 
-              {recentSearches.length > 0 && (
-                <fieldset className="props-group">
-                  <legend className="props-legend">Recent</legend>
-                  <div className="list-card">
-                    {recentSearches.map((item) => (
-                      <div key={item.id} className="list-row">
-                        <button
-                          type="button"
-                          className="list-row-btn"
-                          onClick={() => {
-                            if (item.place) {
-                              onSelectPlace(item.place);
+                {savedPlaces.length > 0 && (
+                  <fieldset className="props-group">
+                    <legend className="props-legend">Saved ({savedPlaces.length})</legend>
+                    <div className="list-card">
+                      {savedPlaces.map((place) => (
+                        <div key={place.id} className="list-row">
+                          <button
+                            type="button"
+                            className="list-row-btn"
+                            onClick={() => {
+                              onSelectPlace(place);
                               onClose();
-                            }
-                          }}
-                        >
-                          <PixelIcon name="clock" size={16} color="var(--text-muted)" />
-                          <div style={{ minWidth: 0 }}>
-                            <div className="result-title">{item.place?.name || item.query}</div>
-                            {item.place && <div className="result-sub">{item.place.subtitle}</div>}
-                          </div>
-                        </button>
-                      </div>
-                    ))}
+                            }}
+                          >
+                            {tagIcon(place.tag)}
+                            <div style={{ minWidth: 0 }}>
+                              <div className="result-title">{place.name}</div>
+                              <div className="result-sub">{place.subtitle}</div>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            onClick={() => onDeleteSavedPlace(place.id)}
+                            aria-label={`Remove ${place.name}`}
+                            style={{ width: 32, height: 32 }}
+                          >
+                            <PixelIcon name="trash" size={16} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </fieldset>
+                )}
+
+                {recentSearches.length > 0 && (
+                  <fieldset className="props-group">
+                    <legend className="props-legend">Recent</legend>
+                    <div className="list-card">
+                      {recentSearches.map((item) => (
+                        <div key={item.id} className="list-row">
+                          <button
+                            type="button"
+                            className="list-row-btn"
+                            onClick={() => {
+                              if (item.place) {
+                                onSelectPlace(item.place);
+                                onClose();
+                              }
+                            }}
+                          >
+                            <PixelIcon name="clock" size={16} color="var(--text-muted)" />
+                            <div style={{ minWidth: 0 }}>
+                              <div className="result-title">{item.place?.name || item.query}</div>
+                              {item.place && <div className="result-sub">{item.place.subtitle}</div>}
+                            </div>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </fieldset>
+                )}
+              </>
+            )}
+
+            {effectiveTab === 'about' && (
+              <>
+                <fieldset className="props-group">
+                  <legend className="props-legend">Export</legend>
+                  <div className="action-row">
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        onClose();
+                        window.requestAnimationFrame(onExportPng);
+                      }}
+                    >
+                      Save PNG
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={onCopyLink}>
+                      Copy Link
+                    </button>
                   </div>
                 </fieldset>
-              )}
-            </>
-          )}
+
+                <fieldset className="props-group">
+                  <legend className="props-legend">Keys</legend>
+                  <div className="about-list">
+                    <div><code>/</code> Search · <code>M</code> Modes · <code>Esc</code> Close</div>
+                    <div><code>Arrows</code> Pan · <code>+</code>/<code>-</code> Zoom</div>
+                  </div>
+                </fieldset>
+
+                <fieldset className="props-group">
+                  <legend className="props-legend">Licenses</legend>
+                  <div className="about-list">
+                    <div>
+                      Map data:{' '}
+                      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+                        OpenStreetMap
+                      </a>{' '}
+                      (ODbL),{' '}
+                      <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">
+                        OpenMapTiles
+                      </a>{' '}
+                      (CC-BY 4.0),{' '}
+                      <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">
+                        OpenFreeMap
+                      </a>
+                      .
+                    </div>
+                    <div>
+                      Elevation: AWS Terrain Tiles (USGS 3DEP/NED, SRTM, ArcticDEM, EUDEM, GMTED).
+                    </div>
+                    <div>
+                      Fonts:{' '}
+                      <a href="https://int10h.org/oldschool-pc-fonts/" target="_blank" rel="noreferrer">
+                        Oldschool PC Font Pack
+                      </a>{' '}
+                      by VileR (
+                      <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">
+                        CC BY-SA 4.0
+                      </a>
+                      ; converted to WOFF2 + CP437 bitmap).
+                    </div>
+                    <div>
+                      BSP 3D Engine: Triang3l/WebQuake (
+                      <a href="/webquake/GNU.md" target="_blank" rel="noreferrer">
+                        GPLv2
+                      </a>
+                      ; clean-room procedural assets).
+                    </div>
+                  </div>
+                </fieldset>
+              </>
+            )}
           </div>
         </div>
 
         <div className="props-footer">
+          <button
+            type="button"
+            className="btn btn-sm props-export-btn"
+            onClick={() => {
+              onClose();
+              window.requestAnimationFrame(onExportPng);
+            }}
+            title="Save clean PNG of current map"
+          >
+            PNG
+          </button>
           <button type="button" className="btn btn-primary btn-sm props-ok-btn" onClick={onClose}>
             OK
           </button>

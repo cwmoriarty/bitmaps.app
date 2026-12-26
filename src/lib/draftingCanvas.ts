@@ -1652,7 +1652,7 @@ export function renderDraftingMap(
 
   // 3. Physical paper / cyanotype / rag-laid surface grain composited over ALL ink & washes
   const paperTile = getPaperTextureTile(preset);
-  const pat = ctx.createPattern(paperTile, 'repeat');
+  const pat = getCachedPaperPattern(ctx, preset, paperTile);
   if (pat) {
     ctx.save();
     ctx.fillStyle = pat;
@@ -1662,4 +1662,24 @@ export function renderDraftingMap(
 
   // 4. Studio framing, compass rose, architectural title block, and degree neatlines
   drawDraftingFrameAndChrome(ctx, map, w, h, preset);
+}
+
+const paperPatternCache = new WeakMap<CanvasRenderingContext2D, Map<string, CanvasPattern>>();
+
+function getCachedPaperPattern(
+  ctx: CanvasRenderingContext2D,
+  preset: string,
+  tile: HTMLCanvasElement
+): CanvasPattern | null {
+  let byPreset = paperPatternCache.get(ctx);
+  if (!byPreset) {
+    byPreset = new Map();
+    paperPatternCache.set(ctx, byPreset);
+  }
+  let pat = byPreset.get(preset) ?? null;
+  if (!pat) {
+    pat = ctx.createPattern(tile, 'repeat');
+    if (pat) byPreset.set(preset, pat);
+  }
+  return pat;
 }

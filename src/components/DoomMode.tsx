@@ -267,6 +267,7 @@ export function DoomMode({
         }
         return;
       }
+      if (document.querySelector('.drawer')) return;
       if (
         e.code.startsWith('Arrow') ||
         e.code === 'Space' ||
@@ -785,7 +786,8 @@ export function DoomMode({
       hudTick += dt;
       if (hudTick > 0.35 && world) {
         hudTick = 0;
-        setHudInfo((h) => ({ ...h, elevM: Math.round(world.baseElev + p.z) }));
+        const nextElev = Math.round(world.baseElev + p.z);
+        setHudInfo((h) => (h.elevM === nextElev ? h : { ...h, elevM: nextElev }));
       }
 
       if (automapRef.current) {
@@ -1038,7 +1040,7 @@ export function DoomMode({
           MENU
         </button>
         <span className="game-title">
-          DOOM 1 · {hudInfo.place} · {hudInfo.buildings} SECTORS · {hudInfo.elevM}M
+          SECTOR FPS · {hudInfo.place} · {hudInfo.buildings} SECTORS · {hudInfo.elevM}M
         </span>
         <div className="game-actions">
           <button
@@ -1063,6 +1065,8 @@ export function DoomMode({
           <div className="game-overlay-hint">WASD/ARROWS MOVE · MOUSE LOOK · 1-3 WEAPONS · CLICK FIRE · TAB AUTOMAP</div>
         </div>
       )}
+
+      <div className="game-attribution">© OpenStreetMap · © OpenMapTiles · AWS/USGS Terrain</div>
     </div>
   );
 }

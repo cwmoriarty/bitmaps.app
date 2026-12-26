@@ -25,8 +25,18 @@ function syncMeta(stored: ColorScheme | null): void {
   }
 }
 
+function getInitialScheme(): ColorScheme | null {
+  try {
+    const param = new URLSearchParams(window.location.search).get('theme');
+    if (param === 'light' || param === 'dark') return param;
+  } catch {
+    // Ignore URL errors
+  }
+  return getStoredScheme();
+}
+
 export function useColorScheme() {
-  const [stored, setStored] = useState<ColorScheme | null>(() => getStoredScheme());
+  const [stored, setStored] = useState<ColorScheme | null>(() => getInitialScheme());
   const [system, setSystem] = useState<ColorScheme>(() => getSystemScheme());
 
   const resolved: ColorScheme = stored ?? system;
@@ -57,16 +67,13 @@ export function useColorScheme() {
     };
   }, []);
 
-  const toggle = useCallback(() => {
-    const currentResolved = getStoredScheme() ?? getSystemScheme();
-    const target: ColorScheme = currentResolved === 'dark' ? 'light' : 'dark';
+  const setScheme = useCallback((target: ColorScheme) => {
     const currentSystem = getSystemScheme();
-
     if (target === currentSystem) {
       try {
         localStorage.removeItem(STORAGE_KEY);
       } catch {
-        // Ignore storage errors; still apply to current page.
+        // Ignore storage errors
       }
       setStored(null);
       syncMeta(null);
@@ -74,16 +81,22 @@ export function useColorScheme() {
       try {
         localStorage.setItem(STORAGE_KEY, target);
       } catch {
-        // Ignore storage errors; still apply to current page.
+        // Ignore storage errors
       }
       setStored(target);
       syncMeta(target);
     }
   }, []);
 
+  const toggle = useCallback(() => {
+    const currentResolved = stored ?? getSystemScheme();
+    setScheme(currentResolved === 'dark' ? 'light' : 'dark');
+  }, [stored, setScheme]);
+
   return {
     resolved,
     stored,
     toggle,
+    setScheme,
   };
 }

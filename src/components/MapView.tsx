@@ -1298,6 +1298,11 @@ export function MapView({
       }
     };
     map.on('style.load', enforceMercator);
+    map.on('error', (ev) => {
+      if (ev?.error) {
+        console.warn('[MapLibre]', ev.error.message || ev.error);
+      }
+    });
 
     map.on('movestart', (e) => {
       if (e.originalEvent) onUserInteractRef.current?.();
@@ -1429,6 +1434,32 @@ export function MapView({
       map.doubleClickZoom.enable();
       map.touchZoomRotate.enable();
       map.keyboard.enable();
+      const onSmoothKey = (e: KeyboardEvent) => {
+        if (
+          e.target instanceof HTMLInputElement ||
+          e.target instanceof HTMLTextAreaElement ||
+          e.metaKey ||
+          e.ctrlKey ||
+          e.altKey ||
+          document.querySelector('.drawer')
+        ) {
+          return;
+        }
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          const dx = e.key === 'ArrowLeft' ? -120 : e.key === 'ArrowRight' ? 120 : 0;
+          const dy = e.key === 'ArrowUp' ? -120 : e.key === 'ArrowDown' ? 120 : 0;
+          map.panBy([dx, dy], { duration: 120 });
+        } else if (e.key === '=' || e.key === '+') {
+          e.preventDefault();
+          map.zoomIn({ duration: 150 });
+        } else if (e.key === '-' || e.key === '_') {
+          e.preventDefault();
+          map.zoomOut({ duration: 150 });
+        }
+      };
+      window.addEventListener('keydown', onSmoothKey);
+      return () => window.removeEventListener('keydown', onSmoothKey);
     } else {
       map.dragPan.disable();
       map.scrollZoom.disable();
@@ -2630,10 +2661,13 @@ export function MapView({
         resolutionMode === 'native';
       const scaleX = resolutionMode === '320x200' ? 4 : isHighResAnsi ? 1 : 2;
       const scaleY = isHighResAnsi ? 1 : 2;
-      const cellCssW = 8 * scaleX;
-      const cellCssH = 16 * scaleY;
-      const cols = Math.max(20, Math.ceil(w / cellCssW));
-      const rows = Math.max(12, Math.ceil(h / cellCssH));
+      // Cap CP437 grid to <= 120x68 cells so ANSI rendering stays <12ms even on 4K/1080p displays
+      const rawCellW = 8 * scaleX;
+      const rawCellH = 16 * scaleY;
+      const cols = Math.max(20, Math.min(120, Math.ceil(w / rawCellW)));
+      const rows = Math.max(12, Math.min(68, Math.ceil(h / rawCellH)));
+      const cellCssW = w / cols;
+      const cellCssH = h / rows;
       const pw = cols * 8;
       const ph = rows * 16;
 
@@ -3077,7 +3111,6 @@ export function MapView({
 
       for (const item of basicItems) {
         if (seen.has(item.name)) continue;
-        seen.add(item.name);
         const pt = map.project(item.coords);
         const r = Math.floor(pt.y / cellH);
         const relX = Math.round(((pt.x - sheetX - marginSprocket) / (cols * cellW)) * cols);
@@ -3085,8 +3118,11 @@ export function MapView({
         const cStart = Math.floor(relX - padded.length / 2);
         const cEnd = cStart + padded.length;
         if (r >= 1 && r < rows - 1 && cStart >= 0 && cEnd < cols) {
+          const checkRow = (rowIdx: number) =>
+            (occupiedRows.get(rowIdx) ?? []).some(([s, e]) => !(cEnd < s || cStart > e));
+          if (checkRow(r) || checkRow(r - 1) || checkRow(r + 1)) continue;
+          seen.add(item.name);
           const rowSpans = occupiedRows.get(r) ?? [];
-          if (rowSpans.some(([s, e]) => !(cEnd < s || cStart > e))) continue;
           rowSpans.push([cStart, cEnd]);
           occupiedRows.set(r, rowSpans);
           for (let k = 0; k < padded.length; k++) {
@@ -3261,7 +3297,6 @@ export function MapView({
     }
     if (
       !map ||
-      stylePreset === 'basic' ||
       isFlightSimPreset ||
       route ||
       selectedPlace.id === lastJumpedPlaceIdRef.current
@@ -3342,11 +3377,19 @@ export function MapView({
           <span className="arc-tic tr">⊞</span>
           <span className="arc-tic bl">⊞</span>
           <span className="arc-tic br">⊞</span>
-          <div className="arc-prompt">Arcplot: ARCS HYDRO ROADS BNDY_</div>
+          <div className="arc-prompt">WORKSTATION: ARCS HYDRO ROADS BNDY_</div>
         </div>
       )}
       <div className="osm-attribution">
-        © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>
+        © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>
+        {' · '}
+        <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>
+        {(showContours || showSlopeShading || stylePreset === 'topo' || stylePreset === 'topoquad' || stylePreset === 'vfrchart') && (
+          <>
+            {' · '}
+            <span>AWS/USGS Terrain</span>
+          </>
+        )}
       </div>
     </div>
   );

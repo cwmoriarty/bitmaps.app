@@ -5,4 +5,12 @@ Fonts by VileR. Licensed under Creative Commons Attribution-ShareAlike 4.0
 International (CC BY-SA 4.0).
 https://creativecommons.org/licenses/by-sa/4.0/
 
-WebPlus_IBM_VGA_8x16.woff is used unmodified.
+Bundled files in public/fonts/ (converted to WOFF2 format):
+- WebPlus_IBM_CGA-2y.woff2
+- WebPlus_IBM_EGA_8x14.woff2
+- WebPlus_IBM_VGA_8x16.woff2
+- WebPlus_IBM_VGA_9x16.woff2
+
+Derived bitmap data:
+- src/lib/cp437.ts embeds a raw 8x16 CP437 glyph bitmap extracted from
+  WebPlus_IBM_VGA_8x16, licensed under CC BY-SA 4.0.

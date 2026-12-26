@@ -7,7 +7,10 @@ export interface Env {
 }
 
 const ALLOWED_PROFILES = new Set(['driving', 'cycling', 'foot']);
+const MAX_BUCKETS = 2000;
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+const USER_AGENT = 'bitmaps.app/1.0 (+https://bitmaps.app; contact@cwmoriarty.com)';
 
 function getCorsHeaders(request: Request, env: Env): Record<string, string> {
   const origin = request.headers.get('Origin') || '';
@@ -16,7 +19,7 @@ function getCorsHeaders(request: Request, env: Env): Record<string, string> {
     .map((s) => s.trim())
     .filter(Boolean);
 
-  const allowOrigin = allowed.includes(origin) ? origin : allowed[0] || '*';
+  const allowOrigin = allowed.includes(origin) ? origin : allowed[0] || 'https://bitmaps.app';
 
   return {
     'Access-Control-Allow-Origin': allowOrigin,
@@ -28,20 +31,26 @@ function getCorsHeaders(request: Request, env: Env): Record<string, string> {
   };
 }
 
-function checkRateLimit(request: Request, env: Env): { ok: boolean; retryAfter: number } {
-  const limit = Number(env.RATE_LIMIT_PER_MINUTE || '90');
+function checkRateLimit(
+  request: Request,
+  env: Env,
+  bucketSuffix: string,
+  limitOverride?: number
+): { ok: boolean; retryAfter: number } {
+  const limit = limitOverride ?? Number(env.RATE_LIMIT_PER_MINUTE || '90');
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const key = `${ip}:${bucketSuffix}`;
   const now = Date.now();
   const windowMs = 60_000;
 
-  const entry = rateBuckets.get(ip);
+  const entry = rateBuckets.get(key);
   if (!entry || now >= entry.resetAt) {
-    if (rateBuckets.size > 1000) {
-      for (const [k, v] of rateBuckets) {
-        if (now >= v.resetAt) rateBuckets.delete(k);
-      }
+    // O(1) bounded FIFO eviction prevents O(N) CPU spikes under heavy distinct-IP traffic
+    if (!entry && rateBuckets.size >= MAX_BUCKETS) {
+      const oldestKey = rateBuckets.keys().next().value;
+      if (oldestKey !== undefined) rateBuckets.delete(oldestKey);
     }
-    rateBuckets.set(ip, { count: 1, resetAt: now + windowMs });
+    rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
     return { ok: true, retryAfter: 0 };
   }
 
@@ -53,52 +62,34 @@ function checkRateLimit(request: Request, env: Env): { ok: boolean; retryAfter: 
   return { ok: true, retryAfter: 0 };
 }
 
-interface NominatimItem {
-  osm_id?: number;
-  lat?: string;
-  lon?: string;
-  name?: string;
-  display_name?: string;
-  type?: string;
-  address?: {
-    house_number?: string;
-    road?: string;
-    city?: string;
-    town?: string;
-    village?: string;
-    municipality?: string;
-    state?: string;
-    country?: string;
-  };
+function isValidLatLon(lat: number, lon: number): boolean {
+  return Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lon) && Math.abs(lon) <= 180;
 }
 
-function nominatimToPhotonFeature(item: NominatimItem) {
-  const lat = Number.parseFloat(item.lat ?? '');
-  const lon = Number.parseFloat(item.lon ?? '');
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-  const addr = item.address ?? {};
-  const fallbackName = item.display_name?.split(',')[0]?.trim();
-  return {
-    type: 'Feature',
-    geometry: { type: 'Point', coordinates: [lon, lat] },
-    properties: {
-      osm_id: item.osm_id,
-      name: item.name || fallbackName,
-      housenumber: addr.house_number,
-      street: addr.road,
-      city: addr.city || addr.town || addr.village || addr.municipality,
-      state: addr.state,
-      country: addr.country,
-      osm_value: item.type,
+function withCors(response: Response, corsHeaders: Record<string, string>, cacheStatus: string): Response {
+  const headers = new Headers(response.headers);
+  for (const [k, v] of Object.entries(corsHeaders)) {
+    headers.set(k, v);
+  }
+  headers.set('X-Cache', cacheStatus);
+  return new Response(response.body, { status: response.status, headers });
+}
+
+function jsonError(status: number, message: string, corsHeaders: Record<string, string>, extraHeaders?: Record<string, string>): Response {
+  return new Response(JSON.stringify({ error: message }), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...corsHeaders,
+      ...extraHeaders,
     },
-  };
+  });
 }
 
-async function geocodeWithFallback(
+async function proxyJsonWithEdgeCache(
   cacheUrl: string,
-  photonUrl: string,
-  nominatimUrl: string,
-  isReverse: boolean,
+  upstreamUrl: string,
   ttlSeconds: number,
   corsHeaders: Record<string, string>,
   ctx: ExecutionContext
@@ -107,131 +98,90 @@ async function geocodeWithFallback(
   const cacheKey = new Request(cacheUrl, { method: 'GET' });
   const cached = await cache.match(cacheKey);
   if (cached) {
-    const headers = new Headers(cached.headers);
-    for (const [k, v] of Object.entries(corsHeaders)) {
-      headers.set(k, v);
-    }
-    headers.set('X-Cache', 'HIT');
-    return new Response(cached.body, { status: cached.status, headers });
+    return withCors(cached, corsHeaders, 'HIT');
   }
 
-  const reqHeaders = {
-    'User-Agent': 'bitmaps.app/0.1 (+https://bitmaps.app; contact@cwmoriarty.com)',
-    Accept: 'application/json',
-  };
-
-  // Try configured Photon backend first (short timeout so dead upstreams fail over quickly to Nominatim)
+  let upstream: Response;
   try {
-    const photonRes = await fetch(photonUrl, {
-      headers: reqHeaders,
-      signal: AbortSignal.timeout(2500),
+    upstream = await fetch(upstreamUrl, {
+      headers: {
+        'User-Agent': USER_AGENT,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(4500),
     });
-    if (photonRes.ok) {
-      const body = await photonRes.arrayBuffer();
-      const headers = new Headers({
-        'Content-Type': photonRes.headers.get('Content-Type') || 'application/json; charset=utf-8',
-        'Cache-Control': `public, max-age=${ttlSeconds}`,
-        'X-Cache': 'MISS',
-        'X-Geocoder': 'photon',
-        ...corsHeaders,
-      });
-      const response = new Response(body, { status: 200, headers });
-      ctx.waitUntil(cache.put(cacheKey, response.clone()));
-      return response;
-    }
   } catch {
-    // Fall through to Nominatim fallback
+    return jsonError(504, 'Upstream service timed out.', corsHeaders);
   }
 
-  const nomRes = await fetch(nominatimUrl, { headers: reqHeaders });
-  if (!nomRes.ok) {
-    return new Response(JSON.stringify({ error: `Geocoding upstream error (${nomRes.status})` }), {
-      status: nomRes.status,
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders },
-    });
+  let body: ArrayBuffer;
+  try {
+    body = await upstream.arrayBuffer();
+  } catch {
+    return jsonError(502, 'Upstream response failed.', corsHeaders);
   }
 
-  const raw = (await nomRes.json()) as NominatimItem | NominatimItem[];
-  const items = isReverse ? (raw && !Array.isArray(raw) ? [raw] : []) : Array.isArray(raw) ? raw : [];
-  const features = items.map(nominatimToPhotonFeature).filter((f): f is NonNullable<typeof f> => f !== null);
-  const body = JSON.stringify({ type: 'FeatureCollection', features });
-
-  const headers = new Headers({
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': `public, max-age=${ttlSeconds}`,
-    'X-Cache': 'MISS',
-    'X-Geocoder': 'nominatim',
-    ...corsHeaders,
-  });
-  const response = new Response(body, { status: 200, headers });
-  ctx.waitUntil(cache.put(cacheKey, response.clone()));
-  return response;
-}
-
-async function proxyWithEdgeCache(
-  request: Request,
-  upstreamUrl: string,
-  ttlSeconds: number,
-  corsHeaders: Record<string, string>,
-  ctx: ExecutionContext
-): Promise<Response> {
-  const cache = caches.default;
-  const cacheKey = new Request(upstreamUrl, { method: 'GET' });
-  const cached = await cache.match(cacheKey);
-  if (cached) {
-    const headers = new Headers(cached.headers);
-    for (const [k, v] of Object.entries(corsHeaders)) {
-      headers.set(k, v);
-    }
-    headers.set('X-Cache', 'HIT');
-    return new Response(cached.body, { status: cached.status, headers });
+  if (!upstream.ok) {
+    return jsonError(
+      upstream.status === 429 ? 429 : 502,
+      `Upstream returned ${upstream.status}.`,
+      corsHeaders
+    );
   }
 
-  const upstream = await fetch(upstreamUrl, {
-    headers: {
-      'User-Agent': 'bitmaps.app/0.1 (+https://bitmaps.app)',
-      Accept: 'application/json',
-    },
-  });
-
-  const body = await upstream.arrayBuffer();
-  const headers = new Headers({
+  // Store in Cloudflare Edge Cache WITHOUT Vary: Origin or requester-specific CORS headers
+  const cacheHeaders = new Headers({
     'Content-Type': upstream.headers.get('Content-Type') || 'application/json; charset=utf-8',
-    'Cache-Control': upstream.ok ? `public, max-age=${ttlSeconds}` : 'no-store',
-    'X-Cache': 'MISS',
-    ...corsHeaders,
+    'Cache-Control': `public, max-age=${ttlSeconds}`,
   });
+  const cacheableResponse = new Response(body, { status: 200, headers: cacheHeaders });
+  ctx.waitUntil(cache.put(cacheKey, cacheableResponse.clone()));
 
-  const response = new Response(body, { status: upstream.status, headers });
-  if (upstream.ok) {
-    ctx.waitUntil(cache.put(cacheKey, response.clone()));
-  }
-  return response;
+  return withCors(cacheableResponse, corsHeaders, 'MISS');
 }
 
 async function handleR2Tile(
   request: Request,
   key: string,
   env: Env,
-  corsHeaders: Record<string, string>
+  corsHeaders: Record<string, string>,
+  ctx: ExecutionContext
 ): Promise<Response> {
   if (!env.TILES_BUCKET) {
-    return new Response(JSON.stringify({ error: 'R2 tiles bucket is not configured.' }), {
-      status: 404,
-      headers: { 'Content-Type': 'application/json', ...corsHeaders },
-    });
+    return jsonError(404, 'R2 tiles bucket is not configured.', corsHeaders);
   }
 
-  const rangeHeader = request.headers.get('Range');
-  const object = await env.TILES_BUCKET.get(key, {
-    range: rangeHeader ? request.headers : undefined,
-  });
+  // Strict key validation: prevent traversal and restrict to .pmtiles archives
+  if (key.includes('..') || !/^[a-zA-Z0-9._/-]+\.pmtiles$/.test(key)) {
+    return jsonError(400, 'Invalid tile archive path.', corsHeaders);
+  }
+
+  const rangeHeader = request.headers.get('Range') || '';
+  const cache = caches.default;
+  const cacheKeyUrl = `https://api.bitmaps.app/__cache/tiles/${encodeURIComponent(key)}?r=${encodeURIComponent(rangeHeader)}`;
+  const cacheKey = new Request(cacheKeyUrl, { method: 'GET' });
+
+  if (request.method === 'GET') {
+    const cached = await cache.match(cacheKey);
+    if (cached) {
+      return withCors(cached, corsHeaders, 'HIT');
+    }
+  }
+
+  let object: R2ObjectBody | null;
+  try {
+    object = await env.TILES_BUCKET.get(key, {
+      range: rangeHeader ? request.headers : undefined,
+    });
+  } catch {
+    return jsonError(416, 'Invalid Range header.', corsHeaders);
+  }
 
   if (!object) {
-    return new Response('Not found', { status: 404, headers: corsHeaders });
+    return jsonError(404, 'Not found', corsHeaders);
   }
 
-  const headers = new Headers(corsHeaders);
+  const headers = new Headers();
   object.writeHttpMetadata(headers);
   headers.set('ETag', object.httpEtag);
   headers.set('Accept-Ranges', 'bytes');
@@ -254,7 +204,17 @@ async function handleR2Tile(
   } else {
     headers.set('Content-Length', String(object.size));
   }
-  return new Response(request.method === 'HEAD' ? null : object.body, { status, headers });
+
+  if (request.method === 'HEAD') {
+    return withCors(new Response(null, { status, headers }), corsHeaders, 'BYPASS');
+  }
+
+  const bodyBytes = await object.arrayBuffer();
+  const cacheable = new Response(bodyBytes, { status, headers });
+  if (status === 200 || status === 206) {
+    ctx.waitUntil(cache.put(cacheKey, cacheable.clone()));
+  }
+  return withCors(cacheable, corsHeaders, 'MISS');
 }
 
 export default {
@@ -266,158 +226,141 @@ export default {
     }
 
     if (request.method !== 'GET' && request.method !== 'HEAD') {
-      return new Response(JSON.stringify({ error: 'Method not allowed' }), {
-        status: 405,
-        headers: { 'Content-Type': 'application/json', ...corsHeaders },
-      });
+      return jsonError(405, 'Method not allowed', corsHeaders);
     }
 
     const url = new URL(request.url);
 
     if (url.pathname === '/health') {
       return new Response(JSON.stringify({ status: 'ok', service: 'bitmaps-api-proxy' }), {
-        headers: { 'Content-Type': 'application/json', ...corsHeaders },
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders },
       });
     }
 
     if (url.pathname === '/api/ip-geo') {
+      const geoRate = checkRateLimit(request, env, 'geo', 60);
+      if (!geoRate.ok) {
+        return jsonError(429, 'Rate limit exceeded', corsHeaders, {
+          'Retry-After': String(geoRate.retryAfter),
+        });
+      }
       const cf = request.cf;
       const rawLat = Number.parseFloat(String(cf?.latitude ?? ''));
       const rawLng = Number.parseFloat(String(cf?.longitude ?? ''));
-      const valid =
-        Number.isFinite(rawLat) &&
-        Math.abs(rawLat) <= 90 &&
-        Number.isFinite(rawLng) &&
-        Math.abs(rawLng) <= 180;
+      if (!isValidLatLon(rawLat, rawLng)) {
+        return jsonError(404, 'IP geolocation unavailable', corsHeaders);
+      }
 
-      if (!valid) {
-        return new Response(JSON.stringify({ error: 'IP geolocation unavailable' }), {
-          status: 404,
+      // Coarse 2-decimal (~1.1 km) city-level coordinates only (no IP or postal PII)
+      return new Response(
+        JSON.stringify({
+          lat: Number(rawLat.toFixed(2)),
+          lng: Number(rawLng.toFixed(2)),
+        }),
+        {
+          status: 200,
           headers: {
             'Content-Type': 'application/json; charset=utf-8',
             'Cache-Control': 'private, no-store',
             ...corsHeaders,
           },
-        });
-      }
-
-      // Return coarse 2-decimal (~1.1 km) city-level coordinates only (no IP or postal PII)
-      const body = JSON.stringify({
-        lat: Number(rawLat.toFixed(2)),
-        lng: Number(rawLng.toFixed(2)),
-      });
-      return new Response(body, {
-        status: 200,
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'private, no-store',
-          ...corsHeaders,
-        },
-      });
+        }
+      );
     }
 
     if (url.pathname.startsWith('/tiles/')) {
+      const tileRate = checkRateLimit(request, env, 'tiles', 400);
+      if (!tileRate.ok) {
+        return jsonError(429, 'Rate limit exceeded', corsHeaders, {
+          'Retry-After': String(tileRate.retryAfter),
+        });
+      }
       const key = url.pathname.slice('/tiles/'.length);
-      return handleR2Tile(request, key, env, corsHeaders);
+      return handleR2Tile(request, key, env, corsHeaders, ctx);
     }
 
-    const rate = checkRateLimit(request, env);
+    const rate = checkRateLimit(request, env, 'api');
     if (!rate.ok) {
-      return new Response(JSON.stringify({ error: 'Rate limit exceeded' }), {
-        status: 429,
-        headers: {
-          'Content-Type': 'application/json',
-          'Retry-After': String(rate.retryAfter),
-          ...corsHeaders,
-        },
+      return jsonError(429, 'Rate limit exceeded', corsHeaders, {
+        'Retry-After': String(rate.retryAfter),
       });
     }
 
     const photonBase = (env.PHOTON_BASE_URL || 'https://photon.komoot.io').replace(/\/+$/, '');
     const osrmBase = (env.OSRM_BASE_URL || 'https://router.project-osrm.org').replace(/\/+$/, '');
 
+    // Autocomplete / Forward Geocoding: Photon only (never dumps as-you-type autocomplete onto OSM Nominatim)
     if (url.pathname === '/api/geocode') {
-      const q = url.searchParams.get('q')?.trim();
-      if (!q) {
-        return new Response(JSON.stringify({ error: 'Missing query parameter q' }), {
-          status: 400,
-          headers: { 'Content-Type': 'application/json', ...corsHeaders },
-        });
+      const rawQ = (url.searchParams.get('q') || '').replace(/\s+/g, ' ').trim();
+      if (!rawQ || rawQ.length > 200) {
+        return jsonError(400, 'Query parameter q must be 1..200 characters.', corsHeaders);
       }
       const rawLimit = Number.parseInt(url.searchParams.get('limit') || '6', 10);
       const limit = String(Number.isFinite(rawLimit) ? Math.max(1, Math.min(15, rawLimit)) : 6);
-      const params = new URLSearchParams({ q, limit });
-      const cacheParams = new URLSearchParams({ q: q.toLowerCase(), limit });
+      const params = new URLSearchParams({ q: rawQ, limit });
+      const cacheParams = new URLSearchParams({ q: rawQ.toLowerCase(), limit });
+
       const lat = url.searchParams.get('lat');
       const lon = url.searchParams.get('lon');
-      if (lat && lon) {
+      if (lat !== null && lon !== null) {
         const latNum = Number.parseFloat(lat);
         const lonNum = Number.parseFloat(lon);
-        if (Number.isFinite(latNum) && Number.isFinite(lonNum)) {
-          params.set('lat', lat);
-          params.set('lon', lon);
-          cacheParams.set('lat', latNum.toFixed(2));
-          cacheParams.set('lon', lonNum.toFixed(2));
+        if (!isValidLatLon(latNum, lonNum)) {
+          return jsonError(400, 'Invalid lat/lon bias coordinates.', corsHeaders);
         }
+        const qLat = latNum.toFixed(1);
+        const qLon = lonNum.toFixed(1);
+        params.set('lat', qLat);
+        params.set('lon', qLon);
+        cacheParams.set('lat', qLat);
+        cacheParams.set('lon', qLon);
       }
+
       const photonUrl = `${photonBase}/api?${params.toString()}`;
-      const nomParams = new URLSearchParams({ q, limit, format: 'jsonv2', addressdetails: '1' });
-      const nomUrl = `https://nominatim.openstreetmap.org/search?${nomParams.toString()}`;
-      return geocodeWithFallback(
-        `https://cache.bitmaps.app/geocode?${cacheParams.toString()}`,
-        photonUrl,
-        nomUrl,
-        false,
-        300,
-        corsHeaders,
-        ctx
-      );
+      const cacheUrl = `https://api.bitmaps.app/__cache/geocode?${cacheParams.toString()}`;
+      return proxyJsonWithEdgeCache(cacheUrl, photonUrl, 3600, corsHeaders, ctx);
     }
 
+    // Reverse Geocoding: quantized to 4 decimals (~11 m) for high edge-cache hit rate
     if (url.pathname === '/api/reverse') {
-      const lat = url.searchParams.get('lat');
-      const lon = url.searchParams.get('lon');
-      if (!lat || !lon) {
-        return new Response(JSON.stringify({ error: 'Missing lat/lon parameters' }), {
-          status: 400,
-          headers: { 'Content-Type': 'application/json', ...corsHeaders },
-        });
+      const latNum = Number.parseFloat(url.searchParams.get('lat') ?? '');
+      const lonNum = Number.parseFloat(url.searchParams.get('lon') ?? '');
+      if (!isValidLatLon(latNum, lonNum)) {
+        return jsonError(400, 'Invalid lat/lon parameters.', corsHeaders);
       }
-      const photonUrl = `${photonBase}/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`;
-      const nomUrl = `https://nominatim.openstreetmap.org/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&format=jsonv2&addressdetails=1`;
-      return geocodeWithFallback(
-        `https://cache.bitmaps.app/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`,
-        photonUrl,
-        nomUrl,
-        true,
-        600,
-        corsHeaders,
-        ctx
-      );
+      const qLat = latNum.toFixed(4);
+      const qLon = lonNum.toFixed(4);
+      const photonUrl = `${photonBase}/reverse?lat=${qLat}&lon=${qLon}`;
+      const cacheUrl = `https://api.bitmaps.app/__cache/reverse?lat=${qLat}&lon=${qLon}`;
+      return proxyJsonWithEdgeCache(cacheUrl, photonUrl, 86400, corsHeaders, ctx);
     }
 
+    // Turn-by-Turn Routing: quantized to 4 decimals (~11 m) and cached 15 minutes
     if (url.pathname === '/api/route') {
       const profile = url.searchParams.get('profile') || 'driving';
       const coords = url.searchParams.get('coords') || '';
       if (!ALLOWED_PROFILES.has(profile)) {
-        return new Response(JSON.stringify({ error: 'Invalid travel profile' }), {
-          status: 400,
-          headers: { 'Content-Type': 'application/json', ...corsHeaders },
-        });
+        return jsonError(400, 'Invalid travel profile.', corsHeaders);
       }
-      if (!/^-?\d+(\.\d+)?,-?\d+(\.\d+)?;-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(coords)) {
-        return new Response(JSON.stringify({ error: 'Invalid coords format' }), {
-          status: 400,
-          headers: { 'Content-Type': 'application/json', ...corsHeaders },
-        });
+      const match = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?);(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(
+        coords
+      );
+      if (!match) {
+        return jsonError(400, 'Invalid coords format.', corsHeaders);
       }
-      const upstream = `${osrmBase}/route/v1/${profile}/${coords}?overview=full&geometries=geojson&steps=true`;
-      return proxyWithEdgeCache(request, upstream, 120, corsHeaders, ctx);
+      const lon1 = Number.parseFloat(match[1]);
+      const lat1 = Number.parseFloat(match[2]);
+      const lon2 = Number.parseFloat(match[3]);
+      const lat2 = Number.parseFloat(match[4]);
+      if (!isValidLatLon(lat1, lon1) || !isValidLatLon(lat2, lon2)) {
+        return jsonError(400, 'Route coordinates out of range.', corsHeaders);
+      }
+      const qCoords = `${lon1.toFixed(4)},${lat1.toFixed(4)};${lon2.toFixed(4)},${lat2.toFixed(4)}`;
+      const upstream = `${osrmBase}/route/v1/${profile}/${qCoords}?overview=full&geometries=geojson&steps=true`;
+      const cacheUrl = `https://api.bitmaps.app/__cache/route/${profile}/${qCoords}`;
+      return proxyJsonWithEdgeCache(cacheUrl, upstream, 900, corsHeaders, ctx);
     }
 
-    return new Response(JSON.stringify({ error: 'Not found' }), {
-      status: 404,
-      headers: { 'Content-Type': 'application/json', ...corsHeaders },
-    });
+    return jsonError(404, 'Not found', corsHeaders);
   },
 } satisfies ExportedHandler<Env>;

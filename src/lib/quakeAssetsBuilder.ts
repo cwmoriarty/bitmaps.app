@@ -1214,8 +1214,8 @@ export function buildQuakeBaseVfs(): Record<string, ArrayBuffer> {
     const n = ((x * 31) ^ (y * 17)) & 3;
     return 19 + n;
   });
-  drawTextInQpic(conback, 'BITMAPS.APP // QUAKE 1', 26, 22, 2, 198, 2);
-  drawTextInQpic(conback, 'REAL OSM + USGS 3DEP BSP', 42, 46, 1, 118, 2);
+  drawTextInQpic(conback, 'BITMAPS.APP // BSP 3D', 26, 22, 2, 198, 2);
+  drawTextInQpic(conback, 'REAL OSM + 3DEP TERRAIN', 42, 46, 1, 118, 2);
 
   const makeBannerPic = (w: number, h: number, title: string): ArrayBuffer => {
     const pic = makeQpic(w, h, (x, y) => {
@@ -1253,8 +1253,8 @@ function toArrayBuffer(u8: Uint8Array): ArrayBuffer {
     'gfx/complete.lmp': makeBannerPic(128, 24, 'COMPLETE'),
     'gfx/inter.lmp': makeBannerPic(128, 24, 'INTERMISSION'),
     'gfx/finale.lmp': makeBannerPic(128, 24, 'FINALE'),
-    'gfx/qplaque.lmp': makeBannerPic(32, 128, 'Q1'),
-    'gfx/ttl_main.lmp': makeBannerPic(160, 24, 'BITMAPS QUAKE'),
+    'gfx/qplaque.lmp': makeBannerPic(32, 128, '3D'),
+    'gfx/ttl_main.lmp': makeBannerPic(160, 24, 'BITMAPS BSP 3D'),
     'gfx/mainmenu.lmp': makeBannerPic(160, 96, 'USE ESC TO PLAY'),
     'gfx/ttl_sgl.lmp': makeBannerPic(160, 24, 'SINGLE PLAYER'),
     'gfx/sp_menu.lmp': makeBannerPic(160, 64, 'LIVE OSM MAP'),

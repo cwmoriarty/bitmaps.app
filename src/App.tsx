@@ -2,13 +2,19 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { User } from 'firebase/auth';
 import { CompassRose } from './components/CompassRose';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { WebMaps2005NavWidget } from './components/WebMaps2005Controls';
 import { MapView } from './components/MapView';
 import { NavigationPanel } from './components/NavigationPanel';
 import { PixelIcon } from './components/PixelIcon';
 import { PlaceSheet } from './components/PlaceSheet';
-import { SavedDrawer } from './components/SavedDrawer';
+import { SavedDrawer, type SettingsSnapshot } from './components/SavedDrawer';
 import { SearchBar } from './components/SearchBar';
+import { copyCurrentShareUrl, exportViewportPng } from './lib/exportMap';
+
+const ViewportWorkstationHUD = lazy(() =>
+  import('./components/ViewportWorkstationHUD').then((m) => ({ default: m.ViewportWorkstationHUD }))
+);
 
 const FlightSimHUD = lazy(() =>
   import('./components/FlightSimHUD').then((m) => ({ default: m.FlightSimHUD }))
@@ -54,7 +60,11 @@ import {
   isDraftingPreset,
   isFlightSimPreset,
   isInteractiveWorldPreset,
+  isNativeDefaultPreset,
+  isWorkstationHudPreset,
   MAX_RESOLUTION_FOR_DISPLAY,
+  parsePresetFromSlug,
+  PRESET_URL_SLUGS,
   type DisplayMode,
   type LngLat,
   type MapStylePreset,
@@ -89,32 +99,6 @@ function saveLocal<T>(key: string, items: T[]): void {
   }
 }
 
-const VALID_PRESETS: MapStylePreset[] = [
-  'tiger',
-  'topo',
-  'encarta98',
-  'arcinfo',
-  'webmaps2005',
-  'streetatlas',
-  'atlas86',
-  'indash99',
-  'parchment',
-  'watercolor',
-  'blueprint',
-  'woodcut',
-  'basic',
-  'flightsim',
-  'battlehawks',
-  'f15',
-  'falcon4',
-  'owlfly2',
-  'quakefps',
-  'quake1',
-  'doom1',
-  'simcity2000',
-  'pmtiles',
-];
-
 const COORD_PAIR_RE = /^-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?$/;
 
 function formatPlaceUrlLabel(place: Place | null): string | null {
@@ -137,8 +121,7 @@ function formatPlaceUrlLabel(place: Place | null): string | null {
 
 function readInitialUrlParams() {
   const params = new URLSearchParams(window.location.search);
-  const rawModeParam = params.get('mode');
-  const modeParam = (rawModeParam === 'gmaps2005' ? 'webmaps2005' : rawModeParam) as MapStylePreset | null;
+  const modeParam = parsePresetFromSlug(params.get('mode'));
   const displayParam = params.get('display') as DisplayMode | null;
   const resParam = params.get('res') as ResolutionMode | null;
   const ansiParam = params.get('ansi');
@@ -165,7 +148,6 @@ function readInitialUrlParams() {
   const zoom =
     Number.isFinite(rawZoom) && rawZoom >= 1 && rawZoom <= 22 ? rawZoom : hasCoords ? 14 : 12;
   const bearing = Number.isFinite(rawBearing) ? ((rawBearing % 360) + 360) % 360 : 0;
-  const pitch = Number.isFinite(rawPitch) ? Math.max(0, Math.min(75, rawPitch)) : 0;
 
   let initialPlace: Place | null = null;
   if (query && hasCoords) {
@@ -195,18 +177,18 @@ function readInitialUrlParams() {
     }
   }
 
-  const preset: MapStylePreset =
-    modeParam && VALID_PRESETS.includes(modeParam) ? modeParam : 'tiger';
+  const preset: MapStylePreset = modeParam ?? 'tiger';
   const forceNative = isDraftingPreset(preset);
-  const defaultTopoNative = preset === 'topo' && !displayParam;
+  const defaultNative = isNativeDefaultPreset(preset) && !displayParam;
+  const autoContours = preset === 'topo' || preset === 'topoquad' || preset === 'vfrchart';
 
-  const display: DisplayMode = forceNative || defaultTopoNative
+  const display: DisplayMode = forceNative || defaultNative
     ? 'native'
     : displayParam && (DISPLAY_MODES as readonly string[]).includes(displayParam)
       ? displayParam
       : 'vga';
 
-  let res: ResolutionMode = forceNative || defaultTopoNative ? 'native' : MAX_RESOLUTION_FOR_DISPLAY[display];
+  let res: ResolutionMode = forceNative || defaultNative ? 'native' : MAX_RESOLUTION_FOR_DISPLAY[display];
   if (!forceNative && resParam) {
     if (CRT_RESOLUTIONS.some((r) => r.id === resParam)) {
       res = resParam as ResolutionMode;
@@ -237,11 +219,11 @@ function readInitialUrlParams() {
     showContours:
       contoursParam === '0' || contoursParam === 'false'
         ? false
-        : contoursParam === '1' || contoursParam === 'true' || preset === 'topo',
+        : contoursParam === '1' || contoursParam === 'true' || autoContours,
     center,
     zoom,
     bearing,
-    pitch,
+    pitch: Number.isFinite(rawPitch) ? Math.max(0, Math.min(75, rawPitch)) : preset === 'earth3d' ? 50 : 0,
     hasCoords,
     query,
     initialPlace,
@@ -249,9 +231,20 @@ function readInitialUrlParams() {
 }
 
 export function App() {
-  const { resolved: colorScheme, toggle: toggleColorScheme } = useColorScheme();
+  const { resolved: colorScheme, stored: storedColorScheme, toggle: toggleColorScheme, setScheme: setColorScheme } = useColorScheme();
   const mapRef = useRef<MapLibreMap | null>(null);
   const initialUrl = useRef(readInitialUrlParams()).current;
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2200);
+  }, []);
+  // Defer writing initial fallback NYC URL until IP geo resolves (when landing on clean `/`)
+  const [urlSyncReady, setUrlSyncReady] = useState<boolean>(
+    () => initialUrl.hasCoords || Boolean(initialUrl.query) || window.location.search.length > 1
+  );
 
   const [stylePreset, setStylePreset] = useState<MapStylePreset>(initialUrl.preset);
   const [displayMode, setDisplayMode] = useState<DisplayMode>(initialUrl.display);
@@ -330,16 +323,84 @@ export function App() {
       setDisplayMode('native');
       setResolutionMode('native');
       setAnsiMode(false);
-    } else if (nextPreset === 'topo') {
+    } else if (isNativeDefaultPreset(nextPreset)) {
       setDisplayMode('native');
       setResolutionMode('native');
       setAnsiMode(false);
-      setShowContours(true);
-    } else if (isDraftingPreset(prevPreset) || prevPreset === 'topo') {
+      if (nextPreset === 'topo' || nextPreset === 'topoquad' || nextPreset === 'vfrchart') {
+        setShowContours(true);
+      }
+    } else if (isDraftingPreset(prevPreset) || isNativeDefaultPreset(prevPreset)) {
       setDisplayMode(lastRetroDisplayRef.current);
       setResolutionMode(lastRetroResRef.current);
     }
   }, []);
+
+  const handleRestoreSnapshot = useCallback(
+    (snap: SettingsSnapshot) => {
+      prevPresetRef.current = snap.stylePreset;
+      setStylePreset(snap.stylePreset);
+      setDisplayMode(snap.displayMode);
+      setResolutionMode(snap.resolutionMode);
+      setAnsiMode(snap.ansiMode);
+      setCrtScanlines(snap.crtScanlines);
+      setShowTrainStations(snap.showTrainStations);
+      setShowSlopeShading(snap.showSlopeShading);
+      setShowContours(snap.showContours);
+      setPmtilesUrl(snap.pmtilesUrl);
+      if (snap.colorScheme !== colorScheme) {
+        setColorScheme(snap.colorScheme);
+      }
+    },
+    [colorScheme, setColorScheme]
+  );
+
+  const handleExportPng = useCallback(() => {
+    const ok = exportViewportPng(stylePreset, mapCenter.lat, mapCenter.lng);
+    showToast(ok ? 'Saved PNG' : 'Export unavailable');
+  }, [stylePreset, mapCenter.lat, mapCenter.lng, showToast]);
+
+  const handleCopyLink = useCallback(() => {
+    void copyCurrentShareUrl().then((ok) => {
+      showToast(ok ? 'Link copied' : 'Copy failed');
+    });
+  }, [showToast]);
+
+  // Global keyboard shortcuts: '/' or Cmd/Ctrl+K focuses search, 'M' toggles Modes dialog
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setHasInteracted(true);
+        const el = document.getElementById('map-search-input') as HTMLInputElement | null;
+        el?.focus();
+        el?.select();
+        return;
+      }
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey
+      ) {
+        return;
+      }
+      if (e.key === '/') {
+        e.preventDefault();
+        setHasInteracted(true);
+        const el = document.getElementById('map-search-input') as HTMLInputElement | null;
+        el?.focus();
+      } else if (e.key === 'm' || e.key === 'M') {
+        if (isInteractiveWorldPreset(stylePreset) || isFlightSimPreset(stylePreset)) return;
+        e.preventDefault();
+        setHasInteracted(true);
+        setDrawerOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, [stylePreset]);
 
   // Selecting a graphics adapter (*GA / Mono / Native) defaults resolution to the highest resolution that mode supports
   const handleSelectDisplayMode = useCallback((nextDisplay: DisplayMode) => {
@@ -359,13 +420,16 @@ export function App() {
     }
   }, [displayMode]);
 
-  // Hide cwmoriarty.com (.libleft) immediately once ANYTHING on the interface (including WebQuake iframe) is used
+  // Hide cwmoriarty.com (.libleft) immediately once ANYTHING on the interface is used
+  // For clicks inside `.libleft` itself, wait for `click` (not `pointerdown`) so the links remain clickable.
   useEffect(() => {
     if (hasInteracted) return;
     const dismissOnAnyUse = (e: Event) => {
       const target = e.target as Element | null;
       if (target?.closest?.('.libleft')) {
-        window.setTimeout(() => setHasInteracted(true), 0);
+        if (e.type === 'click') {
+          window.setTimeout(() => setHasInteracted(true), 50);
+        }
         return;
       }
       setHasInteracted(true);
@@ -383,6 +447,7 @@ export function App() {
     window.addEventListener('pointerdown', dismissOnAnyUse, { capture: true });
     window.addEventListener('mousedown', dismissOnAnyUse, { capture: true });
     window.addEventListener('touchstart', dismissOnAnyUse, { capture: true, passive: true });
+    window.addEventListener('click', dismissOnAnyUse, { capture: true });
     window.addEventListener('wheel', dismissOnAnyUse, { capture: true, passive: true });
     window.addEventListener('keydown', dismissOnAnyUse, { capture: true });
     window.addEventListener('blur', dismissOnIframeFocus);
@@ -391,6 +456,7 @@ export function App() {
       window.removeEventListener('pointerdown', dismissOnAnyUse, { capture: true });
       window.removeEventListener('mousedown', dismissOnAnyUse, { capture: true });
       window.removeEventListener('touchstart', dismissOnAnyUse, { capture: true });
+      window.removeEventListener('click', dismissOnAnyUse, { capture: true });
       window.removeEventListener('wheel', dismissOnAnyUse, { capture: true });
       window.removeEventListener('keydown', dismissOnAnyUse, { capture: true });
       window.removeEventListener('blur', dismissOnIframeFocus);
@@ -419,17 +485,15 @@ export function App() {
   }, [initialUrl]);
 
   // Starting point when no coordinates/query are in URL:
-  // - If browser geolocation permission is already 'granted', silently use exact GPS without prompting.
-  // - Otherwise (permission is 'prompt', 'denied', or unsupported), center via first-party IP geolocation.
+  // - Skip for Flight Sims & Interactive 3D World deep links so we never overwrite their starting area mid-compile.
   useEffect(() => {
-    const isFlightSim =
-      initialUrl.preset === 'flightsim' ||
-      initialUrl.preset === 'battlehawks' ||
-      initialUrl.preset === 'f15' ||
-      initialUrl.preset === 'falcon4' ||
-      initialUrl.preset === 'owlfly2';
+    const isSimOrGame =
+      isFlightSimPreset(initialUrl.preset) || isInteractiveWorldPreset(initialUrl.preset);
 
-    if (initialUrl.hasCoords || initialUrl.query || isFlightSim) return;
+    if (initialUrl.hasCoords || initialUrl.query || isSimOrGame) {
+      setUrlSyncReady(true);
+      return;
+    }
 
     let cancelled = false;
     const controller = new AbortController();
@@ -488,6 +552,7 @@ export function App() {
       if (ipCoords) {
         applyStartingCenter(ipCoords, 12, false);
       }
+      if (!cancelled) setUrlSyncReady(true);
     };
 
     void resolveStartingLocation();
@@ -513,10 +578,11 @@ export function App() {
     []
   );
 
-  // Sync visual params + target address (q) + LAT/LON/zoom/bearing/pitch to URL query string
+  // Sync visual params + target address (q) + LAT/LON/zoom/bearing/pitch/theme to URL query string
   // Debounces rapid camera updates (250ms) so browser history.replaceState never hits Safari's 100/30s limit
   useEffect(() => {
-    const modeSig = `${stylePreset}|${displayMode}|${resolutionMode}|${ansiMode}|${crtScanlines}|${showTrainStations}|${showSlopeShading}|${showContours}|${activeTargetLabel ?? ''}`;
+    if (!urlSyncReady && !hasInteracted) return;
+    const modeSig = `${stylePreset}|${displayMode}|${resolutionMode}|${ansiMode}|${crtScanlines}|${showTrainStations}|${showSlopeShading}|${showContours}|${storedColorScheme ?? ''}|${activeTargetLabel ?? ''}`;
     const isModeChange = modeSig !== lastUrlModeSigRef.current;
     lastUrlModeSigRef.current = modeSig;
 
@@ -527,7 +593,7 @@ export function App() {
       params.delete('bearing');
       params.delete('pitch');
       params.delete('address');
-      params.set('mode', stylePreset);
+      params.set('mode', PRESET_URL_SLUGS[stylePreset]);
       params.set('display', isDraftingPreset(stylePreset) ? 'native' : displayMode);
       params.set('res', isDraftingPreset(stylePreset) ? 'native' : resolutionMode);
       if (ansiMode && !isDraftingPreset(stylePreset)) params.set('ansi', '1');
@@ -538,9 +604,12 @@ export function App() {
       else params.delete('trains');
       if (showSlopeShading) params.set('slope', '1');
       else params.delete('slope');
+      const autoContours = stylePreset === 'topo' || stylePreset === 'topoquad' || stylePreset === 'vfrchart';
       if (showContours) params.set('contours', '1');
-      else if (stylePreset === 'topo') params.set('contours', '0');
+      else if (autoContours) params.set('contours', '0');
       else params.delete('contours');
+      if (storedColorScheme) params.set('theme', storedColorScheme);
+      else params.delete('theme');
 
       if (activeTargetLabel) {
         params.set('q', activeTargetLabel);
@@ -588,6 +657,9 @@ export function App() {
     mapZoom,
     mapBearing,
     mapPitch,
+    storedColorScheme,
+    urlSyncReady,
+    hasInteracted,
   ]);
 
   // Firebase Auth subscription
@@ -738,7 +810,12 @@ export function App() {
   const handleSavePlace = useCallback(
     async (place: Place, tag: SavedPlaceTag) => {
       if (user) {
-        await savePlaceToFirestore(user.uid, place, tag);
+        try {
+          await savePlaceToFirestore(user.uid, place, tag);
+          showToast('Saved');
+        } catch {
+          showToast('Save failed');
+        }
       } else {
         const id = tag === 'home' || tag === 'work' ? tag : place.id;
         const record: SavedPlace = { ...place, id, tag, createdAt: Date.now() };
@@ -747,15 +824,20 @@ export function App() {
           saveLocal(LOCAL_SAVED_KEY, next);
           return next;
         });
+        showToast('Saved');
       }
     },
-    [user]
+    [user, showToast]
   );
 
   const handleDeleteSavedPlace = useCallback(
     async (id: string) => {
       if (user) {
-        await deleteSavedPlaceFromFirestore(user.uid, id);
+        try {
+          await deleteSavedPlaceFromFirestore(user.uid, id);
+        } catch {
+          showToast('Delete failed');
+        }
       } else {
         setSavedPlaces((prev) => {
           const next = prev.filter((p) => p.id !== id);
@@ -764,7 +846,7 @@ export function App() {
         });
       }
     },
-    [user]
+    [user, showToast]
   );
 
   // Stable callbacks for 3D/game/flight-sim modes so their render loops & listeners never tear down on App re-renders
@@ -775,7 +857,12 @@ export function App() {
     handleSelectStylePreset(lastMapPresetRef.current);
   }, [handleSelectStylePreset]);
   const handleSyncGameCoords = useCallback((coords: LngLat) => setMapCenter(coords), []);
-  const handleMoveGameCenter = useCallback((lng: number, lat: number) => setMapCenter({ lng, lat }), []);
+  const handleMoveGameCenter = useCallback((lng: number, lat: number, bearing?: number) => {
+    setMapCenter({ lng, lat });
+    if (typeof bearing === 'number' && Number.isFinite(bearing)) {
+      setMapBearing(bearing);
+    }
+  }, []);
   const handleOpenGameMenu = useCallback(() => {
     setHasInteracted(true);
     setDrawerOpen(true);
@@ -916,7 +1003,7 @@ export function App() {
             className="btn btn-sm"
             onClick={() => setIsNavigating(false)}
           >
-            <PixelIcon name="stop" size={14} />
+            <PixelIcon name="stop" size={16} />
             End
           </button>
         </div>
@@ -969,6 +1056,7 @@ export function App() {
               onClose={() => setSelectedPlace(null)}
               onDirections={(place) => handleOpenDirectionsTo(place)}
               onSave={handleSavePlace}
+              onCopyLink={handleCopyLink}
             />
           )}
 
@@ -1017,25 +1105,61 @@ export function App() {
         </div>
       )}
 
+      {/* Pro GIS / Desktop GIS / Open GIS / CAD / Web Atlas / Globe 3D / GPS / Charts Workstation HUD */}
+      {isWorkstationHudPreset(stylePreset) && !isFlightSimActive && !isWorldSimActive && (
+        <ErrorBoundary fallbackTitle="Workstation HUD Error">
+          <Suspense fallback={null}>
+            <ViewportWorkstationHUD
+              preset={stylePreset}
+              mapRef={mapRef}
+              center={mapCenter}
+              zoom={mapZoom}
+              bearing={mapBearing}
+              pitch={mapPitch}
+              colorScheme={colorScheme}
+              showContours={showContours}
+              showSlopeShading={showSlopeShading}
+              showTrainStations={showTrainStations}
+              onToggleContours={() => setShowContours((c) => !c)}
+              onToggleSlopeShading={() => setShowSlopeShading((s) => !s)}
+              onToggleTrainStations={() => setShowTrainStations((t) => !t)}
+              onToggleColorScheme={toggleColorScheme}
+              onExportPng={handleExportPng}
+              onCopyLink={handleCopyLink}
+              onSelectPlace={(place, q) => {
+                markInteracted();
+                void handleSelectPlace(place, q);
+              }}
+              onOpenDrawer={() => {
+                markInteracted();
+                setDrawerOpen(true);
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+
       {/* Pixel-vector cartographic compass rose + zoom buttons: resets tilt & rotation to bird's-eye north-up */}
-      {!isFlightSimActive && !isWorldSimActive && (
+      {!isFlightSimActive && !isWorldSimActive && stylePreset !== 'earth3d' && (
         <CompassRose
           mapRef={mapRef}
           showZoomButtons={
             !(
-              stylePreset === 'webmaps2005' &&
-              (effectiveDisplayMode === 'vga' || effectiveDisplayMode === 'svga') &&
-              !directionsOpen &&
-              !selectedPlace
+              (stylePreset === 'webmaps2005' &&
+                (effectiveDisplayMode === 'vga' || effectiveDisplayMode === 'svga') &&
+                !directionsOpen &&
+                !selectedPlace) ||
+              stylePreset === 'webatlas98'
             )
           }
           onUserInteract={markInteracted}
         />
       )}
 
-      {/* DOS Flight Simulator / Battlehawks 1942 / F-15 Strike Eagle III / Falcon 4.0 / OWL FLY II cockpits */}
+      {/* Flight Simulator cockpits */}
       {isFlightSimActive && (
-        <Suspense fallback={null}>
+        <ErrorBoundary fallbackTitle="Flight Sim Error" onReset={handleExitFlightSim}>
+          <Suspense fallback={null}>
           {(stylePreset === 'flightsim' ||
             stylePreset === 'battlehawks' ||
             stylePreset === 'f15' ||
@@ -1063,17 +1187,19 @@ export function App() {
             />
           )}
         </Suspense>
+        </ErrorBoundary>
       )}
 
-      {/* Interactive 3D & Isometric OSM + 3DEP Game Modes */}
+      {/* Interactive 3D & Isometric OSM + DEM Game Modes */}
       {isWorldSimActive && (
-        <Suspense
-          fallback={
-            <div className="game-mode-root">
-              <div className="game-overlay-status">LOADING ENGINE...</div>
-            </div>
-          }
-        >
+        <ErrorBoundary fallbackTitle="3D Mode Error" onReset={handleExitWorldSim}>
+          <Suspense
+            fallback={
+              <div className="game-mode-root">
+                <div className="game-overlay-status">LOADING ENGINE...</div>
+              </div>
+            }
+          >
           {stylePreset === 'quakefps' && (
             <QuakeFPSMode
               mapRef={mapRef}
@@ -1118,7 +1244,8 @@ export function App() {
               onExit={handleExitWorldSim}
             />
           )}
-        </Suspense>
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Saved places & settings drawer */}
@@ -1136,8 +1263,12 @@ export function App() {
         showSlopeShading={showSlopeShading}
         showContours={showContours}
         pmtilesUrl={pmtilesUrl}
+        hasPmtilesBackend={Boolean(DEFAULT_PMTILES_URL)}
         colorScheme={colorScheme}
         onClose={() => setDrawerOpen(false)}
+        onRestoreSnapshot={handleRestoreSnapshot}
+        onExportPng={handleExportPng}
+        onCopyLink={handleCopyLink}
         onSignIn={() => signInWithAccount().catch(() => {})}
         onSignInGuest={() => signInAsGuest().catch(() => {})}
         onSignOut={() => signOutUser().catch(() => {})}
@@ -1168,6 +1299,12 @@ export function App() {
         onChangePmtilesUrl={setPmtilesUrl}
         onToggleColorScheme={toggleColorScheme}
       />
+
+      {toastMsg && (
+        <div className="app-toast" role="status" aria-live="polite">
+          {toastMsg}
+        </div>
+      )}
 
       {/* cwmoriarty ecosystem fixed bottom-left signature (hides once user starts interacting) */}
       {!hasInteracted && (

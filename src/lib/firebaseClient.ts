@@ -117,7 +117,7 @@ export async function savePlaceToFirestoreImpl(
   const id = sanitizeDocId(tag === 'home' || tag === 'work' ? tag : place.id);
   const record: SavedPlace = {
     id,
-    name: place.name.slice(0, 200),
+    name: (place.name.trim() || 'Saved Place').slice(0, 200),
     subtitle: place.subtitle.slice(0, 400),
     coords: { lng: place.coords.lng, lat: place.coords.lat },
     ...(place.category ? { category: place.category.slice(0, 100) } : {}),
@@ -169,7 +169,7 @@ export async function recordRecentSearchImpl(
   const cleanPlace: Place | undefined = place
     ? {
         id: place.id.slice(0, 256),
-        name: place.name.slice(0, 200),
+        name: (place.name.trim() || 'Saved Place').slice(0, 200),
         subtitle: place.subtitle.slice(0, 400),
         coords: { lng: place.coords.lng, lat: place.coords.lat },
         ...(typeof place.category === 'string' && place.category.length > 0

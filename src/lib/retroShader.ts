@@ -157,6 +157,17 @@ export function createRetroGpuPipeline(canvas: HTMLCanvasElement): RetroGpuPipel
 
   if (!gl) return null;
 
+  let contextLost = false;
+  const onContextLost = (e: Event) => {
+    e.preventDefault();
+    contextLost = true;
+  };
+  const onContextRestored = () => {
+    contextLost = false;
+  };
+  canvas.addEventListener('webglcontextlost', onContextLost, false);
+  canvas.addEventListener('webglcontextrestored', onContextRestored, false);
+
   const vs = compile(gl, gl.VERTEX_SHADER, VS_SRC);
   const fs = compile(gl, gl.FRAGMENT_SHADER, FS_SRC);
   if (!vs || !fs) return null;
@@ -212,6 +223,7 @@ export function createRetroGpuPipeline(canvas: HTMLCanvasElement): RetroGpuPipel
 
   return {
     render(srcCanvas, cols, rows, displayMode, lut, opts) {
+      if (contextLost || gl.isContextLost()) return;
       if (canvas.width !== cols || canvas.height !== rows) {
         canvas.width = cols;
         canvas.height = rows;
@@ -278,6 +290,8 @@ export function createRetroGpuPipeline(canvas: HTMLCanvasElement): RetroGpuPipel
       }
     },
     dispose() {
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
       gl.deleteTexture(mapTex);
       gl.deleteTexture(lutTex);
       gl.deleteBuffer(quadBuf);

@@ -8,14 +8,29 @@ const OPENFREEMAP_GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{ran
 let protocolRegistered = false;
 let protocolPromise: Promise<void> | null = null;
 
-export function ensurePMTilesProtocol(): void {
-  if (protocolRegistered || protocolPromise) return;
-  protocolPromise = import('pmtiles').then(({ Protocol }) => {
-    if (protocolRegistered) return;
-    const protocol = new Protocol();
-    maplibregl.addProtocol('pmtiles', protocol.tile);
-    protocolRegistered = true;
-  });
+export function ensurePMTilesProtocol(): Promise<void> {
+  if (protocolRegistered) return Promise.resolve();
+  if (!protocolPromise) {
+    protocolPromise = import('pmtiles').then(({ Protocol }) => {
+      if (protocolRegistered) return;
+      const protocol = new Protocol();
+      maplibregl.addProtocol('pmtiles', protocol.tile);
+      protocolRegistered = true;
+    });
+  }
+  return protocolPromise;
+}
+
+export function isValidPmtilesUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  const normalized = trimmed.startsWith('pmtiles://') ? trimmed.slice('pmtiles://'.length) : trimmed;
+  try {
+    const parsed = new URL(normalized);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 export interface Palette {
@@ -671,6 +686,293 @@ export function getEmulatorPalette(
         };
   }
 
+  // 1. Pro GIS (Modern Desktop GIS — Crisp Topographic Dark & Light Canvas)
+  if (preset === 'progis') {
+    return isDark
+      ? {
+          bg: '#1c2026',
+          water: '#152c44',
+          waterLine: '#3b82b8',
+          park: '#1e3026',
+          boundary: '#6c7a89',
+          rail: '#596573',
+          transit: '#4db8ff',
+          roadMinor: '#343c47',
+          roadMinorCasing: '#232830',
+          roadMajor: '#5e6b7c',
+          roadMajorCasing: '#20262e',
+          highway: '#e08b3c',
+          highwayCasing: '#26190d',
+          label: '#e6edf5',
+          subLabel: '#9eb0c2',
+          labelHalo: '#181c22',
+          routeLine: '#00a8e8',
+          routeCasing: '#0b2236',
+        }
+      : {
+          bg: '#f2f3f0',
+          water: '#b5d6ed',
+          waterLine: '#5c9ec9',
+          park: '#d8e8cf',
+          boundary: '#8a94a0',
+          rail: '#6d757d',
+          transit: '#0079c1',
+          roadMinor: '#ffffff',
+          roadMinorCasing: '#cfd4d8',
+          roadMajor: '#fff4c2',
+          roadMajorCasing: '#c2b078',
+          highway: '#f0a642',
+          highwayCasing: '#b06518',
+          label: '#222830',
+          subLabel: '#516070',
+          labelHalo: '#ffffff',
+          routeLine: '#0079c1',
+          routeCasing: '#ffffff',
+        };
+  }
+
+  // 2. Desktop GIS 9 (Classic 2000s Silver-Toolbar GIS — Warm Ivory & Primary Cartographic Ink)
+  if (preset === 'desktopgis') {
+    return {
+      bg: '#f4f2e8',
+      water: '#9ed0f0',
+      waterLine: '#387cb0',
+      park: '#cce3be',
+      boundary: '#707070',
+      rail: '#4a4a4a',
+      transit: '#004c99',
+      roadMinor: '#ffffff',
+      roadMinorCasing: '#bcb8ab',
+      roadMajor: '#f7d87c',
+      roadMajorCasing: '#8c7438',
+      highway: '#d9483b',
+      highwayCasing: '#6e1c14',
+      label: '#181818',
+      subLabel: '#444444',
+      labelHalo: '#f4f2e8',
+      routeLine: '#004c99',
+      routeCasing: '#ffffff',
+    };
+  }
+
+  // 3. Open GIS 3 (Open-Source Desktop GIS — Crisp Neutral Cartography & Forest Accents)
+  if (preset === 'opengis') {
+    return isDark
+      ? {
+          bg: '#232629',
+          water: '#1a364d',
+          waterLine: '#4a8ec2',
+          park: '#213627',
+          boundary: '#7f8c8d',
+          rail: '#66707a',
+          transit: '#93b023',
+          roadMinor: '#3b4047',
+          roadMinorCasing: '#262a2e',
+          roadMajor: '#76828f',
+          roadMajorCasing: '#1f2326',
+          highway: '#93b023',
+          highwayCasing: '#22290a',
+          label: '#eff0f1',
+          subLabel: '#a9b7c6',
+          labelHalo: '#1e2124',
+          routeLine: '#93b023',
+          routeCasing: '#1b2009',
+        }
+      : {
+          bg: '#f6f5f0',
+          water: '#aad3df',
+          waterLine: '#5c9bb0',
+          park: '#d2e5c6',
+          boundary: '#8c7ca0',
+          rail: '#666666',
+          transit: '#589632',
+          roadMinor: '#ffffff',
+          roadMinorCasing: '#d0cdc4',
+          roadMajor: '#fcd6a4',
+          roadMajorCasing: '#c79752',
+          highway: '#e892a2',
+          highwayCasing: '#b0485c',
+          label: '#232629',
+          subLabel: '#4f575e',
+          labelHalo: '#ffffff',
+          routeLine: '#589632',
+          routeCasing: '#ffffff',
+        };
+  }
+
+  // 4. CAD R14 (1998 Model Space — Pure Black Canvas & Standard ACI Color Layers)
+  if (preset === 'cad98') {
+    return {
+      bg: '#000000',
+      water: '#001c1c',
+      waterLine: '#00ffff',
+      park: '#001a00',
+      boundary: '#808080',
+      rail: '#ff00ff',
+      transit: '#00ffff',
+      roadMinor: '#5a5a5a',
+      roadMajor: '#ffffff',
+      highway: '#ffff00',
+      label: '#00ff00',
+      subLabel: '#00cccc',
+      labelHalo: '#000000',
+      routeLine: '#ff3333',
+      routeCasing: '#000000',
+    };
+  }
+
+  // 5. Web Atlas 98 (1998 Consumer Web Road Atlas — Cream Ground, Yellow/Red Highways, Bright Blue Water)
+  if (preset === 'webatlas98') {
+    return {
+      bg: '#f5f2d6',
+      water: '#99ccff',
+      waterLine: '#3366cc',
+      park: '#b8e0a0',
+      boundary: '#999966',
+      rail: '#555555',
+      transit: '#003399',
+      roadMinor: '#ffffff',
+      roadMinorCasing: '#b5b090',
+      roadMajor: '#ffcc66',
+      roadMajorCasing: '#996600',
+      highway: '#ffee33',
+      highwayCasing: '#cc2200',
+      label: '#000000',
+      subLabel: '#333366',
+      labelHalo: '#ffffff',
+      routeLine: '#0033cc',
+      routeCasing: '#ffffff',
+    };
+  }
+
+  // 6. Globe 3D 04 (2004 Tilted Dark-Terrain Viewer — Deep Space Dark Earth & Glowing Vector Roads)
+  if (preset === 'earth3d') {
+    return {
+      bg: '#0d1512',
+      water: '#081829',
+      waterLine: '#2c7fb8',
+      park: '#132a1d',
+      boundary: '#ffd24c',
+      rail: '#788894',
+      transit: '#52e0ff',
+      roadMinor: '#5c6b64',
+      roadMajor: '#e8eef2',
+      highway: '#ffd83d',
+      highwayCasing: '#291e00',
+      label: '#ffffff',
+      subLabel: '#a8d5e5',
+      labelHalo: '#050a0d',
+      routeLine: '#42e3ff',
+      routeCasing: '#041a24',
+    };
+  }
+
+  // 7. Handheld GPS (1999 Backlit Transflective LCD Pocket Receiver)
+  if (preset === 'handheldgps') {
+    return {
+      bg: '#b7c79b',
+      water: '#7a946b',
+      waterLine: '#1b2914',
+      park: '#9fb382',
+      boundary: '#3a4d2c',
+      rail: '#1b2914',
+      transit: '#101a0c',
+      roadMinor: '#465936',
+      roadMajor: '#1b2914',
+      highway: '#0d1409',
+      highwayCasing: '#d4e2ba',
+      label: '#0d1409',
+      subLabel: '#26361c',
+      labelHalo: '#c6d6aa',
+      routeLine: '#0d1409',
+      routeCasing: '#dce8c5',
+    };
+  }
+
+  // 8. VFR Sectional (Aviation Navigation Chart — Hypsometric Cream/Green, Magenta Airports & Airspace)
+  if (preset === 'vfrchart') {
+    return {
+      bg: '#f2ebd4',
+      water: '#a8d8f0',
+      waterLine: '#1d70b8',
+      park: '#d5e6b8',
+      boundary: '#a31c78',
+      rail: '#303030',
+      transit: '#a31c78',
+      roadMinor: '#d2cab2',
+      roadMajor: '#8f6c48',
+      highway: '#b83227',
+      highwayCasing: '#f2ebd4',
+      label: '#102854',
+      subLabel: '#99186e',
+      labelHalo: '#f7f3e4',
+      routeLine: '#b81482',
+      routeCasing: '#ffffff',
+    };
+  }
+
+  // 9. Marine ENC (IHO S-52 Nautical Chart — Buff Land, Coastal Shallows & Maritime Markers)
+  if (preset === 'marineenc') {
+    return isDark
+      ? {
+          bg: '#2b281c',
+          water: '#0c2638',
+          waterLine: '#52a8d4',
+          park: '#26301f',
+          boundary: '#d448b8',
+          rail: '#666254',
+          transit: '#ff52d4',
+          roadMinor: '#474232',
+          roadMajor: '#69624c',
+          highway: '#8c8366',
+          label: '#e8e4d0',
+          subLabel: '#82c8eb',
+          labelHalo: '#12181f',
+          routeLine: '#ff4f33',
+          routeCasing: '#12181f',
+        }
+      : {
+          bg: '#e5d9a8',
+          water: '#a6d6f0',
+          waterLine: '#2b6e9c',
+          park: '#cfe0a8',
+          boundary: '#b02690',
+          rail: '#5c5540',
+          transit: '#b02690',
+          roadMinor: '#cfc28f',
+          roadMajor: '#a69868',
+          highway: '#7d704a',
+          label: '#142433',
+          subLabel: '#9e1c7e',
+          labelHalo: '#f2ebd0',
+          routeLine: '#d62828',
+          routeCasing: '#ffffff',
+        };
+  }
+
+  // 10. Topo Quad 7.5' (Classic Topographic Paper Quadrangle — Woodland Green, Red Highways, Brown Contours)
+  if (preset === 'topoquad') {
+    return {
+      bg: '#f7f3e3',
+      water: '#a6d6ee',
+      waterLine: '#1d74b8',
+      park: '#cde2b8',
+      boundary: '#665b4a',
+      rail: '#262420',
+      transit: '#1d4f8a',
+      roadMinor: '#6b655a',
+      roadMajor: '#c94338',
+      roadMajorCasing: '#5c1f1a',
+      highway: '#d63329',
+      highwayCasing: '#4a1410',
+      label: '#1c1a16',
+      subLabel: '#6b4822',
+      labelHalo: '#f7f3e3',
+      routeLine: '#8a2be2',
+      routeCasing: '#ffffff',
+    };
+  }
+
   // Harvard SYMAP / BASIC Dot-Matrix Line Printer source luminance bands
   if (preset === 'basic') {
     return {
@@ -681,7 +983,7 @@ export function getEmulatorPalette(
       boundary: '#1c1c1c',
       rail: '#2b2b2b',
       transit: '#000000',
-      roadMinor: '#ffffff',
+      roadMinor: '#747a76',
       roadMajor: '#101010',
       highway: '#000000',
       label: '#000000',
@@ -893,10 +1195,10 @@ export function resolveMapStyle(
     ? ({ 'line-cap': 'round', 'line-join': 'round' } as const)
     : ({ 'line-cap': 'square', 'line-join': 'miter' } as const);
   const fillAntialias = isNativeSmooth;
-  const usePMTiles = preset === 'pmtiles' && pmtilesUrl.trim().length > 0;
+  const usePMTiles = preset === 'pmtiles' && isValidPmtilesUrl(pmtilesUrl);
 
   if (usePMTiles) {
-    ensurePMTilesProtocol();
+    void ensurePMTilesProtocol();
   }
 
   const sourceUrl = usePMTiles
@@ -918,6 +1220,7 @@ export function resolveMapStyle(
     displayMode === 'xyvector';
   const isWireframePlot =
     preset === 'arcinfo' ||
+    preset === 'cad98' ||
     displayMode === 'mono' ||
     displayMode === 'amber' ||
     displayMode === 'cga' ||
@@ -956,6 +1259,35 @@ export function resolveMapStyle(
       'source-layer': 'water',
       paint: { 'fill-color': p.water, 'fill-antialias': fillAntialias },
     });
+
+    // Coastal shallow-water bathymetry contour bands for Marine ENC
+    if (preset === 'marineenc' && !isHardwareIndexed) {
+      layers.push(
+        {
+          id: 'enc-shallows-outer',
+          type: 'line',
+          source: 'openmaptiles',
+          'source-layer': 'water',
+          layout: sharpLineLayout,
+          paint: {
+            'line-color': scheme === 'dark' ? '#174868' : '#d2ecfa',
+            'line-width': 12,
+            'line-opacity': 0.72,
+          },
+        },
+        {
+          id: 'enc-shallows-inner',
+          type: 'line',
+          source: 'openmaptiles',
+          'source-layer': 'water',
+          layout: sharpLineLayout,
+          paint: {
+            'line-color': p.waterLine,
+            'line-width': 1.3,
+          },
+        }
+      );
+    }
 
     // Hand-drawn concentric copperplate/quill coastal water-lining ripples for Quill & Parchment
     if (preset === 'parchment' && !isHardwareIndexed) {
@@ -1472,6 +1804,44 @@ export function resolveMapStyle(
     });
   }
 
+  // Subtle 3D building extrusions in Pro GIS & Globe 3D 04
+  if (preset === 'earth3d' || preset === 'progis') {
+    layers.push({
+      id: 'workstation-3d-buildings',
+      type: 'fill-extrusion',
+      source: 'openmaptiles',
+      'source-layer': 'building',
+      minzoom: 13.5,
+      paint: {
+        'fill-extrusion-color':
+          preset === 'earth3d'
+            ? '#2a404f'
+            : scheme === 'dark'
+              ? '#323c4a'
+              : '#d5dbe0',
+        'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 14],
+        'fill-extrusion-opacity': preset === 'earth3d' ? 0.85 : 0.65,
+      },
+    });
+  }
+
+  // VFR Sectional magenta airport rings
+  if (preset === 'vfrchart') {
+    layers.push({
+      id: 'vfr-airspace-rings',
+      type: 'circle',
+      source: 'openmaptiles',
+      'source-layer': 'aerodrome_label',
+      minzoom: 8,
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 8, 13, 24],
+        'circle-color': 'rgba(163, 28, 120, 0.08)',
+        'circle-stroke-color': '#a31c78',
+        'circle-stroke-width': 2,
+      },
+    });
+  }
+
   // Anchor layers so MapLibre decodes place/poi/aerodrome_label/building for labels & 3D game modes
   layers.push(
     {
@@ -1510,7 +1880,7 @@ export function resolveMapStyle(
       type: 'line',
       source: 'openmaptiles',
       'source-layer': 'transportation_name',
-      minzoom: 12.5,
+      minzoom: 11.5,
       paint: { 'line-width': 0, 'line-opacity': 0 },
     }
   );
@@ -1524,7 +1894,7 @@ export function resolveMapStyle(
       openmaptiles: {
         type: 'vector',
         url: sourceUrl,
-        attribution: '© OpenStreetMap contributors',
+        attribution: '© OpenStreetMap contributors · © OpenMapTiles',
       },
       ...(preset === 'flightsim'
         ? {

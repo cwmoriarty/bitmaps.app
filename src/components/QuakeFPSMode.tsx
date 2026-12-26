@@ -1311,6 +1311,17 @@ export function QuakeFPSMode({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (document.querySelector('.drawer')) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (document.pointerLockElement) {
+          document.exitPointerLock();
+        } else {
+          onExit();
+        }
+        return;
+      }
       if (e.code === 'KeyF') {
         e.preventDefault();
         e.stopPropagation();
@@ -1843,7 +1854,7 @@ export function QuakeFPSMode({
 
       <div className="game-top-bar">
         <div className="game-top-title">
-          QUAKE FPS // LIVE OSM+3DEP
+          90S 3D FPS // OSM+DEM
           {hudStats.place ? ` · ${hudStats.place.toUpperCase()}` : ''}
         </div>
         <div className="game-top-actions">
@@ -1872,7 +1883,7 @@ export function QuakeFPSMode({
 
       {loading && <div className="game-center-banner">BUILDING OSM + DEM TERRAIN...</div>}
 
-      <div className="quake-sbar" aria-label="Quake status bar">
+      <div className="quake-sbar" aria-label="3D FPS status bar">
         <div className="quake-sbar-cell">
           <span className="quake-sbar-num">100</span>
           <span className="quake-sbar-lbl">HEALTH</span>

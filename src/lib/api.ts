@@ -4,8 +4,6 @@ const DEFAULT_WORKER_PROXY = 'https://api.bitmaps.app';
 const PROXY_BASE =
   (import.meta.env.VITE_API_PROXY_URL as string | undefined)?.replace(/\/+$/, '') ||
   DEFAULT_WORKER_PROXY;
-const DIRECT_PHOTON = 'https://photon.komoot.io';
-const DIRECT_OSRM = 'https://router.project-osrm.org';
 
 interface PhotonFeature {
   geometry: { coordinates: [number, number] };
@@ -80,9 +78,7 @@ export async function searchPlaces(
     params.set('lon', bias.lng.toFixed(5));
   }
 
-  const url = PROXY_BASE
-    ? `${PROXY_BASE}/api/geocode?${params.toString()}`
-    : `${DIRECT_PHOTON}/api?${params.toString()}`;
+  const url = `${PROXY_BASE}/api/geocode?${params.toString()}`;
 
   const res = await fetch(url, { signal });
   if (!res.ok) {
@@ -98,9 +94,7 @@ export async function reverseGeocode(coords: LngLat, signal?: AbortSignal): Prom
     lon: coords.lng.toFixed(6),
   });
 
-  const url = PROXY_BASE
-    ? `${PROXY_BASE}/api/reverse?${params.toString()}`
-    : `${DIRECT_PHOTON}/reverse?${params.toString()}`;
+  const url = `${PROXY_BASE}/api/reverse?${params.toString()}`;
 
   try {
     const res = await fetch(url, { signal });
@@ -187,9 +181,7 @@ export async function fetchRoute(
   const profile = OSRM_PROFILE[mode];
   const coordsParam = `${origin.coords.lng},${origin.coords.lat};${destination.coords.lng},${destination.coords.lat}`;
 
-  const url = PROXY_BASE
-    ? `${PROXY_BASE}/api/route?profile=${encodeURIComponent(profile)}&coords=${encodeURIComponent(coordsParam)}`
-    : `${DIRECT_OSRM}/route/v1/${profile}/${coordsParam}?overview=full&geometries=geojson&steps=true`;
+  const url = `${PROXY_BASE}/api/route?profile=${encodeURIComponent(profile)}&coords=${encodeURIComponent(coordsParam)}`;
 
   const res = await fetch(url, { signal });
   if (!res.ok) {

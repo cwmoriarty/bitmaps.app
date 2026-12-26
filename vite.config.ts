@@ -49,11 +49,11 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: null,
-      includeAssets: ['favicon.svg', 'CNAME'],
+      includeAssets: ['favicon.svg', 'icon-192.png', 'icon-512.png', 'og-card.png', 'CNAME'],
       manifest: {
         name: 'bitmaps.app',
         short_name: 'bitmaps',
-        description: 'Open-data vector maps and turn-by-turn navigation.',
+        description: 'Open-data vector maps, GIS workstations, drafting sheets, and classic CRT display modes.',
         theme_color: '#2d6a4f',
         background_color: '#0f1412',
         display: 'standalone',
@@ -62,20 +62,40 @@ export default defineConfig({
         scope: '/',
         icons: [
           {
+            src: '/icon-192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any maskable',
+          },
+          {
+            src: '/icon-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any maskable',
+          },
+          {
             src: '/favicon.svg',
             sizes: 'any',
             type: 'image/svg+xml',
-            purpose: 'any maskable',
+            purpose: 'any',
           },
         ],
       },
       workbox: {
         cleanupOutdatedCaches: true,
-        clientsClaim: true,
-        skipWaiting: true,
+        clientsClaim: false,
+        skipWaiting: false,
         navigateFallback: null,
         globPatterns: ['**/*.{js,css,svg,png,woff2}'],
-        globIgnores: ['webquake/**', 'assets/vendor-firebase*.js', 'assets/WebQuakeMode*.js', 'assets/QuakeFPSMode*.js', 'assets/DoomMode*.js', 'assets/SimCity2000Mode*.js'],
+        globIgnores: [
+          'webquake/**',
+          'og-card.png',
+          'assets/vendor-firebase*.js',
+          'assets/WebQuakeMode*.js',
+          'assets/QuakeFPSMode*.js',
+          'assets/DoomMode*.js',
+          'assets/SimCity2000Mode*.js',
+        ],
         runtimeCaching: [
           {
             urlPattern: ({ request }) => request.mode === 'navigate',
@@ -83,16 +103,47 @@ export default defineConfig({
             options: {
               cacheName: 'bitmaps-html-nav',
               networkTimeoutSeconds: 3,
+              matchOptions: { ignoreSearch: true },
+              cacheableResponse: { statuses: [200] },
+              expiration: {
+                maxEntries: 10,
+                maxAgeSeconds: 60 * 60 * 24 * 7,
+              },
+            },
+          },
+          {
+            urlPattern: /^https:\/\/tiles\.openfreemap\.org\/fonts\/.*/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'openfreemap-fonts',
+              cacheableResponse: { statuses: [200] },
+              expiration: {
+                maxEntries: 150,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
             },
           },
           {
             urlPattern: /^https:\/\/tiles\.openfreemap\.org\/.*/i,
-            handler: 'StaleWhileRevalidate',
+            handler: 'CacheFirst',
             options: {
               cacheName: 'openfreemap-tiles',
+              cacheableResponse: { statuses: [200] },
               expiration: {
-                maxEntries: 250,
+                maxEntries: 600,
                 maxAgeSeconds: 60 * 60 * 24 * 7,
+              },
+            },
+          },
+          {
+            urlPattern: /^https:\/\/s3\.amazonaws\.com\/elevation-tiles-prod\/terrarium\/.*/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'terrarium-dem-tiles',
+              cacheableResponse: { statuses: [200] },
+              expiration: {
+                maxEntries: 400,
+                maxAgeSeconds: 60 * 60 * 24 * 14,
               },
             },
           },
