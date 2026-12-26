@@ -195,7 +195,6 @@ export function WebQuakeMode({
         src="/webquake/host.html"
         title="Quake 1 Engine (WebQuake GPLv2)"
         className="webquake-iframe"
-        allow="pointer-lock"
       />
 
       <div className="game-top-bar">

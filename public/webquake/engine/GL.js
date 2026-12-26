@@ -232,8 +232,8 @@ GL.LoadPicTexture = function(pic)
 			trans32[i] = COM.LittleLong(VID.d_8to24table[data[i]] + 0xff000000);
 	}
 	gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, scaled_width, scaled_height, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(trans));
-	gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-	gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+	gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+	gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 	return texnum;
 };
 
@@ -503,7 +503,7 @@ GL.Init = function()
 	VID.mainwindow = document.getElementById('mainwindow');
 	try
 	{
-		gl = VID.mainwindow.getContext('webgl') || VID.mainwindow.getContext('experimental-webgl');
+		gl = VID.mainwindow.getContext('webgl', {antialias: false, alpha: false, preserveDrawingBuffer: false}) || VID.mainwindow.getContext('experimental-webgl', {antialias: false, alpha: false, preserveDrawingBuffer: false});
 	}
 	catch (e) {}
 	if (gl == null)
@@ -523,8 +523,8 @@ GL.Init = function()
 		['GL_NEAREST_MIPMAP_LINEAR', gl.NEAREST_MIPMAP_LINEAR, gl.NEAREST],
 		['GL_LINEAR_MIPMAP_LINEAR', gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR]
 	];
-	GL.filter_min = gl.LINEAR_MIPMAP_NEAREST;
-	GL.filter_max = gl.LINEAR;
+	GL.filter_min = gl.NEAREST_MIPMAP_LINEAR;
+	GL.filter_max = gl.NEAREST;
 
 	GL.picmip = Cvar.RegisterVariable('gl_picmip', '0');
 	Cmd.AddCommand('gl_texturemode', GL.TextureMode_f);

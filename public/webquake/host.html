@@ -508,12 +508,14 @@ void main(void)
       bw = Math.max(320, Math.min(maxW, Math.round(rw * scale)));
       bh = Math.max(200, Math.min(maxH, Math.round(rh * scale)));
     }
-    // Keep classic 320px-wide Quake status bar cleanly legible across 320x200 up to 4K Retina
-    var hudCapW = targetRes && !targetRes.isNative && targetRes.width <= 320 ? 320 : 720;
-    var hudW = Math.max(320, Math.min(bw, Math.min(hudCapW, Math.round(rw / 2))));
-    var hudH = Math.max(200, Math.min(bh, Math.round(hudW * (bh / Math.max(1, bw)))));
-    var ratio = bw / Math.max(1, hudW);
-    return { vw: hudW, vh: hudH, bw: bw, bh: bh, ratio: ratio, isNative: Boolean(targetRes && targetRes.isNative) };
+    // Lock 2D HUD width near Quake's canonical 320-384px virtual grid using an
+    // exact integer scale factor into the framebuffer (zero blurry HUD scaling).
+    var hudScale = Math.max(1, Math.min(8, Math.floor((bw + 50) / 330)));
+    var hudW = Math.max(320, Math.round(bw / hudScale));
+    var hudH = Math.max(180, Math.round(bh / hudScale));
+    bw = hudW * hudScale;
+    bh = hudH * hudScale;
+    return { vw: hudW, vh: hudH, bw: bw, bh: bh, ratio: hudScale, isNative: Boolean(targetRes && targetRes.isNative) };
   }
 
   // Suppress WebQuake's default window.onload auto-boot and leave-page confirm dialog
@@ -712,10 +714,10 @@ void main(void)
       Sys.oldtime = Date.now() * 0.001;
       Host.Init();
 
-      // Bind window events (skip onbeforeunload)
+      // Bind window events (skip onbeforeunload / onunload to satisfy Permissions-Policy)
       for (var i = 0; i < Sys.events.length; ++i) {
         var ev = Sys.events[i];
-        if (ev === 'onbeforeunload') continue;
+        if (ev === 'onbeforeunload' || ev === 'onunload') continue;
         window[ev] = Sys[ev];
       }
 
@@ -739,7 +741,14 @@ void main(void)
         lastY = e.clientY;
       });
 
-      Sys.frame = setInterval(Host.Frame, 1000.0 / 60.0);
+      var frameRafId = 0;
+      function rafTick() {
+        frameRafId = requestAnimationFrame(rafTick);
+        if (document.hidden) return;
+        Host.Frame();
+      }
+      frameRafId = requestAnimationFrame(rafTick);
+      Sys.frame = null;
 
       telemetryTimer = setInterval(function() {
         if (SV.server && SV.server.active && SV.server.edicts && SV.server.edicts[1]) {

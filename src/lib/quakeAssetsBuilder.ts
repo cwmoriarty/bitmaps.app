@@ -169,6 +169,30 @@ function buildConchars(): ArrayBuffer {
       }
       continue;
     }
+    if (baseCode >= 18 && baseCode <= 27) {
+      // Quake HUD miniature bronze/gold digits for top IBAR ammo counters (Sbar reads charCode - 30)
+      const digitRows = FONT_5X7[String(baseCode - 18)];
+      for (let r = 0; r < 7; r++) {
+        const mask = digitRows[r];
+        for (let c = 0; c < 5; c++) {
+          if ((mask & (1 << (4 - c))) !== 0) {
+            data[(gy + r) * 128 + gx + c + 1] = isGold ? 236 : 198 - (r >> 1);
+          }
+        }
+      }
+      continue;
+    }
+    if (baseCode === 16 || baseCode === 17) {
+      const chB = baseCode === 16 ? '[' : ']';
+      const bRows = FONT_5X7[chB];
+      for (let r = 0; r < 7; r++) {
+        const mask = bRows[r];
+        for (let c = 0; c < 5; c++) {
+          if ((mask & (1 << (4 - c))) !== 0) data[(gy + r) * 128 + gx + c + 1] = 198;
+        }
+      }
+      continue;
+    }
     if (!rows) continue;
     for (let r = 0; r < 7; r++) {
       const mask = rows[r];
@@ -183,68 +207,503 @@ function buildConchars(): ArrayBuffer {
   return buf;
 }
 
+// Bold 18x20 chunky id-style beveled bitmap glyphs for SBAR/ANUM digits
+const QUAKE_NUM_FONT: Record<string, string[]> = {
+  '0': [
+    '.################.',
+    '##################',
+    '#####........#####',
+    '####..........####',
+    '####..........####',
+    '####..........####',
+    '####..........####',
+    '####..........####',
+    '####..........####',
+    '####..........####',
+    '####..........####',
+    '####..........####',
+    '####..........####',
+    '####..........####',
+    '####..........####',
+    '#####........#####',
+    '##################',
+    '.################.',
+  ],
+  '1': [
+    '......######......',
+    '....########......',
+    '..##########......',
+    '.###########......',
+    '......######......',
+    '......######......',
+    '......######......',
+    '......######......',
+    '......######......',
+    '......######......',
+    '......######......',
+    '......######......',
+    '......######......',
+    '......######......',
+    '......######......',
+    '..##############..',
+    '##################',
+    '##################',
+  ],
+  '2': [
+    '.################.',
+    '##################',
+    '#####........#####',
+    '..............####',
+    '..............####',
+    '.............#####',
+    '..........#######.',
+    '.......#########..',
+    '....##########....',
+    '..#########.......',
+    '.#######..........',
+    '#####.............',
+    '####..............',
+    '####..............',
+    '####..............',
+    '##################',
+    '##################',
+    '##################',
+  ],
+  '3': [
+    '.################.',
+    '##################',
+    '####.........#####',
+    '..............####',
+    '..............####',
+    '.............#####',
+    '.......###########',
+    '.......##########.',
+    '.......###########',
+    '.............#####',
+    '..............####',
+    '..............####',
+    '..............####',
+    '####.........#####',
+    '##################',
+    '.################.',
+    '..##############..',
+    '..................',
+  ],
+  '4': [
+    '..........######..',
+    '........########..',
+    '.......#########..',
+    '.....#####..####..',
+    '....#####...####..',
+    '...####.....####..',
+    '..####......####..',
+    '.####.......####..',
+    '####........####..',
+    '##################',
+    '##################',
+    '##################',
+    '............####..',
+    '............####..',
+    '............####..',
+    '............####..',
+    '............####..',
+    '............####..',
+  ],
+  '5': [
+    '##################',
+    '##################',
+    '####..............',
+    '####..............',
+    '####..............',
+    '################..',
+    '##################',
+    '.............#####',
+    '..............####',
+    '..............####',
+    '..............####',
+    '..............####',
+    '..............####',
+    '####..........####',
+    '#####........#####',
+    '##################',
+    '.################.',
+    '..................',
+  ],
+  '6': [
+    '..##############..',
+    '.################.',
+    '####..........####',
+    '####..............',
+    '####..............',
+    '####..............',
+    '################..',
+    '##################',
+    '#####........#####',
+    '####..........####',
+    '####..........####',
+    '####..........####',
+    '####..........####',
+    '####..........####',
+    '#####........#####',
+    '##################',
+    '.################.',
+    '..................',
+  ],
+  '7': [
+    '##################',
+    '##################',
+    '####.........#####',
+    '.............####.',
+    '............####..',
+    '...........####...',
+    '..........####....',
+    '.........####.....',
+    '........####......',
+    '........####......',
+    '.......####.......',
+    '.......####.......',
+    '......####........',
+    '......####........',
+    '......####........',
+    '......####........',
+    '......####........',
+    '......####........',
+  ],
+  '8': [
+    '.################.',
+    '##################',
+    '#####........#####',
+    '####..........####',
+    '####..........####',
+    '#####........#####',
+    '.################.',
+    '..##############..',
+    '.################.',
+    '#####........#####',
+    '####..........####',
+    '####..........####',
+    '####..........####',
+    '####..........####',
+    '#####........#####',
+    '##################',
+    '.################.',
+    '..................',
+  ],
+  '9': [
+    '.################.',
+    '##################',
+    '#####........#####',
+    '####..........####',
+    '####..........####',
+    '####..........####',
+    '####..........####',
+    '#####........#####',
+    '##################',
+    '.#################',
+    '..............####',
+    '..............####',
+    '..............####',
+    '####..........####',
+    '#####........#####',
+    '##################',
+    '.################.',
+    '..................',
+  ],
+  '-': [
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..##############..',
+    '..##############..',
+    '..##############..',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+  ],
+  ':': [
+    '..................',
+    '..................',
+    '......######......',
+    '......######......',
+    '......######......',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '......######......',
+    '......######......',
+    '......######......',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+  ],
+  '/': [
+    '.............####.',
+    '............#####.',
+    '...........#####..',
+    '..........#####...',
+    '.........#####....',
+    '........#####.....',
+    '.......#####......',
+    '......#####.......',
+    '.....#####........',
+    '....#####.........',
+    '...#####..........',
+    '..#####...........',
+    '.#####............',
+    '.####.............',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+  ],
+};
+
 function buildNumPic(char: string, altRed: boolean): ArrayBuffer {
-  // Use bright weathered sandstone (123) + parchment gold top highlight (205) for normal digits,
-  // and fullbright crimson/amber (236 / 239) for low-health / low-ammo warning digits.
-  const fg = altRed ? 236 : 123;
-  const hi = altRed ? 239 : 205;
-  const buf = makeQpic(24, 24, () => 255); // 255 = transparent
-  drawGlyphInQpic(buf, char, 4, 2, 3, fg, 17);
-  // Subtle top highlight pass for beveled metallic Quake HUD look
+  const rows = QUAKE_NUM_FONT[char] ?? QUAKE_NUM_FONT['0'];
+  const buf = makeQpic(24, 24, () => 255);
   const pix = new Uint8Array(buf, 8);
-  for (let y = 2; y < 10; y++) {
-    for (let x = 4; x < 20; x++) {
-      if (pix[y * 24 + x] === fg) pix[y * 24 + x] = hi;
+  const ox = 3;
+  const oy = 3;
+
+  const isOn = (r: number, c: number) =>
+    r >= 0 && r < rows.length && c >= 0 && c < 18 && rows[r][c] === '#';
+
+  // Drop shadow pass (+2, +2) and deep dark bevel outline
+  for (let r = 0; r < rows.length; r++) {
+    for (let c = 0; c < 18; c++) {
+      if (!isOn(r, c)) continue;
+      if (ox + c + 2 < 24 && oy + r + 2 < 24) pix[(oy + r + 2) * 24 + ox + c + 2] = 0;
+      if (ox + c + 1 < 24 && oy + r + 1 < 24) pix[(oy + r + 1) * 24 + ox + c + 1] = 16;
+    }
+  }
+  // Sculpted copper/ivory Quake digits (top-left bevel crest -> bronze body -> shadowed bottom rim)
+  for (let r = 0; r < rows.length; r++) {
+    for (let c = 0; c < 18; c++) {
+      if (!isOn(r, c)) continue;
+      const topEdge = !isOn(r - 1, c) || !isOn(r, c - 1);
+      const bottomEdge = !isOn(r + 1, c) || !isOn(r, c + 1);
+      let col: number;
+      if (altRed) {
+        col = topEdge ? 239 : bottomEdge ? 71 : r < 8 ? 237 : 235;
+      } else {
+        col = topEdge ? 204 : bottomEdge ? 87 : r < 8 ? 123 : 91 + (((r ^ c) & 1) === 0 ? 1 : 0);
+      }
+      pix[(oy + r) * 24 + ox + c] = col;
     }
   }
   return buf;
 }
 
-function buildFacePic(level: number, pain: boolean): ArrayBuffer {
+function buildFacePic(faceNum: number, pain: boolean): ArrayBuffer {
+  // Note: Sbar.Init loads FACE(5 - i), so faceNum=1 is 100 HP healthy Ranger, faceNum=5 is <20 HP battered!
+  const damage = faceNum - 1; // 0 = 100HP healthy, 4 = critical
   return makeQpic(24, 24, (x, y) => {
-    if (x === 0 || y === 0 || x === 23 || y === 23) return 17;
+    if (x === 0 || y === 0 || x === 23 || y === 23) return 16;
     if (x === 1 || y === 1) return 26;
     const dx = x - 12;
     const dy = y - 12;
-    const d2 = dx * dx + dy * dy;
-    // Ranger medieval steel-bronze helmet + shaded face
-    if (d2 <= 88) {
-      if (y < 8) return pain ? 76 : 106 + ((x + y) & 3);
-      if (y === 8 && Math.abs(dx) <= 7) return 110; // Helmet brow rim
-      // Visor / eyes
-      if (y >= 9 && y <= 13 && Math.abs(dx) <= 6) {
-        if (Math.abs(dx) >= 2 && Math.abs(dx) <= 4 && y >= 10 && y <= 12) {
-          return pain ? 236 : 231; // Glowing amber ranger eyes
-        }
-        return 17;
-      }
-      // Lower face / chin armor
-      if (y >= 17 && Math.abs(dx) <= 4) {
-        return level <= 2 ? 76 : 25;
-      }
-      return pain ? 75 : 122;
+
+    // Dark recessed steel frame corners
+    if (Math.abs(dx) >= 10 && Math.abs(dy) >= 10) return 18;
+
+    // Olive-steel Ranger combat helmet dome & cheek guards
+    const inHead = dx * dx * 1.15 + dy * dy <= 96;
+    if (!inHead) return 19 + (((x * 13) ^ (y * 23)) & 1);
+
+    // Metallic dome + center helmet crest (y = 2..8)
+    if (y <= 8) {
+      if (y === 8 && Math.abs(dx) <= 7) return 110; // Brass/steel brow visor rim
+      if (Math.abs(dx) <= 1 && y >= 3) return 11;    // Center ridge highlight
+      const shade = Math.max(0, 8 - Math.abs(dx));
+      return pain ? 75 : 53 + (shade >> 1) + ((y < 5) ? 2 : 0);
     }
-    return 20 + ((x ^ y) & 3);
+
+    // Cheek helmet earpieces
+    if (Math.abs(dx) >= 7 && y <= 17) return 52 + ((x + y) & 1);
+
+    // Shadowed brow & intense Ranger eyes (y = 9..13)
+    if (y === 9 && Math.abs(dx) <= 6) return 17;
+    if (y >= 10 && y <= 12 && Math.abs(dx) >= 2 && Math.abs(dx) <= 5) {
+      if (y === 11 && Math.abs(dx) === 3) return pain ? 236 : 231; // Eye gleam
+      return 16;
+    }
+
+    // Nose bridge & nostrils
+    if (Math.abs(dx) <= 1 && y >= 10 && y <= 15) {
+      return y === 15 ? 24 : 122;
+    }
+
+    // Stern grimace / jaw scar & progressive damage cuts ONLY when injured (damage >= 2)
+    if (y === 17 && Math.abs(dx) <= 3) return pain ? 235 : 18;
+    if (y === 18 && Math.abs(dx) <= 2) return damage >= 3 ? 75 : 119;
+    if (damage >= 2 && ((x === 8 && y >= 13 && y <= 16) || (damage >= 3 && x === 15 && y >= 14 && y <= 18))) {
+      return 74; // Cheek battle cut at <60 HP
+    }
+
+    return pain ? 76 : y >= 18 ? 118 : 122;
   });
 }
 
-function buildStatusBar(label?: string): ArrayBuffer {
-  const buf = makeQpic(320, 24, (x, y) => {
+function buildStatusBar(): ArrayBuffer {
+  // Exact Sbar.js panel map (320x24):
+  // [0..23 Armor Icon] [24..95 Armor Num] |112..135 Face| [136..207 Health Num] |224..247 Ammo Icon| [248..319 Ammo Num]
+  const isDigitWell = (x: number) =>
+    (x >= 25 && x <= 94) || (x >= 137 && x <= 206) || (x >= 249 && x <= 318);
+
+  return makeQpic(320, 24, (x, y) => {
     if (y === 0) return 108;
     if (y === 1) return 28;
     if (y === 23) return 16;
+
+    // Divider seams separating the three main Quake HUD bays
+    if (x === 0 || x === 96 || x === 111 || x === 136 || x === 208 || x === 223 || x === 319) {
+      return 16;
+    }
+    if (x === 1 || x === 97 || x === 112 || x === 137 || x === 209 || x === 224) {
+      return 27;
+    }
+
+    // Corner bronze rivets on metal struts
+    if ((y === 4 || y === 19) && (x === 103 || x === 104 || x === 215 || x === 216)) {
+      return 110;
+    }
+
+    // Recessed dark charcoal/iron digit wells matching classic Quake SBAR
+    if (isDigitWell(x) && y >= 3 && y <= 21) {
+      if (y === 3 || x === 25 || x === 137 || x === 249) return 16;
+      if (y === 21 || x === 94 || x === 206 || x === 318) return 26;
+      return 17 + (((x * 13) ^ (y * 29)) & 1);
+    }
+
+    // Hammered dark bronze/stone border trim
     const grain = (((x * 37) ^ (y * 91)) & 7) - 3;
-    const rivet = (y === 3 || y === 20) && (x % 32 === 4 || x % 32 === 28);
-    if (rivet) return 124;
-    const panelEdge = x === 0 || x === 112 || x === 224 || x === 319;
-    if (panelEdge) return 17;
-    if (x === 1 || x === 113 || x === 225) return 27;
     return Math.max(19, Math.min(28, 22 + (grain >> 1)));
   });
-  if (label) {
-    drawTextInQpic(buf, label, 8, 8, 1, 124, 17);
-  }
-  return buf;
+}
+
+function buildInventoryBar(): ArrayBuffer {
+  // Exact Sbar.js IBAR layout (320x24):
+  // Top y=0..7: 4 small ammo wells at x=6..34, 54..82, 102..130, 150..178
+  // Bottom y=8..23: 7 weapon tiles (24px each, x=0..167) + items/keys tray (192..319)
+  return makeQpic(320, 24, (x, y) => {
+    if (y === 0) return 27;
+    if (y === 8) return 108;
+    if (y === 23) return 16;
+    if (y < 8) {
+      const slotX = x % 48;
+      const inWell = x < 192 && slotX >= 6 && slotX <= 34 && y >= 1 && y <= 6;
+      if (inWell) return 16 + ((x + y) & 1);
+      return 20 + (((x * 11) ^ (y * 19)) & 1);
+    }
+    // Lower weapon rack bay separators every 24px across x=0..168
+    if (x <= 168 && x % 24 === 0) return 16;
+    if (x <= 168 && x % 24 === 1) return 25;
+    if (x === 191 || x === 287 || x === 319) return 16;
+    return 18 + (((x * 17) ^ (y * 23)) & 1);
+  });
+}
+
+function buildStatusGlyphPic(kind: string): ArrayBuffer {
+  // 24x24 iconic armor / ammo sprites on dark Quake well background
+  return makeQpic(24, 24, (x, y) => {
+    if (x === 0 || y === 0 || x === 23 || y === 23) return 17;
+    const bg = 18 + ((x ^ y) & 1);
+
+    if (kind.startsWith('ARMOR')) {
+      const base = kind === 'ARMOR1' ? 54 : kind === 'ARMOR2' ? 196 : 74;
+      const hi = kind === 'ARMOR1' ? 60 : kind === 'ARMOR2' ? 204 : 78;
+      const dx = Math.abs(x - 11.5);
+      // Quake knight chestplate + shoulder pauldrons
+      const inShoulder = y >= 5 && y <= 9 && dx >= 3.5 && dx <= 8.5;
+      const inChest = y >= 6 && y <= 18 && dx <= 6.5 - Math.max(0, y - 13) * 0.6;
+      const neckCut = y <= 7 && dx <= 2.5;
+      if ((inShoulder || inChest) && !neckCut) {
+        if (dx <= 1.5 || y === 6) return hi;
+        return base + ((x + y) & 1);
+      }
+      return bg;
+    }
+
+    if (kind === 'ROCKET') {
+      const dx = Math.abs(x - 11.5);
+      // Standing brass/crimson warhead rocket silhouette
+      if (y >= 4 && y <= 7 && dx <= (y - 3) * 0.7) return 235; // Red-orange nose cone
+      if (y >= 8 && y <= 17 && dx <= 2.6) return dx < 1.2 ? 12 : 9; // Steel fuselage
+      if (y >= 15 && y <= 19 && dx >= 2.5 && dx <= 5.0 && y - 14 >= dx - 2) return 75; // Tail fins
+      return bg;
+    }
+
+    if (kind === 'SHELLS') {
+      // Twin upright shotgun shells (gold brass base + crimson hull)
+      for (const cx of [8, 15]) {
+        if (Math.abs(x - cx) <= 2 && y >= 5 && y <= 19) {
+          if (y >= 15) return x === cx ? 110 : 104; // Brass rim
+          return x === cx ? 77 : 74; // Red hull
+        }
+      }
+      return bg;
+    }
+
+    if (kind === 'NAILS') {
+      // Perforated iron nail strip crate
+      if (x >= 5 && x <= 18 && y >= 5 && y <= 18) {
+        if (x === 5 || x === 18 || y === 5 || y === 18) return 106;
+        if (y >= 8 && y <= 15 && ((x - 7) % 3 === 0)) return 12;
+        return 22;
+      }
+      return bg;
+    }
+
+    if (kind === 'CELLS') {
+      // Glowing cyan plasma cell canister
+      if (x >= 6 && x <= 17 && y >= 5 && y <= 18) {
+        if (y <= 7 || y >= 16) return 10;
+        if (x >= 8 && x <= 15) return (x === 11 || x === 12) ? 246 : 214;
+        return 24;
+      }
+      return bg;
+    }
+
+    return bg;
+  });
+}
+
+function buildWeaponTilePic(slotIdx: number, selected: boolean): ArrayBuffer {
+  // Crisp 24x16 miniature weapon silhouettes for IBAR slots 0..6
+  const bg = selected ? 25 : 19;
+  const edgeHi = selected ? 204 : 26;
+  const edgeLo = selected ? 102 : 16;
+  const metal = selected ? 12 : 9;
+  const accent = selected ? 110 : 88;
+  return makeQpic(24, 16, (x, y) => {
+    if (x === 0 || y === 0) return edgeHi;
+    if (x === 23 || y === 15) return edgeLo;
+    // Draw horizontal weapon profile centered vertically at y=4..11
+    const inBarrel =
+      slotIdx === 0 ? (y === 6 && x >= 4 && x <= 19) || (y >= 7 && y <= 10 && x >= 4 && x <= 9) :
+      slotIdx === 1 ? (y >= 5 && y <= 7 && x >= 3 && x <= 20) || (y >= 8 && y <= 11 && x >= 3 && x <= 10) :
+      slotIdx <= 3 ? (y >= 5 && y <= 9 && x >= 4 && x <= 19) || (y >= 10 && y <= 11 && x >= 6 && x <= 12) :
+      slotIdx === 5 ? (y >= 4 && y <= 9 && x >= 4 && x <= 20) || (y >= 10 && y <= 11 && x >= 6 && x <= 14) :
+      (y >= 5 && y <= 8 && x >= 4 && x <= 19);
+    if (inBarrel) {
+      if (y === 5 || y === 4) return accent;
+      return metal;
+    }
+    return bg + (((x + y) & 1) === 0 ? 0 : 1);
+  });
 }
 
 function buildIconPic(w: number, h: number, baseColor: number, accentColor: number, tag: string): ArrayBuffer {
@@ -455,7 +914,51 @@ function buildRocketLauncherMdl(): ArrayBuffer {
     }
   };
 
-  // Helper: add an angular machined box part in Quake view space (+X forward, +Y left, +Z up)
+  // Smooth octagonal cylinder extending along +X in Quake view space (+X forward, +Y left, +Z up)
+  const addOctTube = (
+    cy: number, cz: number,
+    x0: number, x1: number,
+    r0: number, r1: number,
+    u0: number, u1: number,
+    vBandStart: number, vBandSpan: number
+  ) => {
+    const sides = 8;
+    const startIdx = rawVerts.length;
+    for (let s = 0; s < sides; s++) {
+      const a = ((s + 0.5) / sides) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      // Circumferential shade band (top bright -> bottom shadow)
+      const vCoord = Math.round(vBandStart + ((1 - sa) * 0.5) * vBandSpan);
+      const ni = sa > 0.4 ? 22 : sa < -0.4 ? 14 : 8;
+      rawVerts.push({ x: x0, y: cy + ca * r0, z: cz + sa * r0, u: u0, v: vCoord, ni });
+      rawVerts.push({ x: x1, y: cy + ca * r1, z: cz + sa * r1, u: u1, v: vCoord, ni });
+    }
+    for (let s = 0; s < sides; s++) {
+      const a0 = ((s + 1) / sides) * Math.PI * 2;
+      const ny = Math.cos(a0);
+      const nz = Math.sin(a0);
+      const i0 = startIdx + s * 2;
+      const i1 = i0 + 1;
+      const next = (s + 1) % sides;
+      const i2 = startIdx + next * 2;
+      const i3 = i2 + 1;
+      pushTri(i0, i1, i3, 0, ny, nz);
+      pushTri(i0, i3, i2, 0, ny, nz);
+    }
+    // Close front & rear caps cleanly so cylinder faces stay opaque
+    const rearC = rawVerts.length;
+    rawVerts.push({ x: x0, y: cy, z: cz, u: Math.max(2, u0), v: vBandStart + (vBandSpan >> 1), ni: 143 });
+    const frontC = rawVerts.length;
+    rawVerts.push({ x: x1, y: cy, z: cz, u: u1, v: 64, ni: 24 });
+    for (let s = 0; s < sides; s++) {
+      const i0 = startIdx + s * 2;
+      const i2 = startIdx + ((s + 1) % sides) * 2;
+      pushTri(rearC, i2, i0, -1, 0, 0);
+      pushTri(frontC, i0 + 1, i2 + 1, 1, 0, 0);
+    }
+  };
+
   const addBoxPart = (
     x0: number, x1: number,
     y0: number, y1: number,
@@ -477,39 +980,38 @@ function buildRocketLauncherMdl(): ArrayBuffer {
     for (const [x, y, z, u, v, ni] of pts) {
       rawVerts.push({ x, y, z, u, v, ni });
     }
-    // Top (+Z)
     pushTri(base + 4, base + 5, base + 6, 0, 0, 1);
     pushTri(base + 4, base + 6, base + 7, 0, 0, 1);
-    // Bottom (-Z)
     pushTri(base + 0, base + 2, base + 1, 0, 0, -1);
     pushTri(base + 0, base + 3, base + 2, 0, 0, -1);
-    // Right (-Y)
     pushTri(base + 0, base + 1, base + 5, 0, -1, 0);
     pushTri(base + 0, base + 5, base + 4, 0, -1, 0);
-    // Left (+Y)
     pushTri(base + 3, base + 7, base + 6, 0, 1, 0);
     pushTri(base + 3, base + 6, base + 2, 0, 1, 0);
-    // Front (+X)
     pushTri(base + 1, base + 2, base + 6, 1, 0, 0);
     pushTri(base + 1, base + 6, base + 5, 1, 0, 0);
-    // Back (-X)
     pushTri(base + 0, base + 4, base + 7, -1, 0, 0);
     pushTri(base + 0, base + 7, base + 3, -1, 0, 0);
   };
 
-  // Classic low-right Quake 1 Super Shotgun / Angular Launcher silhouette (y centered around -3.8 = right side!)
-  const cy = -3.8;
-  // Twin crisp steel barrels extending forward toward crosshair
-  addBoxPart(8, 33, cy - 1.55, cy - 0.15, -10.8, -9.2, 16, 118, 12, 42);
-  addBoxPart(8, 33, cy + 0.15, cy + 1.55, -10.8, -9.2, 16, 118, 12, 42);
-  // Center raised sighting rib + brass bead
-  addBoxPart(10, 32, cy - 0.25, cy + 0.25, -9.25, -8.85, 24, 112, 50, 62);
-  addBoxPart(30.5, 32.5, cy - 0.2, cy + 0.2, -8.85, -8.25, 96, 116, 72, 92);
-  // Heavy hammered bronze receiver & barrel clamp band
-  addBoxPart(14, 18.5, cy - 1.85, cy + 1.85, -11.3, -9.0, 56, 86, 72, 116);
-  addBoxPart(4, 14, cy - 2.1, cy + 2.1, -12.6, -9.6, 8, 52, 72, 116);
-  // Mahogany wooden stock tucked down into lower-right corner
-  addBoxPart(-1, 10, cy - 1.85, cy + 1.85, -14.8, -11.2, 8, 52, 100, 124);
+  // Canonical Quake 1 chunky right-side octagonal Rocket Launcher (cy=-6.2 places barrel on lower-right!)
+  const cy = -6.2;
+  const cz = -10.8;
+  // Main heavy tapered octagonal tube
+  addOctTube(cy, cz, 7, 30, 2.75, 2.25, 12, 114, 4, 44);
+  // Heavy rear breech drum & collar
+  addOctTube(cy, cz, 2, 10, 3.25, 3.05, 4, 40, 4, 44);
+  // Raised hammered bronze clamp rings around launcher
+  addOctTube(cy, cz, 11.5, 14.5, 3.05, 3.05, 18, 52, 70, 26);
+  addOctTube(cy, cz, 21.0, 23.8, 2.72, 2.72, 60, 92, 70, 26);
+  // Flared muzzle shroud & recessed bore rim
+  addOctTube(cy, cz, 28.5, 31.2, 2.58, 2.48, 96, 122, 4, 44);
+  // Raised black-steel top sighting rail & brass front blade
+  addBoxPart(10, 29, cy - 0.55, cy + 0.55, cz + 2.55, cz + 3.2, 20, 106, 52, 66);
+  addBoxPart(28.5, 30.2, cy - 0.25, cy + 0.25, cz + 3.2, cz + 4.15, 96, 114, 72, 92);
+  // Side bronze exhaust manifold & dark walnut/steel stock lug
+  addBoxPart(11, 20, cy + 2.4, cy + 3.35, cz - 1.1, cz + 1.0, 24, 82, 72, 96);
+  addBoxPart(3, 12, cy - 2.3, cy + 1.8, cz - 4.2, cz - 1.8, 8, 52, 100, 124);
 
   let minX = Infinity, maxX = -Infinity;
   let minY = Infinity, maxY = -Infinity;
@@ -559,11 +1061,11 @@ function buildRocketLauncherMdl(): ArrayBuffer {
     for (let x = 0; x < skinW; x++) {
       let col = 6 + (((x * 17) ^ (y * 31)) & 1);
       if (y < 48) {
-        // Brushed dark blued-steel twin barrels with crisp top specular ridge
-        if (y >= 22 && y <= 30) col = 11 + ((x & 3) === 0 ? 1 : 0);
-        else if (y <= 14 || y >= 40) col = 3;
-        else col = 6 + ((x + y) & 1);
-        if (x > 114) col = 2; // Dark muzzle end
+        // Brushed steel rocket tube: top-lit (small y) -> mid side -> shadowed belly
+        if (y <= 16) col = 10 + ((x & 3) === 0 ? 2 : (x & 1));
+        else if (y <= 32) col = 7 + ((x + y) & 1);
+        else col = 5 + ((x ^ y) & 1);
+        if (x > 116) col = 3; // Dark recessed muzzle bore
       } else if (y < 68) {
         // Dark ribbed sighting rail
         col = (x & 3) === 0 ? 4 : 8;
@@ -645,26 +1147,24 @@ export function buildQuakeBaseVfs(): Record<string, ArrayBuffer> {
 
   // Weapons (3 states: normal, selected, flash 1..5)
   const weaponNames = ['SHOTGUN', 'SSHOTGUN', 'NAILGUN', 'SNAILGUN', 'RLAUNCH', 'SRLAUNCH', 'LIGHTNG'];
-  const weaponTags = ['SG', 'SSG', 'NG', 'SNG', 'RL', 'GL', 'LG'];
   for (let i = 0; i < weaponNames.length; i++) {
     const wn = weaponNames[i];
-    const tag = weaponTags[i];
-    wadEntries.push({ name: `INV_${wn}`, type: 0x42, data: buildIconPic(24, 16, 20, 26, tag) });
-    wadEntries.push({ name: `INV2_${wn}`, type: 0x42, data: buildIconPic(24, 16, 102, 118, tag) });
+    wadEntries.push({ name: `INV_${wn}`, type: 0x42, data: buildWeaponTilePic(i, false) });
+    wadEntries.push({ name: `INV2_${wn}`, type: 0x42, data: buildWeaponTilePic(i, i === 5) });
     for (let f = 1; f <= 5; f++) {
-      wadEntries.push({ name: `INVA${f}_${wn}`, type: 0x42, data: buildIconPic(24, 16, 192, 202, tag) });
+      wadEntries.push({ name: `INVA${f}_${wn}`, type: 0x42, data: buildWeaponTilePic(i, true) });
     }
   }
 
   // Ammo, armor, keys, powerups, sigils
-  wadEntries.push({ name: 'SB_SHELLS', type: 0x42, data: buildIconPic(24, 24, 100, 114, 'SH') });
-  wadEntries.push({ name: 'SB_NAILS', type: 0x42, data: buildIconPic(24, 24, 22, 110, 'NL') });
-  wadEntries.push({ name: 'SB_ROCKET', type: 0x42, data: buildIconPic(24, 24, 70, 198, 'RK') });
-  wadEntries.push({ name: 'SB_CELLS', type: 0x42, data: buildIconPic(24, 24, 148, 214, 'CL') });
+  wadEntries.push({ name: 'SB_SHELLS', type: 0x42, data: buildStatusGlyphPic('SHELLS') });
+  wadEntries.push({ name: 'SB_NAILS', type: 0x42, data: buildStatusGlyphPic('NAILS') });
+  wadEntries.push({ name: 'SB_ROCKET', type: 0x42, data: buildStatusGlyphPic('ROCKET') });
+  wadEntries.push({ name: 'SB_CELLS', type: 0x42, data: buildStatusGlyphPic('CELLS') });
 
-  wadEntries.push({ name: 'SB_ARMOR1', type: 0x42, data: buildIconPic(24, 24, 52, 60, 'AR') });
-  wadEntries.push({ name: 'SB_ARMOR2', type: 0x42, data: buildIconPic(24, 24, 194, 204, 'AR') });
-  wadEntries.push({ name: 'SB_ARMOR3', type: 0x42, data: buildIconPic(24, 24, 72, 250, 'AR') });
+  wadEntries.push({ name: 'SB_ARMOR1', type: 0x42, data: buildStatusGlyphPic('ARMOR1') });
+  wadEntries.push({ name: 'SB_ARMOR2', type: 0x42, data: buildStatusGlyphPic('ARMOR2') });
+  wadEntries.push({ name: 'SB_ARMOR3', type: 0x42, data: buildStatusGlyphPic('ARMOR3') });
 
   for (const name of ['SB_KEY1', 'SB_KEY2', 'SB_INVIS', 'SB_INVULN', 'SB_SUIT', 'SB_QUAD']) {
     wadEntries.push({ name, type: 0x42, data: buildIconPic(16, 16, 104, 198, '') });
@@ -679,13 +1179,13 @@ export function buildQuakeBaseVfs(): Record<string, ArrayBuffer> {
     wadEntries.push({ name: `FACE_P${i}`, type: 0x42, data: buildFacePic(i, true) });
   }
   for (const fn of ['FACE_INVIS', 'FACE_INVUL2', 'FACE_INV2', 'FACE_QUAD']) {
-    wadEntries.push({ name: fn, type: 0x42, data: buildFacePic(5, false) });
+    wadEntries.push({ name: fn, type: 0x42, data: buildFacePic(1, false) });
   }
 
   // Bars & utility icons
   wadEntries.push({ name: 'SBAR', type: 0x42, data: buildStatusBar() });
-  wadEntries.push({ name: 'IBAR', type: 0x42, data: buildStatusBar('BITMAPS.APP  QUAKE 1 ENGINE') });
-  wadEntries.push({ name: 'SCOREBAR', type: 0x42, data: buildStatusBar('BITMAPS.APP') });
+  wadEntries.push({ name: 'IBAR', type: 0x42, data: buildInventoryBar() });
+  wadEntries.push({ name: 'SCOREBAR', type: 0x42, data: buildStatusBar() });
   wadEntries.push({ name: 'DISC', type: 0x42, data: buildIconPic(24, 24, 104, 198, 'IO') });
   wadEntries.push({ name: 'NET', type: 0x42, data: buildIconPic(24, 24, 22, 114, 'NET') });
   wadEntries.push({ name: 'TURTLE', type: 0x42, data: buildIconPic(24, 24, 52, 60, 'FPS') });
@@ -693,10 +1193,13 @@ export function buildQuakeBaseVfs(): Record<string, ArrayBuffer> {
     name: 'BACKTILE',
     type: 0x42,
     data: makeQpic(64, 64, (x, y) => {
-      const bx = x & 15;
-      const by = y & 15;
-      if (bx === 0 || by === 0) return 17;
-      return 20 + (((x * 13) ^ (y * 29)) & 3);
+      const bx = x & 31;
+      const by = y & 31;
+      if (bx === 0 || by === 0) return 16;
+      if (bx === 1 || by === 1) return 22;
+      const rivet = (bx === 4 || bx === 28) && (by === 4 || by === 28);
+      if (rivet) return 25;
+      return 17 + (((x * 13) ^ (y * 29)) & 1);
     }),
   });
 
@@ -802,9 +1305,9 @@ function toArrayBuffer(u8: Uint8Array): ArrayBuffer {
         'sensitivity 4.5',
         'crosshair 1',
         'fov 90',
-        'viewsize 110',
+        'viewsize 100',
         'r_novis 1',
-        'gl_texturemode GL_NEAREST_MIPMAP_NEAREST',
+        'gl_texturemode GL_NEAREST_MIPMAP_LINEAR',
         'map bitmaps',
         '',
       ].join('\n')

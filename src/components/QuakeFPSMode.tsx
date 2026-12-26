@@ -100,8 +100,10 @@ void main() {
       uv.y += cos(uv.x * 6.2831 + u_time * 1.9) * 0.075;
     }
     vec2 tiled = fract(uv);
-    vec2 atlasUv = vec2((slot + 0.015 + tiled.x * 0.97) / 8.0, 0.015 + tiled.y * 0.97);
-    baseCol = texture2D(u_atlas, atlasUv).rgb;
+    vec2 atlasUv = vec2((slot + 0.024 + tiled.x * 0.952) / 8.0, 0.024 + tiled.y * 0.952);
+    vec3 crispTexel = texture2D(u_atlas, atlasUv).rgb;
+    vec3 mipAvgCol = texture2D(u_atlas, vec2((slot + 0.5) / 8.0, 0.5)).rgb;
+    baseCol = mix(crispTexel, mipAvgCol, smoothstep(75.0, 165.0, v_dist) * 0.16);
   }
 
   // Sample baked 2D world shadow + warm torchlight + ground AO map:
@@ -136,13 +138,18 @@ void main() {
     : 0.0;
 
   // Quake moody lighting mix: cool-dark ambient + warm ochre sunlight + orange torchlight
-  vec3 ambient = vec3(0.30, 0.27, 0.30);
+  vec3 ambient = vec3(0.32, 0.29, 0.32);
   vec3 sunLight = vec3(1.02, 0.88, 0.72) * (v_shade * sunFactor);
   vec3 torchLight = vec3(1.15, 0.62, 0.22) * (torch + dyn + u_flash * 0.35);
 
   vec3 lit = baseCol * ((ambient + sunLight * 0.85) * ao + torchLight);
   lit = mix(lit, baseCol * vec3(1.25, 1.05, 0.78), isLitWin * 0.85);
   lit *= u_tint;
+
+  // Ordered 4x4 Bayer dither + palette-stepped VGA software Quake luminance feel
+  vec2 dCell = mod(floor(gl_FragCoord.xy), 4.0);
+  float bayer = (mod(dCell.x * 3.0 + dCell.y * 5.0, 8.0) - 3.5) / 96.0;
+  lit = clamp(lit + bayer, 0.0, 1.0);
 
   // Brooding atmospheric distance fog blending smoothly into Quake storm sky
   float fog = clamp((v_dist - 22.0) / 175.0, 0.0, 1.0);
@@ -180,14 +187,17 @@ varying vec3 v_col;
 varying vec3 v_pos;
 void main() {
   vec3 n = normalize(v_norm);
-  // Crisp top-left key light + warm rim + fiery muzzle flash bounce
+  // Crisp top-left key light + warm rim + fiery muzzle flash bounce + brushed steel grain
   float key = max(0.0, dot(n, normalize(vec3(-0.45, 0.78, 0.42))));
   float fill = max(0.0, dot(n, normalize(vec3(0.6, 0.2, 0.75)))) * 0.35;
-  vec3 light = vec3(0.32 + u_ambient * 0.28)
+  float grain = fract(sin(dot(floor(vec2(v_pos.x * 92.0, v_pos.z * 78.0)), vec2(12.9898, 78.233))) * 43758.5453) * 0.10 - 0.05;
+  vec2 dCell = mod(floor(gl_FragCoord.xy), 4.0);
+  float bayer = (mod(dCell.x * 3.0 + dCell.y * 5.0, 8.0) - 3.5) / 112.0;
+  vec3 light = vec3(0.32 + u_ambient * 0.28 + grain)
     + vec3(0.95, 0.86, 0.72) * key * 0.95
     + vec3(0.55, 0.58, 0.68) * fill
     + vec3(1.25, 0.65, 0.18) * (u_flash * max(0.2, -n.z + 0.5));
-  gl_FragColor = vec4(v_col * light * u_tint, 1.0);
+  gl_FragColor = vec4(clamp(v_col * light * u_tint + bayer, 0.0, 1.0), 1.0);
 }
 `;
 
@@ -254,7 +264,7 @@ function linkProgram(gl: WebGLRenderingContext, vsSrc: string, fsSrc: string): W
 }
 
 function buildAtlasTexture(gl: WebGLRenderingContext, textures: readonly ProceduralTexture[]): WebGLTexture {
-  const w = 64 * textures.length;
+  const w = 64 * textures.length; // 512
   const h = 64;
   const pixels = new Uint8Array(w * h * 4);
   for (let i = 0; i < textures.length; i++) {
@@ -267,8 +277,42 @@ function buildAtlasTexture(gl: WebGLRenderingContext, textures: readonly Procedu
   }
   const tex = gl.createTexture()!;
   gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  // Upload full manual POT mip chain so closeups stay NEAREST-sharp and distant walls never sparkle!
+  let curW = w;
+  let curH = h;
+  let curBuf = pixels;
+  for (let level = 0; ; level++) {
+    gl.texImage2D(gl.TEXTURE_2D, level, gl.RGBA, curW, curH, 0, gl.RGBA, gl.UNSIGNED_BYTE, curBuf);
+    if (curW === 1 && curH === 1) break;
+    const nextW = Math.max(1, curW >> 1);
+    const nextH = Math.max(1, curH >> 1);
+    const nextBuf = new Uint8Array(nextW * nextH * 4);
+    for (let y = 0; y < nextH; y++) {
+      const y0 = Math.min(curH - 1, y * 2);
+      const y1 = Math.min(curH - 1, y * 2 + 1);
+      for (let x = 0; x < nextW; x++) {
+        // Clamp x1 within the same tile slot while tiles >= 2px wide to prevent cross-slot bleed
+        const slotWidth = Math.max(1, curW >> 3);
+        const slotIdx = Math.floor((x * 2) / slotWidth);
+        const slotMaxX = Math.min(curW - 1, (slotIdx + 1) * slotWidth - 1);
+        const x0 = Math.min(curW - 1, x * 2);
+        const x1 = Math.min(slotMaxX, x0 + 1);
+        const i00 = (y0 * curW + x0) * 4;
+        const i10 = (y0 * curW + x1) * 4;
+        const i01 = (y1 * curW + x0) * 4;
+        const i11 = (y1 * curW + x1) * 4;
+        const o = (y * nextW + x) * 4;
+        nextBuf[o] = (curBuf[i00] + curBuf[i10] + curBuf[i01] + curBuf[i11]) >> 2;
+        nextBuf[o + 1] = (curBuf[i00 + 1] + curBuf[i10 + 1] + curBuf[i01 + 1] + curBuf[i11 + 1]) >> 2;
+        nextBuf[o + 2] = (curBuf[i00 + 2] + curBuf[i10 + 2] + curBuf[i01 + 2] + curBuf[i11 + 2]) >> 2;
+        nextBuf[o + 3] = 255;
+      }
+    }
+    curBuf = nextBuf;
+    curW = nextW;
+    curH = nextH;
+  }
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -456,20 +500,23 @@ function buildLightMapAndTorches(
   return { tex, torches };
 }
 
-function mat4Perspective(fovY: number, aspect: number, near: number, far: number): Float32Array {
+const SCRATCH_PROJ = new Float32Array(16);
+const SCRATCH_VIEW = new Float32Array(16);
+const SCRATCH_MVP = new Float32Array(16);
+
+function writePerspective(out: Float32Array, fovY: number, aspect: number, near: number, far: number): Float32Array {
   const f = 1 / Math.tan(fovY / 2);
   const nf = 1 / (near - far);
-  const m = new Float32Array(16);
-  m[0] = f / aspect;
-  m[5] = f;
-  m[10] = (far + near) * nf;
-  m[11] = -1;
-  m[14] = 2 * far * near * nf;
-  return m;
+  out.fill(0);
+  out[0] = f / aspect;
+  out[5] = f;
+  out[10] = (far + near) * nf;
+  out[11] = -1;
+  out[14] = 2 * far * near * nf;
+  return out;
 }
 
-function mat4Multiply(a: Float32Array, b: Float32Array): Float32Array {
-  const out = new Float32Array(16);
+function writeMat4Multiply(out: Float32Array, a: Float32Array, b: Float32Array): Float32Array {
   for (let c = 0; c < 4; c++) {
     for (let r = 0; r < 4; r++) {
       out[c * 4 + r] =
@@ -511,7 +558,7 @@ function buildCameraMatrix(
   const uy = rz * fx - rx * fz;
   const uz = rx * fy - ry * fx;
 
-  const view = new Float32Array(16);
+  const view = SCRATCH_VIEW;
   view[0] = rx;
   view[4] = ry;
   view[8] = rz;
@@ -532,8 +579,8 @@ function buildCameraMatrix(
   view[11] = 0;
   view[15] = 1;
 
-  const proj = mat4Perspective((74 * Math.PI) / 180, aspect, 0.3, 340);
-  return mat4Multiply(proj, view);
+  writePerspective(SCRATCH_PROJ, (74 * Math.PI) / 180, aspect, 0.3, 340);
+  return writeMat4Multiply(SCRATCH_MVP, SCRATCH_PROJ, view);
 }
 
 /**
@@ -1668,7 +1715,7 @@ export function QuakeFPSMode({
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST);
       gl.useProgram(weapProg);
-      const weapProj = mat4Perspective((62 * Math.PI) / 180, aspect, 0.05, 10);
+      const weapProj = writePerspective(SCRATCH_PROJ, (62 * Math.PI) / 180, aspect, 0.05, 10);
       const bobScale = Math.min(1, horizSpeed / 8);
       const wx = Math.cos(player.bobPhase * 0.5) * 0.018 * bobScale;
       const wy = -Math.abs(Math.sin(player.bobPhase * 0.5)) * 0.014 * bobScale - player.recoil * 0.035;

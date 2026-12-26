@@ -310,12 +310,15 @@ export function buildCleanRoomProgsDat(): ArrayBuffer {
   const c0 = allocFloat(0);
   const c1 = allocFloat(1);
   const c3 = allocFloat(3);
+  const c25 = allocFloat(25);
   const c32 = allocFloat(32);
+  const c40 = allocFloat(40);
   const c50 = allocFloat(50);
   const c100 = allocFloat(100);
   const c270 = allocFloat(270);
   const c512 = allocFloat(512);   // FL_ONGROUND
   const c4096 = allocFloat(4096); // FL_JUMPRELEASED
+  const c9255 = allocFloat(1 | 2 | 4 | 32 | 1024 | 8192); // SG|SSG|NG|RL|IT_ROCKETS|IT_ARMOR1
   const cNeg2000 = allocFloat(-2000);
 
   const cVecZero = allocVec(0, 0, 0);
@@ -342,6 +345,8 @@ export function buildCleanRoomProgsDat(): ArrayBuffer {
   const fldHealth = allocInt(F.health);
   const fldMaxHealth = allocInt(F.max_health);
   const fldArmor = allocInt(F.armorvalue);
+  const fldAmmoShells = allocInt(F.ammo_shells);
+  const fldAmmoNails = allocInt(F.ammo_nails);
   const fldAmmoRockets = allocInt(F.ammo_rockets);
   const fldCurrentAmmo = allocInt(F.currentammo);
   const fldItems = allocInt(F.items);
@@ -404,9 +409,11 @@ export function buildCleanRoomProgsDat(): ArrayBuffer {
     setSelfFloat(fldHealth, c100);
     setSelfFloat(fldMaxHealth, c100);
     setSelfFloat(fldArmor, c100);
+    setSelfFloat(fldAmmoShells, c25);
+    setSelfFloat(fldAmmoNails, c40);
     setSelfFloat(fldAmmoRockets, c50);
     setSelfFloat(fldCurrentAmmo, c50);
-    setSelfFloat(fldItems, c32);
+    setSelfFloat(fldItems, c9255);
     setSelfFloat(fldWeapon, c32);
     setSelfFloat(fldTakedamage, c0);
     setSelfFloat(fldDeadflag, c0);

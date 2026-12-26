@@ -221,13 +221,39 @@ function buildMipTextureLump(textures: ProceduralTexture[], palette: Uint8Array)
       block.set(indexed.subarray(0, mip0Len), ofs0);
     }
 
-    // Simple nearest-neighbor downsampled mips 1..3
+    // Average 2x2 texels in RGB space and snap back to nearest Quake palette index
+    // so distant mip levels eliminate moire sparkle while preserving palette tones.
     const writeDown = (srcOfs: number, dstOfs: number, sw: number, sh: number) => {
       const dw = Math.max(1, sw >> 1);
       const dh = Math.max(1, sh >> 1);
+      const maxSearch = isSky ? 256 : 224;
       for (let y = 0; y < dh; y++) {
+        const y0 = y * 2;
+        const y1 = Math.min(sh - 1, y0 + 1);
         for (let x = 0; x < dw; x++) {
-          block[dstOfs + y * dw + x] = block[srcOfs + (y * 2) * sw + x * 2];
+          const x0 = x * 2;
+          const x1 = Math.min(sw - 1, x0 + 1);
+          const p00 = block[srcOfs + y0 * sw + x0] * 3;
+          const p10 = block[srcOfs + y0 * sw + x1] * 3;
+          const p01 = block[srcOfs + y1 * sw + x0] * 3;
+          const p11 = block[srcOfs + y1 * sw + x1] * 3;
+          const ar = (palette[p00] + palette[p10] + palette[p01] + palette[p11]) >> 2;
+          const ag = (palette[p00 + 1] + palette[p10 + 1] + palette[p01 + 1] + palette[p11 + 1]) >> 2;
+          const ab = (palette[p00 + 2] + palette[p10 + 2] + palette[p01 + 2] + palette[p11 + 2]) >> 2;
+          let bestIdx = block[srcOfs + y0 * sw + x0];
+          let bestD = 1e9;
+          for (let k = 0; k < maxSearch; k++) {
+            const pk = k * 3;
+            const dr = ar - palette[pk];
+            const dg = ag - palette[pk + 1];
+            const db = ab - palette[pk + 2];
+            const d = dr * dr + dg * dg + db * db;
+            if (d < bestD) {
+              bestD = d;
+              bestIdx = k;
+            }
+          }
+          block[dstOfs + y * dw + x] = bestIdx;
         }
       }
     };
@@ -400,6 +426,29 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
   const buildingBoxes: BuildingBox[] = [];
   const torchLights: BspTorchLight[] = [];
 
+  // 8x8 spatial hash grid over building AABBs so AO & shadow queries skip distant blocks
+  const BOX_GRID_DIM = 8;
+  const BOX_CELL_SPAN = (HALF_QU * 2) / BOX_GRID_DIM;
+  let boxGrid: number[][] | null = null;
+  const ensureBoxGrid = (): number[][] => {
+    if (boxGrid) return boxGrid;
+    const g: number[][] = Array.from({ length: BOX_GRID_DIM * BOX_GRID_DIM }, () => []);
+    for (let i = 0; i < buildingBoxes.length; i++) {
+      const b = buildingBoxes[i];
+      const gx0 = Math.max(0, Math.min(BOX_GRID_DIM - 1, Math.floor((b.minX + HALF_QU - 48) / BOX_CELL_SPAN)));
+      const gx1 = Math.max(0, Math.min(BOX_GRID_DIM - 1, Math.floor((b.maxX + HALF_QU + 48) / BOX_CELL_SPAN)));
+      const gy0 = Math.max(0, Math.min(BOX_GRID_DIM - 1, Math.floor((b.minY + HALF_QU - 48) / BOX_CELL_SPAN)));
+      const gy1 = Math.max(0, Math.min(BOX_GRID_DIM - 1, Math.floor((b.maxY + HALF_QU + 48) / BOX_CELL_SPAN)));
+      for (let gy = gy0; gy <= gy1; gy++) {
+        for (let gx = gx0; gx <= gx1; gx++) {
+          g[gy * BOX_GRID_DIM + gx].push(i);
+        }
+      }
+    }
+    boxGrid = g;
+    return g;
+  };
+
   // Ray-AABB shadow test against all solid buildings (skipping self-hits within 4u)
   const isSunBlocked = (px: number, py: number, pz: number): boolean => {
     const invX = Math.abs(sunDir[0]) > 1e-5 ? 1 / sunDir[0] : 1e9;
@@ -408,6 +457,9 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
     for (let i = 0; i < buildingBoxes.length; i++) {
       const b = buildingBoxes[i];
       if (pz >= b.topZ) continue;
+      // Fast directional half-space rejection before slab divisions (sunDir has negative X and Y)
+      if (sunDir[0] < 0 && b.minX > px - 4) continue;
+      if (sunDir[1] < 0 && b.minY > py - 4) continue;
       let tmin = (b.minX - px) * invX;
       let tmax = (b.maxX - px) * invX;
       if (tmin > tmax) { const tmp = tmin; tmin = tmax; tmax = tmp; }
@@ -428,7 +480,7 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
     return false;
   };
 
-  // Sample exact per-luxel Quake brightness (34 = moody cast shadow, 128 = neutral, 210 = sunlit / glowing torchlight!)
+  // Sample exact per-luxel Quake brightness (42 = moody cast shadow, 128 = neutral, 220 = sunlit / glowing torchlight!)
   const sampleLuxelLight = (
     wx: number,
     wy: number,
@@ -448,18 +500,21 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
 
     // Ground-contact & building-edge ambient occlusion
     let ao = 1.0;
-    const groundZ = world.sampleRelHeight(wx / QUAKE_UNITS_PER_METER, wy / QUAKE_UNITS_PER_METER) * QUAKE_UNITS_PER_METER;
     if (Math.abs(normal[2]) < 0.5) {
-      // Vertical building wall: darken near ground seam
+      const groundZ = world.sampleRelHeight(wx / QUAKE_UNITS_PER_METER, wy / QUAKE_UNITS_PER_METER) * QUAKE_UNITS_PER_METER;
       const hAboveGround = Math.max(0, wz - groundZ);
       if (hAboveGround < 64) {
-        ao *= 0.62 + 0.38 * (hAboveGround / 64);
+        ao *= 0.66 + 0.34 * (hAboveGround / 64);
       }
     } else if (normal[2] > 0.5) {
-      // Horizontal street/sidewalk: darken within 40 Quake units of any building wall
+      // Horizontal street/sidewalk: check local spatial bucket only
+      const g = ensureBoxGrid();
+      const gx = Math.max(0, Math.min(BOX_GRID_DIM - 1, Math.floor((wx + HALF_QU) / BOX_CELL_SPAN)));
+      const gy = Math.max(0, Math.min(BOX_GRID_DIM - 1, Math.floor((wy + HALF_QU) / BOX_CELL_SPAN)));
+      const cell = g[gy * BOX_GRID_DIM + gx];
       let minWallD = 48;
-      for (let i = 0; i < buildingBoxes.length; i++) {
-        const b = buildingBoxes[i];
+      for (let ci = 0; ci < cell.length; ci++) {
+        const b = buildingBoxes[cell[ci]];
         if (wz > b.topZ - 8) continue;
         const dx = wx < b.minX ? b.minX - wx : wx > b.maxX ? wx - b.maxX : 0;
         const dy = wy < b.minY ? b.minY - wy : wy > b.maxY ? wy - b.maxY : 0;
@@ -467,7 +522,7 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
         if (d < minWallD) minWallD = d;
       }
       if (minWallD < 44) {
-        ao *= 0.58 + 0.42 * (minWallD / 44);
+        ao *= 0.60 + 0.40 * (minWallD / 44);
       }
     }
 
@@ -486,9 +541,9 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
       torchSum += tl.intensity * atten * atten * facing;
     }
 
-    const baseAmbient = 42 + ambientBoost * 45;
+    const baseAmbient = 48 + ambientBoost * 46;
     const total = (baseAmbient + sunVal) * ao + torchSum;
-    return Math.max(26, Math.min(238, Math.round(total)));
+    return Math.max(30, Math.min(240, Math.round(total)));
   };
 
   // Bake exact per-luxel lightmap block matching WebQuake Mod.LoadFaces + R.BuildLightMap
@@ -726,8 +781,8 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
   const cellPlaneDists = new Float32Array(GRID_CELLS * GRID_CELLS);
   const cellTexIdx = new Uint8Array(GRID_CELLS * GRID_CELLS);
 
-  const floorSVec: [number, number, number, number] = [1, 0, 0, 0];
-  const floorTVec: [number, number, number, number] = [0, -1, 0, 0];
+  const floorSVec: [number, number, number, number] = [1.25, 0, 0, 0];
+  const floorTVec: [number, number, number, number] = [0, -1.25, 0, 0];
 
   for (let gy = 0; gy < GRID_CELLS; gy++) {
     const y0 = -HALF_QU + gy * CELL_QU;
@@ -849,12 +904,12 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
     }
     if (overlaps) continue;
 
-    // Sample lowest corner terrain height so walls sit solidly below hills
+    // Sample lowest corner terrain height so walls sit solidly without excess underground geometry
     const c0 = world.sampleRelHeight(bMinX / QUAKE_UNITS_PER_METER, bMinY / QUAKE_UNITS_PER_METER) * QUAKE_UNITS_PER_METER;
     const c1 = world.sampleRelHeight(bMaxX / QUAKE_UNITS_PER_METER, bMinY / QUAKE_UNITS_PER_METER) * QUAKE_UNITS_PER_METER;
     const c2 = world.sampleRelHeight(bMaxX / QUAKE_UNITS_PER_METER, bMaxY / QUAKE_UNITS_PER_METER) * QUAKE_UNITS_PER_METER;
     const c3 = world.sampleRelHeight(bMinX / QUAKE_UNITS_PER_METER, bMaxY / QUAKE_UNITS_PER_METER) * QUAKE_UNITS_PER_METER;
-    const baseZ = Math.round((Math.min(c0, c1, c2, c3) - 32) / 4) * 4;
+    const baseZ = Math.round((Math.min(c0, c1, c2, c3) - 12) / 4) * 4;
     const groundAvg = (c0 + c1 + c2 + c3) * 0.25;
     const hQu = Math.max(112, Math.min(576, Math.round((b.height * QUAKE_UNITS_PER_METER) / 8) * 8));
     const topZ = Math.round((groundAvg + hQu) / 4) * 4;

@@ -783,6 +783,11 @@ R.perspective = [
 	0.0, 0.0, -524288.0 / 65532.0, 0.0
 ];
 
+R._viewMatrix = [
+	1.0, 0.0, 0.0,
+	0.0, 1.0, 0.0,
+	0.0, 0.0, 1.0
+];
 R.Perspective = function()
 {
 	var viewangles = [
@@ -796,11 +801,16 @@ R.Perspective = function()
 	var cy = Math.cos(viewangles[1]);
 	var sr = Math.sin(viewangles[2]);
 	var cr = Math.cos(viewangles[2]);
-	var viewMatrix = [
-		cr * cy + sr * sp * sy,		cp * sy,	-sr * cy + cr * sp * sy,
-		cr * -sy + sr * sp * cy,	cp * cy,	-sr * -sy + cr * sp * cy,
-		sr * cp,					-sp,		cr * cp
-	];
+	var viewMatrix = R._viewMatrix;
+	viewMatrix[0] = cr * cy + sr * sp * sy;
+	viewMatrix[1] = cp * sy;
+	viewMatrix[2] = -sr * cy + cr * sp * sy;
+	viewMatrix[3] = cr * -sy + sr * sp * cy;
+	viewMatrix[4] = cp * cy;
+	viewMatrix[5] = -sr * -sy + cr * sp * cy;
+	viewMatrix[6] = sr * cp;
+	viewMatrix[7] = -sp;
+	viewMatrix[8] = cr * cp;
 
 	if (V.gamma.value < 0.5)
 		Cvar.SetValue('gamma', 0.5);
@@ -868,7 +878,6 @@ R.RenderScene = function()
 
 R.RenderView = function()
 {
-	gl.finish();
 	var time1;
 	if (R.speeds.value !== 0)
 		time1 = Sys.FloatTime();
@@ -1132,12 +1141,12 @@ R.InitTextures = function()
 
 	R.solidskytexture = gl.createTexture();
 	GL.Bind(0, R.solidskytexture);
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 	R.alphaskytexture = gl.createTexture();
 	GL.Bind(0, R.alphaskytexture);
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 
 	R.lightmap_texture = gl.createTexture();
 	GL.Bind(0, R.lightmap_texture);
@@ -2208,7 +2217,6 @@ R.BuildLightmaps = function()
 R.WarpScreen = function()
 {
 	GL.StreamFlush();
-	gl.finish();
 	gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 	gl.bindRenderbuffer(gl.RENDERBUFFER, null);
 	var program = GL.UseProgram('Warp');

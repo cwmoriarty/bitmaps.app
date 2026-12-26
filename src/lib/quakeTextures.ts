@@ -251,29 +251,30 @@ export function getQuakeTexturePack(): QuakeTexturePack {
     const bw = blockEnd - blockStart;
 
     const fbm = tileFbm(x, y, 64, 64, 8, 11) - 0.5;
-    const micro = (hash2d(x, y, 17) - 0.5) * 14;
-    const stoneHue = (hash2d(blockIdx + row * 11, row, 23) - 0.5) * 26;
+    const micro = (hash2d(x, y, 17) - 0.5) * 16;
+    const stoneHue = (hash2d(blockIdx + row * 11, row, 23) - 0.5) * 28;
+    const bayer = ((((x & 1) * 2 + (y & 1)) ^ ((x & 2) >> 1)) - 1.5) * 3.5;
 
     // Deep dark mortar joints
     if (bx === 0 || by === 0) {
-      return [24 + micro * 0.3, 20 + micro * 0.3, 16 + micro * 0.25];
+      return [20 + micro * 0.25, 16 + micro * 0.25, 13 + micro * 0.2];
     }
     // Carved 2px stone face bevel (top/left highlight, bottom/right deep chisel shadow)
     let bevel = 0;
-    if (bx === 1 || by === 1) bevel += 18;
-    else if (bx === 2 || by === 2) bevel += 7;
-    if (bx >= bw - 1 || by === 15) bevel -= 22;
-    else if (bx === bw - 2 || by === 14) bevel -= 10;
+    if (bx === 1 || by === 1) bevel += 22;
+    else if (bx === 2 || by === 2) bevel += 8;
+    if (bx >= bw - 1 || by === 15) bevel -= 24;
+    else if (bx === bw - 2 || by === 14) bevel -= 12;
 
     // Weeping grime streaks beneath upper mortar seams + subtle moss tint
     const streak = tileFbm(x, y * 0.25, 64, 64, 12, 41);
-    const grime = streak > 0.62 ? -(streak - 0.62) * 58 : 0;
+    const grime = streak > 0.60 ? -(streak - 0.60) * 64 : 0;
     const moss = by <= 3 && streak > 0.58 ? 14 : 0;
 
     return [
-      96 + stoneHue + bevel + fbm * 34 + micro + grime,
-      79 + stoneHue * 0.85 + bevel * 0.9 + fbm * 28 + micro * 0.85 + grime + moss,
-      61 + stoneHue * 0.65 + bevel * 0.75 + fbm * 22 + micro * 0.7 + grime,
+      94 + stoneHue + bevel + fbm * 34 + micro + bayer + grime,
+      77 + stoneHue * 0.85 + bevel * 0.9 + fbm * 28 + micro * 0.85 + bayer + grime + moss,
+      58 + stoneHue * 0.65 + bevel * 0.75 + fbm * 22 + micro * 0.7 + bayer * 0.7 + grime,
     ];
   });
 
@@ -380,65 +381,71 @@ export function getQuakeTexturePack(): QuakeTexturePack {
     ];
   });
 
-  // 4. Quake E2/E3 heavy bronze-iron framed fortress wall (replaces ugly flat stripes!)
+  // 4. Quake E2/E3 staggered dark copper-bronze & iron citadel masonry (zero waffle grids!)
   const rustWall = makeTex('rust_wall', 64, 64, (x, y) => {
     const fbm = tileFbm(x, y, 64, 64, 8, 131) - 0.5;
-    const micro = (hash2d(x, y, 139) - 0.5) * 12;
-    const patina = Math.max(0, tileFbm(x, y, 64, 64, 6, 149) - 0.54) * 60;
+    const micro = (hash2d(x, y, 139) - 0.5) * 14;
+    const patina = Math.max(0, tileFbm(x, y, 64, 64, 6, 149) - 0.52) * 55;
+    const bayer = ((((x & 1) * 2 + (y & 1)) ^ ((x & 2) >> 1)) - 1.5) * 3.0;
 
-    // Vertical iron structural pilasters at x = 0..5 and x = 58..63
-    const inPillar = x <= 5 || x >= 58;
-    const inCrossbar = y <= 4 || (y >= 30 && y <= 34) || y >= 60;
+    // Alternating staggered heavy stone/bronze courses (row height = 16px, offset every other course)
+    const row = y >> 4;
+    const by = y & 15;
+    const shift = [0, 32, 16, 48][row & 3];
+    const ox = (x + shift) & 63;
+    const bx = ox & 31;
 
-    if (inPillar || inCrossbar) {
-      const edge = x === 0 || x === 5 || x === 58 || x === 63 || y === 0 || y === 4 || y === 30 || y === 34 || y === 60 || y === 63;
-      if (edge) return [20, 16, 14];
-      const stud = (x === 2 || x === 60) && (y & 7) === 3;
-      if (stud) return [132, 102, 72];
-      return [62 + fbm * 18 + micro, 46 + fbm * 14 + micro, 34 + fbm * 10 + micro];
+    // Mid-height riveted iron stringcourse girder without closed square waffle borders
+    const isIronBand = y >= 28 && y <= 35;
+    if (isIronBand) {
+      const ly = y - 28;
+      if (ly === 0 || ly === 7) return [18, 14, 12];
+      if ((ly === 3 || ly === 4) && (x & 7) === 3) return [132, 102, 70];
+      const bevelBand = ly === 1 ? 16 : ly === 6 ? -14 : 0;
+      return [54 + bevelBand + micro * 0.6, 46 + bevelBand * 0.8 + micro * 0.5, 40 + bevelBand * 0.6 + micro * 0.4];
     }
 
-    // Recessed coffered dark iron-bronze wall bays with subtle weathered brickwork inside
-    const row = y >> 3;
-    const ox = (x + (row & 1) * 8) & 63;
-    const joint = (y & 7) === 0 || (ox & 15) === 0;
-    const jShade = joint ? -20 : 0;
-    const insetShadow = x <= 7 || x >= 56 || y === 5 || y === 35 ? -18 : 0;
+    if (bx === 0 || by === 0) return [20, 15, 13];
+    const bevel = bx === 1 || by === 1 ? 15 : bx === 31 || by === 15 ? -18 : 0;
+    const blockTint = (hash2d((ox >> 5) + row * 7, row, 157) - 0.5) * 22;
+    const streak = tileFbm(x, y * 0.3, 64, 64, 10, 161);
+    const grime = streak > 0.62 ? -(streak - 0.62) * 52 : 0;
+
     return [
-      82 + jShade + insetShadow + fbm * 32 + micro + patina * 0.45,
-      58 + jShade * 0.8 + insetShadow + fbm * 24 + micro + patina * 0.2,
-      40 + jShade * 0.6 + insetShadow + fbm * 18 + micro,
+      76 + blockTint + bevel + fbm * 28 + micro + bayer + grime + patina * 0.5,
+      54 + blockTint * 0.8 + bevel * 0.85 + fbm * 22 + micro * 0.85 + bayer + grime + patina * 0.25,
+      39 + blockTint * 0.6 + bevel * 0.7 + fbm * 16 + micro * 0.7 + bayer * 0.6 + grime,
     ];
   });
 
-  // 5. Heavy beveled dark basalt flagstones (sidewalks & roofs)
+  // 5. Heavy beveled dark granite flagstones (sidewalks & roofs, clearly distinct from brick walls!)
   const roofSlate = makeTex('roof_slate', 64, 64, (x, y) => {
     const fbm = tileFbm(x, y, 64, 64, 8, 163) - 0.5;
-    const micro = (hash2d(x, y, 167) - 0.5) * 12;
+    const micro = (hash2d(x, y, 167) - 0.5) * 10;
     const row = y >> 4;
     const ox = (x + (row & 1) * 16) & 63;
     const bx = ox & 31;
     const by = y & 15;
-    if (bx === 0 || by === 0) return [24, 23, 22];
-    const bevel = bx === 1 || by === 1 ? 10 : bx === 31 || by === 15 ? -10 : 0;
+    if (bx === 0 || by === 0) return [18, 18, 20];
+    const bevel = bx === 1 || by === 1 ? 14 : bx === 31 || by === 15 ? -12 : 0;
     const tone = (hash2d(ox >> 5, row, 173) - 0.5) * 14;
-    return [58 + tone + bevel + fbm * 22 + micro, 55 + tone + bevel + fbm * 20 + micro, 52 + tone + bevel + fbm * 18 + micro];
+    return [64 + tone + bevel + fbm * 20 + micro, 62 + tone + bevel + fbm * 18 + micro, 60 + tone + bevel + fbm * 18 + micro];
   });
 
-  // 6. Dark worn granite street cobblestones (low-noise atmospheric street surface)
+  // 6. Dark worn basalt street cobblestones (low-noise contrast vs brick walls & sidewalks)
   const roadCobble = makeTex('road_cobble', 64, 64, (x, y) => {
     const fbm = tileFbm(x, y, 64, 64, 8, 179) - 0.5;
-    const micro = (hash2d(x, y, 181) - 0.5) * 10;
+    const micro = (hash2d(x, y, 181) - 0.5) * 9;
     const row = y >> 3;
     const ox = (x + (row & 1) * 6) & 63;
     const bx = ox & 15;
     const by = y & 7;
     if (bx === 0 || by === 0) {
-      return [24 + micro * 0.3, 23 + micro * 0.3, 22 + micro * 0.3];
+      return [17 + micro * 0.25, 16 + micro * 0.25, 16 + micro * 0.25];
     }
     const stone = (hash2d(ox >> 4, row, 191) - 0.5) * 12;
-    const topHi = by === 1 ? 6 : by === 7 ? -6 : 0;
-    return [46 + stone + topHi + fbm * 18 + micro, 44 + stone + topHi + fbm * 16 + micro, 42 + stone + topHi + fbm * 16 + micro];
+    const topHi = by === 1 ? 8 : by === 7 ? -7 : 0;
+    return [37 + stone + topHi + fbm * 16 + micro, 35 + stone + topHi + fbm * 14 + micro, 34 + stone + topHi + fbm * 14 + micro];
   });
 
   // 7. Deep earthy Quake courtyard moss & damp soil
