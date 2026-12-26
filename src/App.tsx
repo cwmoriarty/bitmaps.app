@@ -10,7 +10,13 @@ import { PixelIcon } from './components/PixelIcon';
 import { PlaceSheet } from './components/PlaceSheet';
 import { SavedDrawer, type SettingsSnapshot } from './components/SavedDrawer';
 import { SearchBar } from './components/SearchBar';
-import { copyCurrentShareUrl, exportViewportPng } from './lib/exportMap';
+import { copyCurrentShareUrl, exportPosterPng, exportViewportPng } from './lib/exportMap';
+
+const BackcountryMeasurePanel = lazy(() =>
+  import('./components/BackcountryMeasurePanel').then((m) => ({
+    default: m.BackcountryMeasurePanel,
+  }))
+);
 
 const ViewportWorkstationHUD = lazy(() =>
   import('./components/ViewportWorkstationHUD').then((m) => ({ default: m.ViewportWorkstationHUD }))
@@ -273,6 +279,11 @@ export function App() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedPlace, setSelectedPlace] = useState<Place | null>(initialUrl.initialPlace);
+  const [measureOpen, setMeasureOpen] = useState(false);
+  const [measurePoints, setMeasurePoints] = useState<Array<LngLat & { elevM?: number }>>([]);
+  const [measureTrackName, setMeasureTrackName] = useState('Measure Track');
+  const measureOpenRef = useRef(false);
+  measureOpenRef.current = measureOpen;
 
   // Navigation & routing state
   const [directionsOpen, setDirectionsOpen] = useState(false);
@@ -373,6 +384,59 @@ export function App() {
     const ok = exportViewportPng(stylePreset, mapCenter.lat, mapCenter.lng);
     showToast(ok ? 'Saved PNG' : 'Export unavailable');
   }, [stylePreset, mapCenter.lat, mapCenter.lng, showToast]);
+
+  const handleExportPoster = useCallback(() => {
+    const ok = exportPosterPng({
+      preset: stylePreset,
+      title: selectedPlace?.name ?? null,
+      lat: mapCenter.lat,
+      lng: mapCenter.lng,
+      zoom: mapZoom,
+    });
+    showToast(ok ? 'Saved Poster PNG' : 'Export unavailable');
+  }, [stylePreset, selectedPlace?.name, mapCenter.lat, mapCenter.lng, mapZoom, showToast]);
+
+  // Global drag-and-drop .gpx file import anywhere on the map window
+  useEffect(() => {
+    const onDragOver = (e: DragEvent) => {
+      if (e.dataTransfer?.types?.includes('Files')) {
+        e.preventDefault();
+      }
+    };
+    const onDrop = async (e: DragEvent) => {
+      const file = e.dataTransfer?.files?.[0];
+      if (!file || !file.name.toLowerCase().endsWith('.gpx')) return;
+      e.preventDefault();
+      try {
+        const [{ parseGpxXml }, text] = await Promise.all([import('./lib/gpx'), file.text()]);
+        const parsed = parseGpxXml(text);
+        setHasInteracted(true);
+        setMeasurePoints(parsed.points);
+        setMeasureTrackName(parsed.name);
+        setMeasureOpen(true);
+        const map = mapRef.current;
+        if (map && parsed.points.length > 0) {
+          let minLng = Infinity, maxLng = -Infinity, minLat = Infinity, maxLat = -Infinity;
+          for (const p of parsed.points) {
+            if (p.lng < minLng) minLng = p.lng;
+            if (p.lng > maxLng) maxLng = p.lng;
+            if (p.lat < minLat) minLat = p.lat;
+            if (p.lat > maxLat) maxLat = p.lat;
+          }
+          map.fitBounds([[minLng, minLat], [maxLng, maxLat]], { padding: 64, duration: 300, maxZoom: 15 });
+        }
+        showToast(`Loaded GPX (${parsed.points.length} pts)`);
+      } catch {
+        showToast('Invalid GPX file');
+      }
+    };
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, [showToast]);
 
   const handleCopyLink = useCallback(() => {
     void copyCurrentShareUrl().then((ok) => {
@@ -816,6 +880,10 @@ export function App() {
   );
 
   const handleMapClick = useCallback(async (coords: LngLat) => {
+    if (measureOpenRef.current) {
+      setMeasurePoints((prev) => [...prev, coords]);
+      return;
+    }
     reverseAbortRef.current?.abort();
     const controller = new AbortController();
     reverseAbortRef.current = controller;
@@ -1144,6 +1212,9 @@ export function App() {
               onToggleTrainStations={() => setShowTrainStations((t) => !t)}
               onToggleColorScheme={toggleColorScheme}
               onExportPng={handleExportPng}
+              onExportPoster={handleExportPoster}
+              onToggleMeasure={() => setMeasureOpen((v) => !v)}
+              measureOpen={measureOpen}
               onCopyLink={handleCopyLink}
               onSelectPlace={(place, q) => {
                 markInteracted();
@@ -1154,6 +1225,25 @@ export function App() {
                 markInteracted();
                 setDrawerOpen(true);
               }}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+
+      {measureOpen && !isFlightSimActive && !isWorldSimActive && (
+        <ErrorBoundary fallbackTitle="Measure Tool Error" onReset={() => setMeasureOpen(false)}>
+          <Suspense fallback={null}>
+            <BackcountryMeasurePanel
+              open={measureOpen}
+              mapRef={mapRef}
+              points={measurePoints}
+              trackName={measureTrackName}
+              onChangePoints={(pts, name) => {
+                setMeasurePoints(pts);
+                if (name !== undefined) setMeasureTrackName(name);
+              }}
+              onClose={() => setMeasureOpen(false)}
+              onNotify={showToast}
             />
           </Suspense>
         </ErrorBoundary>
@@ -1288,6 +1378,8 @@ export function App() {
         onClose={() => setDrawerOpen(false)}
         onRestoreSnapshot={handleRestoreSnapshot}
         onExportPng={handleExportPng}
+        onExportPoster={handleExportPoster}
+        onToggleMeasure={() => setMeasureOpen((v) => !v)}
         onCopyLink={handleCopyLink}
         onSignIn={() => signInWithAccount().catch(() => {})}
         onSignInGuest={() => signInAsGuest().catch(() => {})}

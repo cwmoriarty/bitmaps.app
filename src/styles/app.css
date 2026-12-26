@@ -4567,6 +4567,154 @@ input[type='search']::-webkit-search-results-decoration {
   text-shadow: 0 0 3px rgba(247, 243, 227, 0.95);
 }
 
+/* --- Backcountry Measure, Elevation Profile & GPX Panel --- */
+.measure-panel {
+  position: absolute;
+  left: 50%;
+  bottom: max(42px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: min(440px, calc(100vw - 20px));
+  z-index: 26;
+  background: var(--surface);
+  color: var(--text);
+  border-top: var(--px) solid var(--bevel-light);
+  border-left: var(--px) solid var(--bevel-light);
+  border-right: var(--px) solid var(--bevel-dark);
+  border-bottom: var(--px) solid var(--bevel-dark);
+  box-shadow: var(--shadow);
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.measure-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.measure-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.measure-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.measure-chart-wrap {
+  position: relative;
+  background: var(--surface-muted);
+  border: 1px solid var(--bevel-dark);
+  padding: 2px;
+}
+
+.measure-chart-svg {
+  display: block;
+  width: 100%;
+  height: 76px;
+  cursor: crosshair;
+}
+
+.measure-hover-readout {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  padding: 1px 5px;
+  background: rgba(0, 0, 0, 0.78);
+  color: #ffffff;
+  font-size: 11px;
+  pointer-events: none;
+}
+
+/* --- Mobile Touch GamePad for 3D & Isometric Modes --- */
+.touch-pad-toggle {
+  position: absolute;
+  left: 10px;
+  bottom: max(48px, env(safe-area-inset-bottom));
+  z-index: 32;
+  padding: 4px 8px;
+  background: rgba(16, 20, 18, 0.82);
+  color: #e2ebe5;
+  border: 1px solid #74c69d;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.touch-pad-toggle.active {
+  background: #2d6a4f;
+  color: #ffffff;
+}
+
+.touch-gamepad {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: max(82px, env(safe-area-inset-bottom));
+  z-index: 31;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.touch-dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 44px);
+  grid-template-rows: repeat(3, 44px);
+  gap: 3px;
+  pointer-events: auto;
+}
+
+.touch-key,
+.touch-act-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(12, 20, 16, 0.78);
+  color: #ffffff;
+  border: 2px solid #74c69d;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.touch-key:active,
+.touch-act-btn:active {
+  background: #2d6a4f;
+}
+
+.tk-up { grid-column: 2; grid-row: 1; }
+.tk-left { grid-column: 1; grid-row: 2; }
+.tk-right { grid-column: 3; grid-row: 2; }
+.tk-down { grid-column: 2; grid-row: 3; }
+
+.touch-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.touch-act-btn {
+  min-width: 64px;
+  height: 44px;
+  padding: 0 10px;
+}
+
 @media (max-width: 640px) {
   .game-top-bar,
   .sc2k-titlebar {
@@ -4579,8 +4727,9 @@ input[type='search']::-webkit-search-results-decoration {
     display: none;
   }
   .ws-ribbon {
-    top: auto;
-    bottom: 44px;
+    top: 56px;
+    bottom: auto;
+    left: 8px;
     right: 8px;
   }
   .ws-topoquad .quad-collar-top {

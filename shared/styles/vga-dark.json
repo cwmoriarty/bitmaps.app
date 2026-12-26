@@ -6,7 +6,7 @@
     "openmaptiles": {
       "type": "vector",
       "url": "https://tiles.openfreemap.org/planet",
-      "attribution": "© OpenStreetMap contributors"
+      "attribution": "© OpenStreetMap contributors · © OpenMapTiles"
     }
   },
   "layers": [

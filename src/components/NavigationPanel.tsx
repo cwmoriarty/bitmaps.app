@@ -299,14 +299,29 @@ export function NavigationPanel({
                 <div className="route-eta">{formatDuration(route.duration)}</div>
                 <div className="route-dist">{formatDistance(route.distance)}</div>
               </div>
-              <button
-                type="button"
-                className={`btn ${isNavigating ? 'btn-danger' : 'btn-primary'}`}
-                onClick={onToggleNavigation}
-              >
-                <PixelIcon name={isNavigating ? 'stop' : 'directions'} size={16} />
-                {isNavigating ? 'Stop' : 'Start'}
-              </button>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    const coords = route.geometry.coordinates.map(([lng, lat]) => ({ lng, lat }));
+                    void import('../lib/gpx').then(({ downloadGpxFile }) =>
+                      downloadGpxFile(`${route.origin.name} to ${route.destination.name}`, coords)
+                    );
+                  }}
+                  title="Export route as GPX"
+                >
+                  GPX
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${isNavigating ? 'btn-danger' : 'btn-primary'}`}
+                  onClick={onToggleNavigation}
+                >
+                  <PixelIcon name={isNavigating ? 'stop' : 'directions'} size={16} />
+                  {isNavigating ? 'Stop' : 'Start'}
+                </button>
+              </div>
             </div>
 
             <div className="maneuver-list" aria-label="Turn-by-turn steps">

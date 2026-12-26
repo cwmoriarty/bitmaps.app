@@ -3,6 +3,12 @@ export interface Env {
   PHOTON_BASE_URL: string;
   OSRM_BASE_URL: string;
   RATE_LIMIT_PER_MINUTE?: string;
+  GEOCODER_API_KEY?: string;
+  GEOCODER_AUTH_HEADER?: string;
+  ROUTING_API_KEY?: string;
+  ROUTING_AUTH_HEADER?: string;
+  API_RATE_LIMITER?: RateLimit;
+  TILE_RATE_LIMITER?: RateLimit;
   TILES_BUCKET?: R2Bucket;
 }
 
@@ -87,12 +93,40 @@ function jsonError(status: number, message: string, corsHeaders: Record<string, 
   });
 }
 
+async function enforceRateLimit(
+  request: Request,
+  env: Env,
+  bucketSuffix: string,
+  kind: 'api' | 'tiles',
+  limitOverride?: number
+): Promise<{ ok: boolean; retryAfter: number }> {
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const binding = kind === 'tiles' ? env.TILE_RATE_LIMITER : env.API_RATE_LIMITER;
+  if (binding) {
+    try {
+      const { success } = await binding.limit({ key: `${ip}:${bucketSuffix}` });
+      if (!success) return { ok: false, retryAfter: 60 };
+    } catch {
+      // Fall through to local bounded limiter if binding unavailable in local dev
+    }
+  }
+  return checkRateLimit(request, env, bucketSuffix, limitOverride);
+}
+
+function buildUpstreamAuthHeaders(apiKey?: string, headerName?: string): Record<string, string> {
+  if (!apiKey) return {};
+  const name = (headerName || 'Authorization').trim();
+  const value = name.toLowerCase() === 'authorization' && !apiKey.includes(' ') ? `Bearer ${apiKey}` : apiKey;
+  return { [name]: value };
+}
+
 async function proxyJsonWithEdgeCache(
   cacheUrl: string,
   upstreamUrl: string,
   ttlSeconds: number,
   corsHeaders: Record<string, string>,
-  ctx: ExecutionContext
+  ctx: ExecutionContext,
+  extraHeaders?: Record<string, string>
 ): Promise<Response> {
   const cache = caches.default;
   const cacheKey = new Request(cacheUrl, { method: 'GET' });
@@ -107,6 +141,7 @@ async function proxyJsonWithEdgeCache(
       headers: {
         'User-Agent': USER_AGENT,
         Accept: 'application/json',
+        ...extraHeaders,
       },
       signal: AbortSignal.timeout(4500),
     });
@@ -238,7 +273,7 @@ export default {
     }
 
     if (url.pathname === '/api/ip-geo') {
-      const geoRate = checkRateLimit(request, env, 'geo', 60);
+      const geoRate = await enforceRateLimit(request, env, 'geo', 'api', 60);
       if (!geoRate.ok) {
         return jsonError(429, 'Rate limit exceeded', corsHeaders, {
           'Retry-After': String(geoRate.retryAfter),
@@ -269,7 +304,7 @@ export default {
     }
 
     if (url.pathname.startsWith('/tiles/')) {
-      const tileRate = checkRateLimit(request, env, 'tiles', 400);
+      const tileRate = await enforceRateLimit(request, env, 'tiles', 'tiles', 400);
       if (!tileRate.ok) {
         return jsonError(429, 'Rate limit exceeded', corsHeaders, {
           'Retry-After': String(tileRate.retryAfter),
@@ -279,7 +314,7 @@ export default {
       return handleR2Tile(request, key, env, corsHeaders, ctx);
     }
 
-    const rate = checkRateLimit(request, env, 'api');
+    const rate = await enforceRateLimit(request, env, 'api', 'api');
     if (!rate.ok) {
       return jsonError(429, 'Rate limit exceeded', corsHeaders, {
         'Retry-After': String(rate.retryAfter),
@@ -288,6 +323,8 @@ export default {
 
     const photonBase = (env.PHOTON_BASE_URL || 'https://photon.komoot.io').replace(/\/+$/, '');
     const osrmBase = (env.OSRM_BASE_URL || 'https://router.project-osrm.org').replace(/\/+$/, '');
+    const geocoderAuth = buildUpstreamAuthHeaders(env.GEOCODER_API_KEY, env.GEOCODER_AUTH_HEADER);
+    const routingAuth = buildUpstreamAuthHeaders(env.ROUTING_API_KEY, env.ROUTING_AUTH_HEADER);
 
     // Autocomplete / Forward Geocoding: Photon only (never dumps as-you-type autocomplete onto OSM Nominatim)
     if (url.pathname === '/api/geocode') {
@@ -318,7 +355,7 @@ export default {
 
       const photonUrl = `${photonBase}/api?${params.toString()}`;
       const cacheUrl = `https://api.bitmaps.app/__cache/geocode?${cacheParams.toString()}`;
-      return proxyJsonWithEdgeCache(cacheUrl, photonUrl, 3600, corsHeaders, ctx);
+      return proxyJsonWithEdgeCache(cacheUrl, photonUrl, 3600, corsHeaders, ctx, geocoderAuth);
     }
 
     // Reverse Geocoding: quantized to 4 decimals (~11 m) for high edge-cache hit rate
@@ -332,7 +369,7 @@ export default {
       const qLon = lonNum.toFixed(4);
       const photonUrl = `${photonBase}/reverse?lat=${qLat}&lon=${qLon}`;
       const cacheUrl = `https://api.bitmaps.app/__cache/reverse?lat=${qLat}&lon=${qLon}`;
-      return proxyJsonWithEdgeCache(cacheUrl, photonUrl, 86400, corsHeaders, ctx);
+      return proxyJsonWithEdgeCache(cacheUrl, photonUrl, 86400, corsHeaders, ctx, geocoderAuth);
     }
 
     // Turn-by-Turn Routing: quantized to 4 decimals (~11 m) and cached 15 minutes
@@ -358,7 +395,7 @@ export default {
       const qCoords = `${lon1.toFixed(4)},${lat1.toFixed(4)};${lon2.toFixed(4)},${lat2.toFixed(4)}`;
       const upstream = `${osrmBase}/route/v1/${profile}/${qCoords}?overview=full&geometries=geojson&steps=true`;
       const cacheUrl = `https://api.bitmaps.app/__cache/route/${profile}/${qCoords}`;
-      return proxyJsonWithEdgeCache(cacheUrl, upstream, 900, corsHeaders, ctx);
+      return proxyJsonWithEdgeCache(cacheUrl, upstream, 900, corsHeaders, ctx, routingAuth);
     }
 
     return jsonError(404, 'Not found', corsHeaders);

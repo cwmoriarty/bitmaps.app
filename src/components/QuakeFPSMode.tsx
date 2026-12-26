@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { getFramebufferMetrics } from '../lib/mapStyles';
+import { TouchGamePad } from './TouchGamePad';
 import {
   extractOsmWorld,
   SURFACE_PARK,
@@ -1379,6 +1380,26 @@ export function QuakeFPSMode({
       }
     };
 
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      draggingLook = true;
+      dragLastX = e.touches[0].clientX;
+      dragLastY = e.touches[0].clientY;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (!draggingLook || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - dragLastX;
+      const dy = t.clientY - dragLastY;
+      dragLastX = t.clientX;
+      dragLastY = t.clientY;
+      player.yaw = (player.yaw + dx * 0.0052 + Math.PI * 2) % (Math.PI * 2);
+      player.pitch = Math.max(-1.32, Math.min(1.32, player.pitch - dy * 0.0042));
+    };
+    const onTouchEnd = () => {
+      draggingLook = false;
+    };
+
     const onMouseDown = (e: MouseEvent) => {
       if (e.button !== 0) return;
       draggingLook = true;
@@ -1404,6 +1425,9 @@ export function QuakeFPSMode({
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mouseup', onMouseUp);
     glCanvas.addEventListener('mousedown', onMouseDown);
+    glCanvas.addEventListener('touchstart', onTouchStart, { passive: true });
+    glCanvas.addEventListener('touchmove', onTouchMove, { passive: true });
+    glCanvas.addEventListener('touchend', onTouchEnd);
 
     const isSolidAt = (w: OsmWorldData, x: number, y: number, footZ: number): boolean => {
       const r = 0.7;
@@ -1830,6 +1854,9 @@ export function QuakeFPSMode({
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
       glCanvas.removeEventListener('mousedown', onMouseDown);
+      glCanvas.removeEventListener('touchstart', onTouchStart);
+      glCanvas.removeEventListener('touchmove', onTouchMove);
+      glCanvas.removeEventListener('touchend', onTouchEnd);
       if (document.pointerLockElement === glCanvas) {
         document.exitPointerLock?.();
       }
@@ -1882,6 +1909,17 @@ export function QuakeFPSMode({
       </div>
 
       {loading && <div className="game-center-banner">BUILDING OSM + DEM TERRAIN...</div>}
+
+      <TouchGamePad
+        onKeyState={(code, down) => {
+          window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, bubbles: true }));
+        }}
+        actions={[
+          { label: 'FIRE', code: 'KeyE' },
+          { label: 'JUMP', code: 'Space' },
+          { label: 'FLY', code: 'KeyF' },
+        ]}
+      />
 
       <div className="quake-sbar" aria-label="3D FPS status bar">
         <div className="quake-sbar-cell">

@@ -9,52 +9,67 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-data class VGAColors(
+data class VgaPalette(
     val accent: Color,
+    val accentHover: Color,
     val onAccent: Color,
     val surface: Color,
-    val inset: Color,
+    val surfaceMuted: Color,
     val bevelLight: Color,
     val bevelDark: Color,
     val text: Color,
+    val textMuted: Color
 )
 
-@Composable
-fun vgaColors(dark: Boolean = isSystemInDarkTheme()): VGAColors =
-    if (dark) {
-        VGAColors(
-            accent = Color(0xFF74C69D),
-            onAccent = Color(0xFF0C1F17),
-            surface = Color(0xFF0D1410),
-            inset = Color(0xFF080D0A),
-            bevelLight = Color(0xFF355042),
-            bevelDark = Color(0xFF020503),
-            text = Color(0xFFD8F3DC),
-        )
-    } else {
-        VGAColors(
-            accent = Color(0xFF2D6A4F),
-            onAccent = Color(0xFFFFFFFF),
-            surface = Color(0xFFD4D0C8),
-            inset = Color(0xFFFFFFFF),
-            bevelLight = Color(0xFFFFFFFF),
-            bevelDark = Color(0xFF404040),
-            text = Color(0xFF000000),
-        )
+object VGATheme {
+    // cwmoriarty ecosystem milkweed.app green palette
+    val Light = VgaPalette(
+        accent = Color(0xFF2D6A4F),
+        accentHover = Color(0xFF23533D),
+        onAccent = Color(0xFFFFFFFF),
+        surface = Color(0xFFE6E4DC),
+        surfaceMuted = Color(0xFFFFFFFF),
+        bevelLight = Color(0xFFFFFFFF),
+        bevelDark = Color(0xFF404040),
+        text = Color(0xFF141A16),
+        textMuted = Color(0xFF4A5750)
+    )
+
+    val Dark = VgaPalette(
+        accent = Color(0xFF74C69D),
+        accentHover = Color(0xFF8FD4B2),
+        onAccent = Color(0xFF0C1F17),
+        surface = Color(0xFF101914),
+        surfaceMuted = Color(0xFF070C09),
+        bevelLight = Color(0xFF355042),
+        bevelDark = Color(0xFF020503),
+        text = Color(0xFFEAF5EE),
+        textMuted = Color(0xFF95B8A4)
+    )
+
+    @Composable
+    fun palette(): VgaPalette = if (isSystemInDarkTheme()) Dark else Light
+}
+
+/** 0dp corner classic 2dp 3D outset bevel border matching bitmaps.app desktop chrome. */
+fun Modifier.vgaWindow(p: VgaPalette): Modifier = this
+    .background(p.surface)
+    .drawBehind {
+        val stroke = 2.dp.toPx()
+        // Top & left light highlight
+        drawLine(p.bevelLight, Offset(0f, stroke / 2f), Offset(size.width, stroke / 2f), stroke)
+        drawLine(p.bevelLight, Offset(stroke / 2f, 0f), Offset(stroke / 2f, size.height), stroke)
+        // Bottom & right dark shadow
+        drawLine(p.bevelDark, Offset(0f, size.height - stroke / 2f), Offset(size.width, size.height - stroke / 2f), stroke)
+        drawLine(p.bevelDark, Offset(size.width - stroke / 2f, 0f), Offset(size.width - stroke / 2f, size.height), stroke)
     }
 
-fun Modifier.vgaBevel(colors: VGAColors, inset: Boolean = false): Modifier {
-    val bg = if (inset) colors.inset else colors.surface
-    val topLeft = if (inset) colors.bevelDark else colors.bevelLight
-    val bottomRight = if (inset) colors.bevelLight else colors.bevelDark
-
-    return this
-        .background(bg)
-        .drawBehind {
-            val stroke = 2.dp.toPx()
-            drawLine(topLeft, Offset(0f, 0f), Offset(size.width, 0f), stroke)
-            drawLine(topLeft, Offset(0f, 0f), Offset(0f, size.height), stroke)
-            drawLine(bottomRight, Offset(0f, size.height), Offset(size.width, size.height), stroke)
-            drawLine(bottomRight, Offset(size.width, 0f), Offset(size.width, size.height), stroke)
-        }
-}
+fun Modifier.vgaInset(p: VgaPalette): Modifier = this
+    .background(p.surfaceMuted)
+    .drawBehind {
+        val stroke = 2.dp.toPx()
+        drawLine(p.bevelDark, Offset(0f, stroke / 2f), Offset(size.width, stroke / 2f), stroke)
+        drawLine(p.bevelDark, Offset(stroke / 2f, 0f), Offset(stroke / 2f, size.height), stroke)
+        drawLine(p.bevelLight, Offset(0f, size.height - stroke / 2f), Offset(size.width, size.height - stroke / 2f), stroke)
+        drawLine(p.bevelLight, Offset(size.width - stroke / 2f, 0f), Offset(size.width - stroke / 2f, size.height), stroke)
+    }

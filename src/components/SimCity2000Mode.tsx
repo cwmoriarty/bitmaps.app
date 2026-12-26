@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type maplibregl from 'maplibre-gl';
 import { getFramebufferMetrics } from '../lib/mapStyles';
 import type { DisplayMode, ResolutionMode } from '../types/map';
+import { TouchGamePad } from './TouchGamePad';
 import { slopeDegreesToCalTopoRgba } from '../lib/elevation';
 import {
   extractOsmWorld,
@@ -1318,7 +1319,32 @@ export function SimCity2000Mode({
       }
     };
 
+    let touchDragging = false;
+    let touchLastX = 0;
+    let touchLastY = 0;
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      touchDragging = true;
+      touchLastX = e.touches[0].clientX;
+      touchLastY = e.touches[0].clientY;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (!touchDragging || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      camRef.current.panX += t.clientX - touchLastX;
+      camRef.current.panY += t.clientY - touchLastY;
+      touchLastX = t.clientX;
+      touchLastY = t.clientY;
+      scheduleDraw();
+    };
+    const onTouchEnd = () => {
+      touchDragging = false;
+    };
+
     canvas.addEventListener('mousedown', onDown);
+    canvas.addEventListener('touchstart', onTouchStart, { passive: true });
+    canvas.addEventListener('touchmove', onTouchMove, { passive: true });
+    canvas.addEventListener('touchend', onTouchEnd);
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
     canvas.addEventListener('wheel', onWheel, { passive: false });
@@ -1326,6 +1352,9 @@ export function SimCity2000Mode({
     return () => {
       window.cancelAnimationFrame(panRafId);
       canvas.removeEventListener('mousedown', onDown);
+      canvas.removeEventListener('touchstart', onTouchStart);
+      canvas.removeEventListener('touchmove', onTouchMove);
+      canvas.removeEventListener('touchend', onTouchEnd);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
       canvas.removeEventListener('wheel', onWheel);
@@ -1459,6 +1488,18 @@ export function SimCity2000Mode({
       )}
 
       {/* SC2K Minimap */}
+      <TouchGamePad
+        onKeyState={(code, down) => {
+          if (down) {
+            window.dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true }));
+          }
+        }}
+        actions={[
+          { label: 'ROT ↺', code: 'KeyQ' },
+          { label: 'ROT ↻', code: 'KeyE' },
+        ]}
+      />
+
       <div className="sc2k-minimap-frame">
         <div className="sc2k-minimap-head">CITY MAP ({cityHeader.buildings} BLDG)</div>
         <canvas ref={minimapRef} className="sc2k-minimap-canvas" />

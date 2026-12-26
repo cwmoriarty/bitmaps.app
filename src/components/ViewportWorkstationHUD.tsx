@@ -20,6 +20,9 @@ interface ViewportWorkstationHUDProps {
   onToggleTrainStations: () => void;
   onToggleColorScheme: () => void;
   onExportPng: () => void;
+  onExportPoster: () => void;
+  onToggleMeasure: () => void;
+  measureOpen: boolean;
   onCopyLink: () => void;
   onSelectPlace: (place: Place, query?: string) => void;
   onChangeStylePreset: (preset: MapStylePreset) => void;
@@ -81,6 +84,9 @@ export function ViewportWorkstationHUD({
   onToggleTrainStations,
   onToggleColorScheme,
   onExportPng,
+  onExportPoster,
+  onToggleMeasure,
+  measureOpen,
   onCopyLink,
   onSelectPlace,
   onChangeStylePreset,
@@ -261,8 +267,18 @@ export function ViewportWorkstationHUD({
               {layoutView ? 'Data View' : 'Layout View'}
             </button>
           )}
+          <button
+            type="button"
+            className={`ws-btn ${measureOpen ? 'active' : ''}`}
+            onClick={onToggleMeasure}
+          >
+            Measure
+          </button>
           <button type="button" className="ws-btn" onClick={onExportPng}>
-            Export PNG
+            PNG
+          </button>
+          <button type="button" className="ws-btn" onClick={onExportPoster}>
+            Poster
           </button>
           <button type="button" className="ws-btn" onClick={onCopyLink}>
             Share
@@ -567,8 +583,18 @@ export function ViewportWorkstationHUD({
           >
             Contours
           </button>
+          <button
+            type="button"
+            className={`ws-btn ${measureOpen ? 'active' : ''}`}
+            onClick={onToggleMeasure}
+          >
+            Measure
+          </button>
           <button type="button" className="ws-btn" onClick={onExportPng}>
             PNG
+          </button>
+          <button type="button" className="ws-btn" onClick={onExportPoster}>
+            Poster
           </button>
           <button type="button" className="ws-btn" onClick={onCopyLink}>
             Share

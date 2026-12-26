@@ -772,6 +772,21 @@ void main(void)
         lastX = e.clientX;
         lastY = e.clientY;
       });
+      VID.mainwindow.addEventListener('touchstart', function(e) {
+        if (e.touches.length !== 1) return;
+        notifyParentInteract();
+        dragging = true;
+        lastX = e.touches[0].clientX;
+        lastY = e.touches[0].clientY;
+      }, { passive: true });
+      window.addEventListener('touchmove', function(e) {
+        if (!dragging || e.touches.length !== 1) return;
+        IN.mouse_x += (e.touches[0].clientX - lastX) * 2.1;
+        IN.mouse_y += (e.touches[0].clientY - lastY) * 2.1;
+        lastX = e.touches[0].clientX;
+        lastY = e.touches[0].clientY;
+      }, { passive: true });
+      window.addEventListener('touchend', function() { dragging = false; });
 
       function rafTick() {
         frameRafId = requestAnimationFrame(rafTick);
@@ -828,6 +843,12 @@ void main(void)
     } else if (d.type === 'webquake:cmd' && typeof d.cmd === 'string') {
       if (typeof Cmd !== 'undefined') {
         Cmd.text += d.cmd + '\n';
+      }
+    } else if (d.type === 'webquake:key' && typeof d.code === 'string') {
+      if (typeof Key !== 'undefined' && typeof Key.Event === 'function') {
+        var keyMap = { KeyW: 119, KeyS: 115, KeyA: 97, KeyD: 100, Space: 32, ControlLeft: 133 };
+        var kCode = keyMap[d.code];
+        if (kCode) Key.Event(kCode, Boolean(d.down));
       }
     } else if (d.type === 'webquake:focus') {
       window.focus();

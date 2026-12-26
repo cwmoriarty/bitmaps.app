@@ -3,7 +3,17 @@ import CoreLocation
 
 public actor BitmapsAPI {
     public static let shared = BitmapsAPI()
-    public var proxyBaseURL = URL(string: "https://bitmaps-api-proxy.cwm-853.workers.dev")!
+    public var proxyBaseURL = URL(string: "https://api.bitmaps.app")!
+
+    public func fetchIpGeolocation() async -> CLLocationCoordinate2D? {
+        let url = proxyBaseURL.appendingPathComponent("api/ip-geo")
+        guard let (data, response) = try? await URLSession.shared.data(from: url),
+              let http = response as? HTTPURLResponse,
+              http.statusCode == 200,
+              let decoded = try? JSONDecoder().decode(IpGeoResponse.self, from: data)
+        else { return nil }
+        return CLLocationCoordinate2D(latitude: decoded.lat, longitude: decoded.lng)
+    }
 
     public func search(query: String, near: CLLocationCoordinate2D? = nil) async throws -> [Place] {
         var components = URLComponents(url: proxyBaseURL.appendingPathComponent("api/geocode"), resolvingAgainstBaseURL: false)!
@@ -24,6 +34,23 @@ public actor BitmapsAPI {
             let sub = [p.city, p.state, p.country].compactMap { $0 }.joined(separator: ", ")
             return Place(id: "osm-\(p.osm_id ?? idx)", name: name, subtitle: sub, lat: lat, lng: lng)
         }
+    }
+
+    public func reverseGeocode(lat: Double, lng: Double) async throws -> Place {
+        var components = URLComponents(url: proxyBaseURL.appendingPathComponent("api/reverse"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [
+            URLQueryItem(name: "lat", value: String(format: "%.5f", lat)),
+            URLQueryItem(name: "lon", value: String(format: "%.5f", lng))
+        ]
+        let (data, _) = try await URLSession.shared.data(from: components.url!)
+        let decoded = try JSONDecoder().decode(PhotonResponse.self, from: data)
+        if let f = decoded.features.first {
+            let p = f.properties
+            let name = p.name ?? p.street ?? p.city ?? "Dropped Pin"
+            let sub = [p.city, p.state, p.country].compactMap { $0 }.joined(separator: ", ")
+            return Place(id: "osm-\(p.osm_id ?? 0)", name: name, subtitle: sub, lat: lat, lng: lng)
+        }
+        return Place(id: "pin-\(lat)-\(lng)", name: "Dropped Pin", subtitle: String(format: "%.5f, %.5f", lat, lng), lat: lat, lng: lng)
     }
 
     public func route(from origin: Place, to destination: Place, mode: TravelMode) async throws -> RouteResult {
@@ -61,6 +88,11 @@ public actor BitmapsAPI {
             maneuvers: maneuvers
         )
     }
+}
+
+private struct IpGeoResponse: Decodable {
+    let lat: Double
+    let lng: Double
 }
 
 private struct PhotonResponse: Decodable {

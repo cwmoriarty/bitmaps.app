@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type maplibregl from 'maplibre-gl';
 import { CRT_RESOLUTIONS, type DisplayMode, type ResolutionMode } from '../types/map';
+import { TouchGamePad } from './TouchGamePad';
 import { extractOsmWorld, type OsmWorldData } from '../lib/osmWorld';
 import { compileOsmWorldToQuakeBsp, QUAKE_UNITS_PER_METER } from '../lib/quakeBspCompiler';
 import { buildQuakeBaseVfs } from '../lib/quakeAssetsBuilder';
@@ -254,6 +255,19 @@ export function WebQuakeMode({
           </button>
         </div>
       )}
+
+      <TouchGamePad
+        onKeyState={(code, down) => {
+          iframeRef.current?.contentWindow?.postMessage(
+            { type: 'webquake:key', code, down },
+            window.location.origin
+          );
+        }}
+        actions={[
+          { label: 'JUMP', code: 'Space' },
+          { label: 'FIRE', code: 'ControlLeft' },
+        ]}
+      />
 
       <div className="game-attribution">
         © OpenStreetMap · © OpenMapTiles · AWS/USGS Terrain ·{' '}

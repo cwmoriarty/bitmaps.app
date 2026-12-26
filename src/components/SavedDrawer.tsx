@@ -68,6 +68,8 @@ interface SavedDrawerProps {
   onChangePmtilesUrl: (url: string) => void;
   onToggleColorScheme: () => void;
   onExportPng: () => void;
+  onExportPoster: () => void;
+  onToggleMeasure: () => void;
   onCopyLink: () => void;
 }
 
@@ -153,6 +155,8 @@ export function SavedDrawer({
   onChangePmtilesUrl,
   onToggleColorScheme,
   onExportPng,
+  onExportPoster,
+  onToggleMeasure,
   onCopyLink,
 }: SavedDrawerProps) {
   const [activeTab, setActiveTab] = useState<DrawerTab>('modes');
@@ -630,7 +634,7 @@ export function SavedDrawer({
             {effectiveTab === 'about' && (
               <>
                 <fieldset className="props-group">
-                  <legend className="props-legend">Export</legend>
+                  <legend className="props-legend">Tools</legend>
                   <div className="action-row">
                     <button
                       type="button"
@@ -641,6 +645,26 @@ export function SavedDrawer({
                       }}
                     >
                       Save PNG
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        onClose();
+                        window.requestAnimationFrame(onExportPoster);
+                      }}
+                    >
+                      Poster
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        onClose();
+                        onToggleMeasure();
+                      }}
+                    >
+                      Measure / GPX
                     </button>
                     <button type="button" className="btn btn-sm" onClick={onCopyLink}>
                       Copy Link

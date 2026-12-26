@@ -1,4 +1,5 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import {
   getAuth,
   GoogleAuthProvider,
@@ -43,6 +44,17 @@ function ensureInitialized(): boolean {
     return false;
   }
   app = initializeApp(firebaseConfig);
+  const appCheckKey = import.meta.env.VITE_FIREBASE_APPCHECK_SITE_KEY as string | undefined;
+  if (appCheckKey) {
+    try {
+      initializeAppCheck(app, {
+        provider: new ReCaptchaV3Provider(appCheckKey),
+        isTokenAutoRefreshEnabled: true,
+      });
+    } catch {
+      // Ignore App Check initialization errors in unsupported environments
+    }
+  }
   auth = getAuth(app);
   db = getFirestore(app);
   return true;

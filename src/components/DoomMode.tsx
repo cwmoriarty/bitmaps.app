@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type maplibregl from 'maplibre-gl';
 import type { DisplayMode, ResolutionMode } from '../types/map';
+import { TouchGamePad } from './TouchGamePad';
 import {
   extractOsmWorld,
   SURFACE_PARK,
@@ -321,15 +322,36 @@ export function DoomMode({
       }
     };
 
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      dragging = true;
+      lastX = e.touches[0].clientX;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (!dragging || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      playerRef.current.yaw -= (t.clientX - lastX) * 0.0065;
+      lastX = t.clientX;
+    };
+    const onTouchEnd = () => {
+      dragging = false;
+    };
+
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp, true);
     canvasEl?.addEventListener('mousedown', onMouseDown);
+    canvasEl?.addEventListener('touchstart', onTouchStart, { passive: true });
+    canvasEl?.addEventListener('touchmove', onTouchMove, { passive: true });
+    canvasEl?.addEventListener('touchend', onTouchEnd);
     window.addEventListener('mouseup', onMouseUp);
     window.addEventListener('mousemove', onMouseMove);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);
       canvasEl?.removeEventListener('mousedown', onMouseDown);
+      canvasEl?.removeEventListener('touchstart', onTouchStart);
+      canvasEl?.removeEventListener('touchmove', onTouchMove);
+      canvasEl?.removeEventListener('touchend', onTouchEnd);
       window.removeEventListener('mouseup', onMouseUp);
       window.removeEventListener('mousemove', onMouseMove);
       if (canvasEl && document.pointerLockElement === canvasEl) {
@@ -1065,6 +1087,16 @@ export function DoomMode({
           <div className="game-overlay-hint">WASD/ARROWS MOVE · MOUSE LOOK · 1-3 WEAPONS · CLICK FIRE · TAB AUTOMAP</div>
         </div>
       )}
+
+      <TouchGamePad
+        onKeyState={(code, down) => {
+          window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, bubbles: true }));
+        }}
+        actions={[
+          { label: 'FIRE', code: 'Space' },
+          { label: 'MAP', code: 'Tab' },
+        ]}
+      />
 
       <div className="game-attribution">© OpenStreetMap · © OpenMapTiles · AWS/USGS Terrain</div>
     </div>
