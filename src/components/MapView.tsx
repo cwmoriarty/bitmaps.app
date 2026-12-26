@@ -16,8 +16,7 @@ import {
   stampCp437Label,
   type AnsiPaletteQuantizer,
 } from '../lib/cp437';
-import { renderDraftingMap } from '../lib/draftingCanvas';
-import { renderCalTopoTerrainOverlay } from '../lib/elevation';
+import { createRetroGpuPipeline, type RetroGpuPipeline } from '../lib/retroShader';
 import {
   getEmulatorPalette,
   getFramebufferMetrics,
@@ -44,6 +43,8 @@ interface MapViewProps {
   displayMode: DisplayMode;
   resolutionMode: ResolutionMode;
   ansiMode: boolean;
+  crtScanlines?: boolean;
+  suspended?: boolean;
   showTrainStations: boolean;
   showSlopeShading?: boolean;
   showContours?: boolean;
@@ -51,6 +52,8 @@ interface MapViewProps {
   pmtilesUrl: string;
   initialCenter?: LngLat;
   initialZoom?: number;
+  initialBearing?: number;
+  initialPitch?: number;
   selectedPlace: Place | null;
   savedPlaces: SavedPlace[];
   route: RouteResult | null;
@@ -59,7 +62,7 @@ interface MapViewProps {
   isNavigating: boolean;
   onMapClick: (coords: LngLat) => void;
   onMapCenterChange?: (coords: LngLat) => void;
-  onMapViewChange?: (view: { lng: number; lat: number; zoom: number }) => void;
+  onMapViewChange?: (view: { lng: number; lat: number; zoom: number; bearing: number; pitch: number }) => void;
   onUserInteract?: () => void;
   onSelectSavedPlace: (place: SavedPlace) => void;
   mapRefOut: React.MutableRefObject<MapLibreMap | null>;
@@ -246,45 +249,6 @@ function buildVfdDualLut(): Uint32Array {
   return lut;
 }
 
-function buildZxIndexTables() {
-  const indexLut = new Uint8Array(32768);
-  const abgr = new Uint32Array(ZX_PALETTE_RGB.length);
-  for (let i = 0; i < ZX_PALETTE_RGB.length; i++) {
-    const [r, g, b] = ZX_PALETTE_RGB[i];
-    abgr[i] = ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
-  }
-  for (let r5 = 0; r5 < 32; r5++) {
-    const r = (r5 << 3) | (r5 >> 2);
-    for (let g5 = 0; g5 < 32; g5++) {
-      const g = (g5 << 3) | (g5 >> 2);
-      for (let b5 = 0; b5 < 32; b5++) {
-        const b = (b5 << 3) | (b5 >> 2);
-        let best = 0;
-        let bestD = Infinity;
-        for (let i = 0; i < ZX_PALETTE_RGB.length; i++) {
-          const [pr, pg, pb] = ZX_PALETTE_RGB[i];
-          const d = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2;
-          if (d < bestD) {
-            bestD = d;
-            best = i;
-          }
-        }
-        indexLut[(r5 << 10) | (g5 << 5) | b5] = best;
-      }
-    }
-  }
-  // Precompute pairwise RGB squared distances between all 15 ZX registers
-  const pairDist = new Uint32Array(15 * 15);
-  for (let i = 0; i < 15; i++) {
-    for (let j = 0; j < 15; j++) {
-      const [r1, g1, b1] = ZX_PALETTE_RGB[i];
-      const [r2, g2, b2] = ZX_PALETTE_RGB[j];
-      pairDist[i * 15 + j] = (r1 - r2) ** 2 + (g1 - g2) ** 2 + (b1 - b2) ** 2;
-    }
-  }
-  return { indexLut, abgr, pairDist };
-}
-
 // 16-step IBM VGA 6-bit DAC grayscale ramp (registers 16..31) + 6x6x6 color cube (registers 32..247)
 const VGA_GRAY_STEPS = [0, 20, 28, 36, 44, 52, 60, 68, 76, 88, 100, 116, 136, 160, 192, 252] as const;
 const VGA_CUBE_STEPS = [0, 52, 100, 152, 204, 252] as const;
@@ -434,10 +398,9 @@ function buildVga256AnsiQuantizer(): AnsiPaletteQuantizer {
 
 // Lazy cached display LUTs (zero synchronous module-load startup cost)
 const displayLutCache = new Map<DisplayMode, Uint32Array>();
-let cachedZxTables: ReturnType<typeof buildZxIndexTables> | null = null;
 
 function getDisplayLut(mode: DisplayMode): Uint32Array | null {
-  if (mode === 'svga' || mode === 'native' || mode === 'mac1bit' || mode === 'zxclash') return null;
+  if (mode === 'svga' || mode === 'native' || mode === 'mac1bit') return null;
   const cached = displayLutCache.get(mode);
   if (cached) return cached;
 
@@ -476,6 +439,9 @@ function getDisplayLut(mode: DisplayMode): Uint32Array | null {
     case 'cgarg':
       built = buildRgb555Lut(CGARG_PALETTE_RGB);
       break;
+    case 'zxclash':
+      built = buildRgb555Lut(ZX_PALETTE_RGB);
+      break;
     case 'ega':
       built = buildRgb555Lut(EGA_PALETTE_RGB);
       break;
@@ -494,168 +460,6 @@ function getDisplayLut(mode: DisplayMode): Uint32Array | null {
   }
   displayLutCache.set(mode, built);
   return built;
-}
-
-function getZxTables() {
-  if (!cachedZxTables) {
-    cachedZxTables = buildZxIndexTables();
-  }
-  return cachedZxTables;
-}
-
-// Reusable scratch buffers for pixel passes (zero per-frame megabyte GC churn)
-let sharedAtkinsonLuma = new Int16Array(0);
-let sharedZxIndices = new Uint8Array(0);
-const sharedZxHist = new Uint8Array(15);
-let sharedXyLit = new Uint8Array(0);
-
-// 1984 Bill Atkinson 1-bit error-diffusion ditherer (retains 6/8 of quantization error for crisp edges + halftone fills)
-function applyAtkinson1BitDither(
-  rgba: Uint8ClampedArray,
-  u32: Uint32Array,
-  cols: number,
-  rows: number
-): void {
-  const len = cols * rows;
-  if (sharedAtkinsonLuma.length < len) {
-    sharedAtkinsonLuma = new Int16Array(len);
-  }
-  const luma = sharedAtkinsonLuma;
-  for (let i = 0; i < len; i++) {
-    const off = i << 2;
-    luma[i] = (rgba[off] * 77 + rgba[off + 1] * 150 + rgba[off + 2] * 29) >> 8;
-  }
-  const WHITE = 0xffffffff;
-  const BLACK = 0xff000000;
-  for (let y = 0; y < rows; y++) {
-    const rowOff = y * cols;
-    for (let x = 0; x < cols; x++) {
-      const idx = rowOff + x;
-      const oldVal = luma[idx];
-      const newVal = oldVal >= 128 ? 255 : 0;
-      u32[idx] = newVal === 255 ? WHITE : BLACK;
-      const err8 = (oldVal - newVal) >> 3;
-      if (err8 === 0) continue;
-      if (x + 1 < cols) luma[idx + 1] += err8;
-      if (x + 2 < cols) luma[idx + 2] += err8;
-      if (y + 1 < rows) {
-        if (x > 0) luma[idx + cols - 1] += err8;
-        luma[idx + cols] += err8;
-        if (x + 1 < cols) luma[idx + cols + 1] += err8;
-      }
-      if (y + 2 < rows) {
-        luma[idx + cols * 2] += err8;
-      }
-    }
-  }
-}
-
-// 1982 ZX Spectrum 8x8 pixel attribute-clash pass (at most 2 colors — PAPER & INK — allowed per 8x8 cell!)
-function applyZxAttributeClash(
-  rgba: Uint8ClampedArray,
-  u32: Uint32Array,
-  cols: number,
-  rows: number
-): void {
-  const { indexLut, abgr, pairDist } = getZxTables();
-  const len = cols * rows;
-  if (sharedZxIndices.length < len) {
-    sharedZxIndices = new Uint8Array(len);
-  }
-  const indices = sharedZxIndices;
-  for (let i = 0; i < len; i++) {
-    const off = i << 2;
-    const key = ((rgba[off] >> 3) << 10) | ((rgba[off + 1] >> 3) << 5) | (rgba[off + 2] >> 3);
-    indices[i] = indexLut[key];
-  }
-
-  const hist = sharedZxHist;
-  for (let by = 0; by < rows; by += 8) {
-    const yEnd = Math.min(rows, by + 8);
-    for (let bx = 0; bx < cols; bx += 8) {
-      const xEnd = Math.min(cols, bx + 8);
-      hist.fill(0);
-      for (let y = by; y < yEnd; y++) {
-        const ro = y * cols;
-        for (let x = bx; x < xEnd; x++) {
-          hist[indices[ro + x]]++;
-        }
-      }
-
-      let paper = 0;
-      let ink = 0;
-      let c1 = 0;
-      let c2 = 0;
-      for (let i = 0; i < 15; i++) {
-        const cnt = hist[i];
-        if (cnt > c1) {
-          c2 = c1;
-          ink = paper;
-          c1 = cnt;
-          paper = i;
-        } else if (cnt > c2) {
-          c2 = cnt;
-          ink = i;
-        }
-      }
-
-      const paperAbgr = abgr[paper];
-      const inkAbgr = abgr[ink];
-      for (let y = by; y < yEnd; y++) {
-        const ro = y * cols;
-        for (let x = bx; x < xEnd; x++) {
-          const c = indices[ro + x];
-          if (c === paper) {
-            u32[ro + x] = paperAbgr;
-          } else if (c === ink) {
-            u32[ro + x] = inkAbgr;
-          } else {
-            u32[ro + x] =
-              pairDist[c * 15 + paper] <= pairDist[c * 15 + ink] ? paperAbgr : inkAbgr;
-          }
-        }
-      }
-    }
-  }
-}
-
-// Calligraphic XY Storage-Tube / Quadrascan beam-dwell bloom at road intersections and vertices
-const XY_BG_ABGR = hexToAbgr32('#020706');
-const XY_HALO_ABGR = hexToAbgr32('#7dffe8');
-const XY_CORE_ABGR = hexToAbgr32('#eafffb');
-
-function applyXyVectorBeamBloom(u32: Uint32Array, cols: number, rows: number): void {
-  const len = cols * rows;
-  if (sharedXyLit.length < len) {
-    sharedXyLit = new Uint8Array(len);
-  }
-  const lit = sharedXyLit;
-  for (let i = 0; i < len; i++) {
-    lit[i] = u32[i] !== XY_BG_ABGR ? 1 : 0;
-  }
-  for (let y = 1; y < rows - 1; y++) {
-    const ro = y * cols;
-    for (let x = 1; x < cols - 1; x++) {
-      const idx = ro + x;
-      if (!lit[idx]) continue;
-      const neighbors =
-        lit[idx - cols - 1] +
-        lit[idx - cols] +
-        lit[idx - cols + 1] +
-        lit[idx - 1] +
-        lit[idx + 1] +
-        lit[idx + cols - 1] +
-        lit[idx + cols] +
-        lit[idx + cols + 1];
-      if (neighbors >= 4) {
-        u32[idx] = XY_CORE_ABGR;
-        if (!lit[idx - 1]) u32[idx - 1] = XY_HALO_ABGR;
-        if (!lit[idx + 1]) u32[idx + 1] = XY_HALO_ABGR;
-        if (!lit[idx - cols]) u32[idx - cols] = XY_HALO_ABGR;
-        if (!lit[idx + cols]) u32[idx + cols] = XY_HALO_ABGR;
-      }
-    }
-  }
 }
 
 // Lazy cached ANSI palette quantizers (built on demand only when ANSI ART is enabled)
@@ -1377,6 +1181,8 @@ export function MapView({
   displayMode,
   resolutionMode,
   ansiMode,
+  crtScanlines = false,
+  suspended = false,
   showTrainStations,
   showSlopeShading = false,
   showContours = false,
@@ -1384,6 +1190,8 @@ export function MapView({
   pmtilesUrl,
   initialCenter = { lng: -74.006, lat: 40.7128 },
   initialZoom = 12,
+  initialBearing = 0,
+  initialPitch = 0,
   selectedPlace,
   savedPlaces,
   route,
@@ -1401,6 +1209,7 @@ export function MapView({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const vramStageRef = useRef<HTMLDivElement | null>(null);
   const hwCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hwGpuRef = useRef<RetroGpuPipeline | null>(null);
   const terrainCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const draftingCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const ansiCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1415,6 +1224,10 @@ export function MapView({
   const onUserInteractRef = useRef(onUserInteract);
   const onSelectSavedPlaceRef = useRef(onSelectSavedPlace);
   const savedPlacesRef = useRef(savedPlaces);
+  const selectedPlaceRef = useRef(selectedPlace);
+  const userLocationRef = useRef(userLocation);
+  const stampCacheRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
+  const textWidthCacheRef = useRef<Map<string, number>>(new Map());
   const suppressClickUntilRef = useRef(0);
   const pendingScanPlotRef = useRef(false);
   const styleInitializedRef = useRef(false);
@@ -1438,6 +1251,8 @@ export function MapView({
   onUserInteractRef.current = onUserInteract;
   onSelectSavedPlaceRef.current = onSelectSavedPlace;
   savedPlacesRef.current = savedPlaces;
+  selectedPlaceRef.current = selectedPlace;
+  userLocationRef.current = userLocation;
 
   // Initialize MapLibre once with smooth pan/zoom inertia disabled (vintage discrete steps + VRAM BitBlt)
   useEffect(() => {
@@ -1461,7 +1276,8 @@ export function MapView({
       ),
       center: [initialCenter.lng, initialCenter.lat],
       zoom: initialZoom,
-      pitch: 0,
+      bearing: initialBearing,
+      pitch: initialPitch,
       dragPan: false,
       scrollZoom: false,
       doubleClickZoom: false,
@@ -1512,25 +1328,33 @@ export function MapView({
     let lastReportedLng = initialCenter.lng;
     let lastReportedLat = initialCenter.lat;
     let lastReportedZoom = initialZoom;
+    let lastReportedBearing = initialBearing;
+    let lastReportedPitch = initialPitch;
     let lastReportAt = 0;
     let viewReportTimer = 0;
 
     const emitViewChange = () => {
       const c = map.getCenter();
       const z = map.getZoom();
+      const b = map.getBearing();
+      const p = map.getPitch();
       if (
         Math.abs(c.lng - lastReportedLng) < 1e-5 &&
         Math.abs(c.lat - lastReportedLat) < 1e-5 &&
-        Math.abs(z - lastReportedZoom) < 0.01
+        Math.abs(z - lastReportedZoom) < 0.01 &&
+        Math.abs(b - lastReportedBearing) < 0.25 &&
+        Math.abs(p - lastReportedPitch) < 0.25
       ) {
         return;
       }
       lastReportedLng = c.lng;
       lastReportedLat = c.lat;
       lastReportedZoom = z;
+      lastReportedBearing = b;
+      lastReportedPitch = p;
       lastReportAt = performance.now();
       if (onMapViewChangeRef.current) {
-        onMapViewChangeRef.current({ lng: c.lng, lat: c.lat, zoom: z });
+        onMapViewChangeRef.current({ lng: c.lng, lat: c.lat, zoom: z, bearing: b, pitch: p });
       } else {
         onMapCenterChangeRef.current?.({ lng: c.lng, lat: c.lat });
       }
@@ -1808,6 +1632,7 @@ export function MapView({
   const effectiveHillshade = stylePreset === 'topo';
   const effectiveContours = showContours;
   const showTerrainOverlay =
+    !suspended &&
     !ansiMode &&
     stylePreset !== 'basic' &&
     !isFlightSimPreset &&
@@ -1825,23 +1650,29 @@ export function MapView({
 
     let controller: AbortController | null = null;
     let debounceTimer = 0;
+    let disposed = false;
 
     const triggerTerrainRender = (delayMs: number) => {
       window.clearTimeout(debounceTimer);
       debounceTimer = window.setTimeout(() => {
+        if (disposed) return;
         controller?.abort();
         controller = new AbortController();
-        void renderCalTopoTerrainOverlay(
-          canvas,
-          map,
-          {
-            showHillshade: effectiveHillshade,
-            showSlopeShading,
-            showContours: effectiveContours,
-            colorScheme,
-          },
-          controller.signal
-        );
+        const sig = controller.signal;
+        void import('../lib/elevation').then(({ renderCalTopoTerrainOverlay }) => {
+          if (disposed || sig.aborted) return;
+          return renderCalTopoTerrainOverlay(
+            canvas,
+            map,
+            {
+              showHillshade: effectiveHillshade,
+              showSlopeShading,
+              showContours: effectiveContours,
+              colorScheme,
+            },
+            sig
+          );
+        });
       }, delayMs);
     };
 
@@ -1857,6 +1688,7 @@ export function MapView({
     window.addEventListener('resize', onResize);
 
     return () => {
+      disposed = true;
       window.clearTimeout(debounceTimer);
       controller?.abort();
       map.off('load', onIdle);
@@ -1868,7 +1700,7 @@ export function MapView({
   }, [showTerrainOverlay, effectiveHillshade, showSlopeShading, effectiveContours, colorScheme]);
 
   // Full-DPI Hand-Drafted Cartography Canvas (Quill & Parchment, Ink & Watercolor, Blueprint, Woodcut)
-  const showNativeDraftingOverlay = isNativeSmooth && isDraftingPreset(stylePreset);
+  const showNativeDraftingOverlay = !suspended && isNativeSmooth && isDraftingPreset(stylePreset);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1881,9 +1713,10 @@ export function MapView({
     let rafId = 0;
     let settleTimer = 0;
     let disposed = false;
+    let renderDraftingFn: typeof import('../lib/draftingCanvas').renderDraftingMap | null = null;
 
     const paintDraft = (fastMode: boolean) => {
-      if (disposed) return;
+      if (disposed || !renderDraftingFn) return;
       const w = host.clientWidth;
       const h = host.clientHeight;
       if (!w || !h) return;
@@ -1894,7 +1727,7 @@ export function MapView({
         canvas.width = pw;
         canvas.height = ph;
       }
-      renderDraftingMap(ctx, map, w, h, dpr, stylePreset, colorScheme, route, fastMode);
+      renderDraftingFn(ctx, map, w, h, dpr, stylePreset, colorScheme, route, fastMode);
     };
 
     const scheduleFast = () => {
@@ -1924,7 +1757,11 @@ export function MapView({
       if (e.isSourceLoaded) scheduleFull();
     };
 
-    paintDraft(false);
+    void import('../lib/draftingCanvas').then((mod) => {
+      if (disposed) return;
+      renderDraftingFn = mod.renderDraftingMap;
+      paintDraft(false);
+    });
     map.on('move', scheduleFast);
     map.on('moveend', scheduleFull);
     map.on('idle', scheduleFull);
@@ -1947,37 +1784,30 @@ export function MapView({
     };
   }, [showNativeDraftingOverlay, stylePreset, colorScheme, route]);
 
-  // Unified Pixel Framebuffer + Vintage 486 CRT Scanband Plotter (skipped in smooth NATIVE mode)
-  const useUnifiedFramebuffer = !ansiMode && stylePreset !== 'basic' && !isNativeSmooth;
+  // Unified GPU-Accelerated Pixel Framebuffer + Vintage 486 CRT Scanband Plotter (0 getImageData/putImageData!)
+  const useUnifiedFramebuffer = !suspended && !ansiMode && stylePreset !== 'basic' && !isNativeSmooth;
+
+  useEffect(() => {
+    if (!useUnifiedFramebuffer && hwGpuRef.current) {
+      hwGpuRef.current.dispose();
+      hwGpuRef.current = null;
+    }
+  }, [useUnifiedFramebuffer]);
 
   useEffect(() => {
     const map = mapRef.current;
     const hwCanvas = hwCanvasRef.current;
     if (!map || !hwCanvas || !useUnifiedFramebuffer) return;
 
-    const ctx = hwCanvas.getContext('2d', { alpha: false });
-    if (!ctx) return;
+    if (!hwGpuRef.current) {
+      hwGpuRef.current = createRetroGpuPipeline(hwCanvas);
+    }
+    const gpu = hwGpuRef.current;
+    if (!gpu) return;
 
     const lut = getDisplayLut(displayMode);
-    const isHandDrawn =
-      stylePreset === 'parchment' ||
-      stylePreset === 'watercolor' ||
-      stylePreset === 'blueprint' ||
-      stylePreset === 'woodcut';
-    // Zero-copy GPU blit path for 24-bit SVGA / Native (when pixelated) when no per-pixel shader or paper-grain pass is needed
-    const useGpuFastPath = (displayMode === 'svga' || displayMode === 'native') && !isHandDrawn;
-
     const activePal = getEmulatorPalette(stylePreset, displayMode, colorScheme);
-    const quantizeAbgrHex = (hex: string): number => {
-      if (lut) {
-        const [r, g, b] = parseHexRgb(hex);
-        return lut[((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)];
-      }
-      return hexToAbgr32(hex);
-    };
-
-    const scanBeamHex = activePal.roadMajor;
-    const scanBeamAbgr = quantizeAbgrHex(scanBeamHex);
+    const beamRgb = parseHexRgb(activePal.roadMajor);
     const gridTickHex =
       displayMode === 'mono'
         ? '#187818'
@@ -2004,48 +1834,7 @@ export function MapView({
                             : colorScheme === 'dark'
                               ? '#1e382b'
                               : '#c9d4ce';
-    const gridTickAbgr = quantizeAbgrHex(gridTickHex);
-
-    const handDrawnInkAbgr =
-      displayMode === 'mac1bit' ? 0xff000000 : quantizeAbgrHex(activePal.waterLine);
-    const handDrawnFleckHex =
-      displayMode === 'mac1bit'
-        ? '#000000'
-        : stylePreset === 'parchment'
-          ? colorScheme === 'dark'
-            ? '#332619'
-            : '#d6c39b'
-          : stylePreset === 'blueprint'
-            ? colorScheme === 'dark'
-              ? '#0e2c57'
-              : '#1a5194'
-            : stylePreset === 'woodcut'
-              ? colorScheme === 'dark'
-                ? '#26231f'
-                : '#d8d0bc'
-              : colorScheme === 'dark'
-                ? '#242a34'
-                : '#e6e0d2';
-    const handDrawnFleckAbgr =
-      displayMode === 'mac1bit' ? 0xff000000 : quantizeAbgrHex(handDrawnFleckHex);
-    const handDrawnBgRefAbgr =
-      displayMode === 'mac1bit' ? 0xffffffff : quantizeAbgrHex(activePal.bg);
-    const handDrawnWaterRefAbgr =
-      displayMode === 'mac1bit' ? 0 : quantizeAbgrHex(activePal.water);
-    const handDrawnParkRefAbgr =
-      displayMode === 'mac1bit' ? 0 : quantizeAbgrHex(activePal.park);
-    const blueprintGridAbgr =
-      displayMode === 'mac1bit'
-        ? 0xff000000
-        : quantizeAbgrHex(colorScheme === 'dark' ? '#10315e' : '#1e5aa3');
-    const blueprintHatchAbgr =
-      displayMode === 'mac1bit'
-        ? 0xff000000
-        : quantizeAbgrHex(colorScheme === 'dark' ? '#18447a' : '#2a6cb8');
-    const woodcutHatchAbgr =
-      displayMode === 'mac1bit'
-        ? 0xff000000
-        : quantizeAbgrHex(colorScheme === 'dark' ? '#6e685c' : '#575046');
+    const tickRgb = parseHexRgb(gridTickHex);
 
     let rafId = 0;
     let scanRafId = 0;
@@ -2054,11 +1843,6 @@ export function MapView({
     let lastFlightLabelsAt = 0;
     let dirtyFrame = true;
     let pendingIdleRefresh = false;
-
-    const scratch = document.createElement('canvas');
-    const sctx = scratch.getContext('2d', { willReadFrequently: !useGpuFastPath, alpha: false });
-    let cachedBeamImg: ImageData | null = null;
-    let cachedBeamW = 0;
 
     const syncLabels = (force: boolean) => {
       if (!isFlightSimPreset || force) {
@@ -2072,308 +1856,52 @@ export function MapView({
       }
     };
 
-    const prepareViewportFrame = (): {
-      cols: number;
-      rows: number;
-      cellPx: number;
-      isNativeRes: boolean;
-      nativeDpr: number;
-    } | null => {
+    const runPlot = (animateScan: boolean, forceLabels = false) => {
+      window.cancelAnimationFrame(scanRafId);
+      scanRafId = 0;
+
       const src = map.getCanvas();
       const host = containerRef.current;
       const w = host?.clientWidth ?? hwCanvas.clientWidth;
       const h = host?.clientHeight ?? hwCanvas.clientHeight;
-      if (!w || !h || !src.width || !src.height || !sctx) return null;
+      if (!w || !h || !src.width || !src.height) return;
 
       const metrics = getFramebufferMetrics(resolutionMode, w, h);
       if (Math.abs(map.getPixelRatio() - metrics.pixelRatio) > 0.005) {
         map.setPixelRatio(metrics.pixelRatio);
       }
 
-      const isNativeRes = metrics.isNative;
-      const nativeDpr = isNativeRes ? getNativePixelRatio() : 1;
-      // Match MapLibre's exact backing WebGL framebuffer dimensions 1:1 to eliminate fractional resampling shimmer
       const cols = Math.max(32, src.width);
       const rows = Math.max(24, src.height);
       const cellPx = w / cols;
+      const isNativeRes = metrics.isNative;
+      const nativeDpr = isNativeRes ? getNativePixelRatio() : 1;
+      const tickStep =
+        stylePreset === 'webmaps2005' || displayMode === 'native'
+          ? 0
+          : isNativeRes
+            ? Math.round(64 * nativeDpr)
+            : Math.max(8, Math.round(64 / Math.max(0.5, cellPx)));
 
       hwCanvas.style.width = '100%';
       hwCanvas.style.height = '100%';
-      if (hwCanvas.width !== cols || hwCanvas.height !== rows) {
-        hwCanvas.width = cols;
-        hwCanvas.height = rows;
-      }
-
-      if (scratch.width !== cols || scratch.height !== rows) {
-        scratch.width = cols;
-        scratch.height = rows;
-      }
-
-      sctx.imageSmoothingEnabled = false;
-      sctx.drawImage(src, 0, 0, src.width, src.height, 0, 0, cols, rows);
-      return { cols, rows, cellPx, isNativeRes, nativeDpr };
-    };
-
-    const captureQuantizedFrame = (): { img: ImageData | null; cols: number; rows: number } | null => {
-      const prep = prepareViewportFrame();
-      if (!prep || !sctx) return null;
-      const { cols, rows, cellPx, isNativeRes, nativeDpr } = prep;
-
-      // Fast zero-copy GPU path for 24-bit SVGA / Native pixelated non-hand-drawn modes (0 getImageData / 0 putImageData)
-      if (useGpuFastPath) {
-        if (stylePreset !== 'webmaps2005' && displayMode !== 'native') {
-          const tickStep = isNativeRes
-            ? Math.round(64 * nativeDpr)
-            : Math.max(8, Math.round(64 / Math.max(0.5, cellPx)));
-          sctx.fillStyle = gridTickHex;
-          for (let gy = tickStep; gy < rows; gy += tickStep) {
-            for (let gx = tickStep; gx < cols; gx += tickStep) {
-              sctx.fillRect(gx, gy, 1, 1);
-            }
-          }
-        }
-        return { img: null, cols, rows };
-      }
-
-      const img = sctx.getImageData(0, 0, cols, rows);
-      const data = img.data;
-      const u32 = new Uint32Array(data.buffer);
-
-      if (displayMode === 'mac1bit') {
-        applyAtkinson1BitDither(data, u32, cols, rows);
-      } else if (displayMode === 'zxclash') {
-        applyZxAttributeClash(data, u32, cols, rows);
-      } else if (lut) {
-        for (let i = 0, len = u32.length; i < len; i++) {
-          const off = i << 2;
-          const idx = ((data[off] >> 3) << 10) | ((data[off + 1] >> 3) << 5) | (data[off + 2] >> 3);
-          u32[i] = lut[idx];
-        }
-        if (displayMode === 'xyvector') {
-          applyXyVectorBeamBloom(u32, cols, rows);
-        }
-      }
-
-      if (isHandDrawn) {
-        const borderScale = isNativeRes ? Math.round(nativeDpr) : 1;
-        const doBgGrain = handDrawnFleckAbgr !== handDrawnBgRefAbgr;
-        const doBlueprint =
-          stylePreset === 'blueprint' && displayMode !== 'mac1bit' && displayMode !== 'zxclash';
-        const doWoodcut =
-          stylePreset === 'woodcut' && displayMode !== 'mac1bit' && displayMode !== 'zxclash';
-
-        // Single-pass drafting paper texture, cyanotype drafting grid & 45° water hatch, or woodcut copperplate engraving
-        if (doBgGrain || doBlueprint || doWoodcut) {
-          const grainMask = displayMode === 'mac1bit' ? 255 : 127;
-          const bpGridStep = 32 * borderScale;
-          const bpHatchStep = 5 * borderScale;
-          const wcWaveStep = 3 * borderScale;
-          const wcStippleStep = 4 * borderScale;
-          const wcWaveShift = borderScale >= 2 ? 5 : 4;
-
-          for (let gy = 0; gy < rows; gy++) {
-            const rowOff = gy * cols;
-            const isBpRow = doBlueprint && gy % bpGridStep === 0;
-            const isWcParkRow = doWoodcut && gy % wcStippleStep === 0;
-            for (let gx = 0; gx < cols; gx++) {
-              const px = u32[rowOff + gx];
-              if (px === handDrawnBgRefAbgr) {
-                if (doBlueprint && (isBpRow || gx % bpGridStep === 0)) {
-                  u32[rowOff + gx] = blueprintGridAbgr;
-                } else if (doBgGrain) {
-                  const h = (((gx * 73856093) ^ (gy * 19349663)) >>> 0) & grainMask;
-                  if (h === 0) u32[rowOff + gx] = handDrawnFleckAbgr;
-                }
-              } else if (doBlueprint && px === handDrawnWaterRefAbgr) {
-                if ((gx + gy) % bpHatchStep === 0) {
-                  u32[rowOff + gx] = blueprintHatchAbgr;
-                }
-              } else if (doWoodcut && px === handDrawnWaterRefAbgr) {
-                // Carved horizontal wavy copperplate water hatching
-                const wave = ((gx >> wcWaveShift) & 1) * borderScale;
-                if ((gy + wave) % wcWaveStep === 0) {
-                  u32[rowOff + gx] = woodcutHatchAbgr;
-                }
-              } else if (doWoodcut && px === handDrawnParkRefAbgr) {
-                // Engraved staggered woodblock stipple dots for parks
-                if (isWcParkRow && gx % wcStippleStep === 0) {
-                  u32[rowOff + gx] = woodcutHatchAbgr;
-                } else if (
-                  gy % wcStippleStep === (wcStippleStep >> 1) &&
-                  gx % wcStippleStep === (wcStippleStep >> 1)
-                ) {
-                  u32[rowOff + gx] = woodcutHatchAbgr;
-                }
-              }
-            }
-          }
-        }
-
-        if (stylePreset === 'parchment' && cols > 24 * borderScale && rows > 24 * borderScale) {
-          // Double-ruled antiquarian neatline frame with alternating 16-cell degree scale bars
-          const m1 = 3 * borderScale;
-          const m2 = 6 * borderScale;
-          const barShift = borderScale >= 2 ? 5 : 4;
-          for (let x = m1; x < cols - m1; x++) {
-            u32[m1 * cols + x] = handDrawnInkAbgr;
-            u32[(rows - 1 - m1) * cols + x] = handDrawnInkAbgr;
-          }
-          for (let x = m2; x < cols - m2; x++) {
-            u32[m2 * cols + x] = handDrawnInkAbgr;
-            u32[(rows - 1 - m2) * cols + x] = handDrawnInkAbgr;
-            if (((x >> barShift) & 1) === 0) {
-              for (let d = m1 + 1; d < m2; d++) {
-                u32[d * cols + x] = handDrawnInkAbgr;
-                u32[(rows - 1 - d) * cols + x] = handDrawnInkAbgr;
-              }
-            }
-          }
-          for (let y = m1; y < rows - m1; y++) {
-            u32[y * cols + m1] = handDrawnInkAbgr;
-            u32[y * cols + (cols - 1 - m1)] = handDrawnInkAbgr;
-          }
-          for (let y = m2; y < rows - m2; y++) {
-            u32[y * cols + m2] = handDrawnInkAbgr;
-            u32[y * cols + (cols - 1 - m2)] = handDrawnInkAbgr;
-            if (((y >> barShift) & 1) === 0) {
-              for (let d = m1 + 1; d < m2; d++) {
-                u32[y * cols + d] = handDrawnInkAbgr;
-                u32[y * cols + (cols - 1 - d)] = handDrawnInkAbgr;
-              }
-            }
-          }
-        } else if (stylePreset === 'watercolor' && cols > 20 * borderScale && rows > 20 * borderScale) {
-          // Hand-ruled fountain-pen sketchbook border with architectural overshot corner cross-ticks
-          const m = 5 * borderScale;
-          const pad = 2 * borderScale;
-          for (let x = pad; x < cols - pad; x++) {
-            if (x % (37 * borderScale) !== 19 * borderScale) {
-              u32[m * cols + x] = handDrawnInkAbgr;
-              u32[(rows - 1 - m) * cols + x] = handDrawnInkAbgr;
-            }
-          }
-          for (let y = pad; y < rows - pad; y++) {
-            if (y % (31 * borderScale) !== 14 * borderScale) {
-              u32[y * cols + m] = handDrawnInkAbgr;
-              u32[y * cols + (cols - 1 - m)] = handDrawnInkAbgr;
-            }
-          }
-        } else if (stylePreset === 'blueprint' && cols > 28 * borderScale && rows > 28 * borderScale) {
-          // Double-ruled architectural cyanotype sheet frame with zone division margin ticks
-          const m1 = 4 * borderScale;
-          const m2 = 8 * borderScale;
-          const zoneStep = 48 * borderScale;
-          for (let x = m1; x < cols - m1; x++) {
-            u32[m1 * cols + x] = handDrawnInkAbgr;
-            u32[(rows - 1 - m1) * cols + x] = handDrawnInkAbgr;
-          }
-          for (let x = m2; x < cols - m2; x++) {
-            u32[m2 * cols + x] = handDrawnInkAbgr;
-            u32[(rows - 1 - m2) * cols + x] = handDrawnInkAbgr;
-            if (x % zoneStep === 0) {
-              for (let d = m1 + 1; d < m2; d++) {
-                u32[d * cols + x] = handDrawnInkAbgr;
-                u32[(rows - 1 - d) * cols + x] = handDrawnInkAbgr;
-              }
-            }
-          }
-          for (let y = m1; y < rows - m1; y++) {
-            u32[y * cols + m1] = handDrawnInkAbgr;
-            u32[y * cols + (cols - 1 - m1)] = handDrawnInkAbgr;
-          }
-          for (let y = m2; y < rows - m2; y++) {
-            u32[y * cols + m2] = handDrawnInkAbgr;
-            u32[y * cols + (cols - 1 - m2)] = handDrawnInkAbgr;
-            if (y % zoneStep === 0) {
-              for (let d = m1 + 1; d < m2; d++) {
-                u32[y * cols + d] = handDrawnInkAbgr;
-                u32[y * cols + (cols - 1 - d)] = handDrawnInkAbgr;
-              }
-            }
-          }
-        } else if (stylePreset === 'woodcut' && cols > 28 * borderScale && rows > 28 * borderScale) {
-          // Carved woodblock double-border frame with bold outer line & square corner rosettes
-          const m1 = 3 * borderScale;
-          const m2 = 7 * borderScale;
-          const thick = borderScale;
-          for (let x = m1; x < cols - m1; x++) {
-            for (let t = 0; t <= thick; t++) {
-              u32[(m1 + t) * cols + x] = handDrawnInkAbgr;
-              u32[(rows - 1 - m1 - t) * cols + x] = handDrawnInkAbgr;
-            }
-          }
-          for (let x = m2; x < cols - m2; x++) {
-            u32[m2 * cols + x] = handDrawnInkAbgr;
-            u32[(rows - 1 - m2) * cols + x] = handDrawnInkAbgr;
-          }
-          for (let y = m1; y < rows - m1; y++) {
-            for (let t = 0; t <= thick; t++) {
-              u32[y * cols + (m1 + t)] = handDrawnInkAbgr;
-              u32[y * cols + (cols - 1 - m1 - t)] = handDrawnInkAbgr;
-            }
-          }
-          for (let y = m2; y < rows - m2; y++) {
-            u32[y * cols + m2] = handDrawnInkAbgr;
-            u32[y * cols + (cols - 1 - m2)] = handDrawnInkAbgr;
-          }
-          // Corner carved rosettes in the 4 corners between m1 and m2
-          const cornerBoxes: Array<[number, number]> = [
-            [m1, m1],
-            [cols - 1 - m2, m1],
-            [m1, rows - 1 - m2],
-            [cols - 1 - m2, rows - 1 - m2],
-          ];
-          const span = m2 - m1;
-          for (const [cx, cy] of cornerBoxes) {
-            for (let dy = 0; dy <= span; dy++) {
-              for (let dx = 0; dx <= span; dx++) {
-                const isEdge = dx === 0 || dx === span || dy === 0 || dy === span;
-                const isCenter = dx === (span >> 1) && dy === (span >> 1);
-                if (isEdge || isCenter) {
-                  u32[(cy + dy) * cols + (cx + dx)] = handDrawnInkAbgr;
-                }
-              }
-            }
-          }
-        }
-      } else if (stylePreset !== 'webmaps2005' && displayMode !== 'native') {
-        const tickStep = isNativeRes
-          ? Math.round(64 * nativeDpr)
-          : Math.max(8, Math.round(64 / Math.max(0.5, cellPx)));
-        for (let gy = tickStep; gy < rows; gy += tickStep) {
-          const rowOff = gy * cols;
-          for (let gx = tickStep; gx < cols; gx += tickStep) {
-            u32[rowOff + gx] = gridTickAbgr;
-          }
-        }
-      }
-
-      return { img, cols, rows };
-    };
-
-    const runPlot = (animateScan: boolean, forceLabels = false) => {
-      window.cancelAnimationFrame(scanRafId);
-      scanRafId = 0;
-      const captured = captureQuantizedFrame();
-      if (!captured) return;
-      const { img, cols, rows } = captured;
 
       if (vramStageRef.current) {
         vramStageRef.current.style.transform = 'translate3d(0, 0, 0)';
       }
 
       if (!animateScan || isFlightSimPreset) {
-        if (img) {
-          ctx.putImageData(img, 0, 0);
-        } else {
-          ctx.imageSmoothingEnabled = false;
-          ctx.drawImage(scratch, 0, 0);
-        }
+        gpu.render(src, cols, rows, displayMode, lut, {
+          tickStep,
+          tickRgb,
+          scanlines: crtScanlines,
+          beamY: -1,
+          beamRgb,
+        });
         syncLabels(forceLabels);
         return;
       }
 
-      // Authentic 1990s 486 VGA top-to-bottom 6-band raster plot (~95ms total), then stamp 1-bit labels
       clearLabelsNowRef.current?.();
       const totalBands = 6;
       const bandRows = Math.ceil(rows / totalBands);
@@ -2383,34 +1911,18 @@ export function MapView({
         scanRafId = 0;
         const y0 = band * bandRows;
         const y1 = Math.min(rows, y0 + bandRows);
-        if (y1 > y0) {
-          if (img) {
-            ctx.putImageData(img, 0, 0, 0, y0, cols, y1 - y0);
-          } else {
-            ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(scratch, 0, y0, cols, y1 - y0, 0, y0, cols, y1 - y0);
-          }
-        }
+        const showBeam = band + 1 < totalBands && y1 < rows && stylePreset !== 'webmaps2005';
+        gpu.render(src, cols, rows, displayMode, lut, {
+          tickStep,
+          tickRgb,
+          scanlines: crtScanlines,
+          beamY: showBeam ? y1 - 1 : -1,
+          beamRgb,
+          clipY0: y0,
+          clipY1: y1,
+        });
         band += 1;
         if (band < totalBands) {
-          // Draw crisp 1-row CRT raster plot cursor line along active scan edge
-          if (
-            y1 < rows &&
-            stylePreset !== 'webmaps2005' &&
-            !isHandDrawn
-          ) {
-            if (img) {
-              if (!cachedBeamImg || cachedBeamW !== cols) {
-                cachedBeamImg = ctx.createImageData(cols, 1);
-                cachedBeamW = cols;
-                new Uint32Array(cachedBeamImg.data.buffer).fill(scanBeamAbgr);
-              }
-              ctx.putImageData(cachedBeamImg, 0, y1);
-            } else {
-              ctx.fillStyle = scanBeamHex;
-              ctx.fillRect(0, y1, cols, 1);
-            }
-          }
           scanRafId = window.requestAnimationFrame(stepBand);
         } else {
           drawLabelsNowRef.current?.();
@@ -2452,10 +1964,9 @@ export function MapView({
     };
 
     const onRender = () => {
-      // During flight sim or right-click dragRotate, step at a crisp ~24 FPS workstation clock
       if (isFlightSimPreset || map.isMoving()) {
         const now = performance.now();
-        if (now - lastLivePlotAt < 42) return;
+        if (now - lastLivePlotAt < 16) return;
         lastLivePlotAt = now;
         schedulePlot(false, false);
         return;
@@ -2468,10 +1979,9 @@ export function MapView({
         return;
       }
 
-      // Progressive tile/style repaint so mode switches and newly streamed tiles appear immediately
       if (dirtyFrame && !scanRafId) {
         const now = performance.now();
-        if (now - lastDirtyPlotAt < 95) return;
+        if (now - lastDirtyPlotAt < 65) return;
         lastDirtyPlotAt = now;
         dirtyFrame = false;
         schedulePlot(false, true);
@@ -2480,10 +1990,9 @@ export function MapView({
 
     const onMoveEnd = (e: { continuous?: boolean }) => {
       if (isFlightSimPreset) return;
-      // Continuous compass dial rotation: crisp instant repaint without scanband flicker or label clearing
       if (e?.continuous) {
         const now = performance.now();
-        if (now - lastLivePlotAt < 33) return;
+        if (now - lastLivePlotAt < 16) return;
         lastLivePlotAt = now;
         pendingScanPlotRef.current = false;
         schedulePlot(false, true);
@@ -2536,13 +2045,13 @@ export function MapView({
       map.off('resize', onResize);
       window.removeEventListener('resize', onResize);
     };
-  }, [useUnifiedFramebuffer, displayMode, resolutionMode, stylePreset, colorScheme, isFlightSimPreset]);
+  }, [useUnifiedFramebuffer, displayMode, resolutionMode, stylePreset, colorScheme, isFlightSimPreset, crtScanlines]);
 
   // HD-only labels: full-DPI 1-bit IBM PC BIOS bitmap glyphs (or mixed-case Arial/Georgia for 2005 Web Maps / Encarta 98)
   useEffect(() => {
     const map = mapRef.current;
     const canvas = labelsCanvasRef.current;
-    if (!map || !canvas) return;
+    if (!map || !canvas || suspended) return;
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -2603,13 +2112,25 @@ export function MapView({
                     ? '700 15px "Courier New", Consolas, monospace'
                     : '16px "IBM VGA 8x16", monospace';
 
-    // Offscreen 1-bit glyph stamp cache so BIOS bitmap labels have ZERO grayscale anti-aliasing
-    const stampCache = new Map<string, HTMLCanvasElement>();
+    // Persistent 1-bit glyph stamp & text-width cache so clicks/GPS never wipe stamps or re-measure text
+    const stampCache = stampCacheRef.current;
+    const widthCache = textWidthCacheRef.current;
     const scratch = document.createElement('canvas');
     const scratchCtx = scratch.getContext('2d', { willReadFrequently: true });
 
+    const measureCachedWidth = (text: string, fSpec: string): number => {
+      const key = `${fSpec}|${text}`;
+      let w = widthCache.get(key);
+      if (w !== undefined) return w;
+      ctx.font = fSpec;
+      w = ctx.measureText(text).width;
+      if (widthCache.size > 1200) widthCache.clear();
+      widthCache.set(key, w);
+      return w;
+    };
+
     const get1BitStamp = (text: string, fgHex: string, stampScale: number): HTMLCanvasElement | null => {
-      const cacheKey = `${stampScale}:${fgHex}:${text}`;
+      const cacheKey = `${fontSpec}|${haloColor}|${stampScale}:${fgHex}:${text}`;
       const cached = stampCache.get(cacheKey);
       if (cached) return cached;
       if (!scratchCtx) return null;
@@ -2894,13 +2415,17 @@ export function MapView({
         const snapY = Math.round(pt.y);
         const labelY = item.kind === 'station' ? snapY - 12 : snapY;
 
-        const metrics = ctx.measureText(item.name);
+        const itemFontSpec =
+          isSmoothAntialiasedLabels && (item.kind === 'street' || item.kind === 'poi')
+            ? fontSpec.replace(/\b(?:14\.5|14|13\.5|13|12\.5)px\b/, '11.5px')
+            : fontSpec;
+        const textW = measureCachedWidth(item.name, itemFontSpec);
         const padX = item.kind === 'street' ? 6 : 10;
         const halfH = item.kind === 'street' ? 8 : 11;
         const box = {
-          x1: snapX - metrics.width / 2 - padX,
+          x1: snapX - textW / 2 - padX,
           y1: labelY - halfH,
-          x2: snapX + metrics.width / 2 + padX,
+          x2: snapX + textW / 2 + padX,
           y2: labelY + halfH,
         };
 
@@ -2929,10 +2454,7 @@ export function MapView({
 
         if (isSmoothAntialiasedLabels) {
           ctx.setTransform(stampScale, 0, 0, stampScale, 0, 0);
-          ctx.font =
-            item.kind === 'street' || item.kind === 'poi'
-              ? fontSpec.replace(/\b14px\b|\b13px\b/, '11.5px')
-              : fontSpec;
+          ctx.font = itemFontSpec;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.lineJoin = 'round';
@@ -2954,19 +2476,21 @@ export function MapView({
         }
       }
 
-      // Plot grid-locked 1-bit crosshairs in 1x1 / native pixel grid
+      // Plot grid-locked 1-bit crosshairs in 1x1 / native pixel grid (read latest from refs)
       ctx.setTransform(stampScale, 0, 0, stampScale, 0, 0);
       const pal = getEmulatorPalette(stylePreset, displayMode, colorScheme);
-      for (const sp of savedPlaces) {
+      for (const sp of savedPlacesRef.current) {
         const pt = map.project([sp.coords.lng, sp.coords.lat]);
         drawCrosshair2d(ctx, Math.round(pt.x), Math.round(pt.y), 6, pal.highway, haloColor);
       }
-      if (userLocation) {
-        const pt = map.project([userLocation.lng, userLocation.lat]);
+      const curUserLoc = userLocationRef.current;
+      if (curUserLoc) {
+        const pt = map.project([curUserLoc.lng, curUserLoc.lat]);
         drawCrosshair2d(ctx, Math.round(pt.x), Math.round(pt.y), 7, pal.routeLine, haloColor);
       }
-      if (selectedPlace) {
-        const pt = map.project([selectedPlace.coords.lng, selectedPlace.coords.lat]);
+      const curSel = selectedPlaceRef.current;
+      if (curSel) {
+        const pt = map.project([curSel.coords.lng, curSel.coords.lat]);
         drawCrosshair2d(ctx, Math.round(pt.x), Math.round(pt.y), 8, pal.routeLine, haloColor);
       }
     };
@@ -3023,6 +2547,7 @@ export function MapView({
       if (clearLabelsNowRef.current === clearLabels) clearLabelsNowRef.current = null;
     };
   }, [
+    suspended,
     useUnifiedFramebuffer,
     isNativeSmooth,
     stylePreset,
@@ -3031,16 +2556,18 @@ export function MapView({
     colorScheme,
     ansiMode,
     showTrainStations,
-    selectedPlace,
-    savedPlaces,
-    userLocation,
   ]);
+
+  // Repaint lightweight pin/GPS crosshairs without tearing down stampCache when selection/GPS changes
+  useEffect(() => {
+    if (!suspended) drawLabelsNowRef.current?.();
+  }, [suspended, selectedPlace, savedPlaces, userLocation]);
 
   // Live full-256-glyph CP437 ANSI ART renderer using authentic IBM VGA 8x16 ROM bitmaps
   useEffect(() => {
     const map = mapRef.current;
     const outCanvas = ansiCanvasRef.current;
-    if (!map || !outCanvas || !ansiMode) return;
+    if (!map || !outCanvas || !ansiMode || suspended) return;
 
     const sampleCanvas = document.createElement('canvas');
     const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true, alpha: false });
@@ -3231,7 +2758,8 @@ export function MapView({
             if (nearHub) continue;
           }
 
-          const nameBytes = encodeCp437String(item.name, !isModernMixedCase);
+          const cleanName = item.name.replace(/^\[[TA]\]\s*/, '');
+          const nameBytes = encodeCp437String(cleanName, !isModernMixedCase);
           if (nameBytes.length === 0) continue;
 
           let seq: Uint8Array | number[] = nameBytes;
@@ -3434,6 +2962,7 @@ export function MapView({
       window.removeEventListener('resize', onResize);
     };
   }, [
+    suspended,
     ansiMode,
     stylePreset,
     displayMode,
@@ -3441,16 +2970,13 @@ export function MapView({
     colorScheme,
     isFlightSimPreset,
     showTrainStations,
-    selectedPlace,
-    savedPlaces,
-    userLocation,
   ]);
 
   // Harvard SYMAP / BASIC 132-column tractor-feed line printer mode (no double-overdraw, cleared label margins, sprocket holes)
   useEffect(() => {
     const map = mapRef.current;
     const outCanvas = basicCanvasRef.current;
-    if (!map || !outCanvas || stylePreset !== 'basic' || ansiMode) return;
+    if (!map || !outCanvas || stylePreset !== 'basic' || ansiMode || suspended) return;
 
     const sampleCanvas = document.createElement('canvas');
     const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true, alpha: false });
@@ -3469,7 +2995,7 @@ export function MapView({
       if (!w || !h || !src.width || !src.height) return;
 
       const c = map.getCenter();
-      const printKey = `${c.lng.toFixed(5)},${c.lat.toFixed(5)},${map.getZoom().toFixed(2)},${map.getBearing().toFixed(1)},${w}x${h},${map.areTilesLoaded() ? 1 : 0}`;
+      const printKey = `${c.lng.toFixed(5)},${c.lat.toFixed(5)},${map.getZoom().toFixed(2)},${map.getBearing().toFixed(1)},${map.getPitch().toFixed(1)},${w}x${h},${map.areTilesLoaded() ? 1 : 0}`;
       if (!force && printKey === lastPrintKey) return;
       lastPrintKey = printKey;
 
@@ -3810,7 +3336,7 @@ export function MapView({
           <canvas ref={basicCanvasRef} className="basic-printer-overlay" />
         )}
       </div>
-      {stylePreset === 'arcinfo' && !ansiMode && (
+      {stylePreset === 'arcinfo' && !ansiMode && displayMode !== 'native' && !suspended && (
         <div className="arcinfo-chrome" aria-hidden="true">
           <span className="arc-tic tl">⊞</span>
           <span className="arc-tic tr">⊞</span>

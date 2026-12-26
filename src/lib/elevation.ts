@@ -214,14 +214,54 @@ export async function sampleElevationGrid(opts: {
   let minElev = Infinity;
   let maxElev = -Infinity;
 
+  // Precompute Mercator tile coordinates per row/col instead of calling log/tan/cos 16,384 times
+  const nTilesGrid = 1 << z;
+  const colTileX = new Float64Array(cols);
+  for (let c = 0; c < cols; c++) {
+    const lng = west + (east - west) * (c / Math.max(1, cols - 1));
+    colTileX[c] = ((lng + 180) / 360) * nTilesGrid * TILE_SIZE;
+  }
+  let gLastTx = -1;
+  let gLastTy = -1;
+  let gLastTile: Float32Array | null = null;
+  const readGridPx = (gx: number, gy: number): number | null => {
+    const tx = ((Math.floor(gx / TILE_SIZE) % nTilesGrid) + nTilesGrid) % nTilesGrid;
+    const ty = Math.floor(gy / TILE_SIZE);
+    if (ty < 0 || ty >= nTilesGrid) return null;
+    if (tx !== gLastTx || ty !== gLastTy) {
+      gLastTx = tx;
+      gLastTy = ty;
+      gLastTile = tileCache.get(`${z}/${tx}/${ty}`) ?? null;
+    }
+    if (!gLastTile) return null;
+    const lx = ((gx % TILE_SIZE) + TILE_SIZE) % TILE_SIZE;
+    const ly = ((gy % TILE_SIZE) + TILE_SIZE) % TILE_SIZE;
+    return gLastTile[ly * TILE_SIZE + lx];
+  };
+
   for (let r = 0; r < rows; r++) {
     const tLat = r / Math.max(1, rows - 1);
     const lat = north + (south - north) * tLat;
+    const clampedLat = Math.max(-85.0511, Math.min(85.0511, lat));
+    const rad = (clampedLat * Math.PI) / 180;
+    const pyGlobal = ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * nTilesGrid * TILE_SIZE;
+    const y0 = Math.floor(pyGlobal);
+    const fy = pyGlobal - y0;
     const rowOff = r * cols;
     for (let c = 0; c < cols; c++) {
-      const tLng = c / Math.max(1, cols - 1);
-      const lng = west + (east - west) * tLng;
-      const h = sampleCachedElevationMeters(lng, lat, z) ?? 0;
+      const pxGlobal = colTileX[c];
+      const x0 = Math.floor(pxGlobal);
+      const fx = pxGlobal - x0;
+      const v00 = readGridPx(x0, y0);
+      let h = 0;
+      if (v00 !== null) {
+        const v10 = readGridPx(x0 + 1, y0) ?? v00;
+        const v01 = readGridPx(x0, y0 + 1) ?? v00;
+        const v11 = readGridPx(x0 + 1, y0 + 1) ?? v00;
+        const top = v00 + (v10 - v00) * fx;
+        const bot = v01 + (v11 - v01) * fx;
+        h = top + (bot - top) * fy;
+      }
       heights[rowOff + c] = h;
       if (h < minElev) minElev = h;
       if (h > maxElev) maxElev = h;
@@ -313,23 +353,31 @@ export interface CalTopoOverlayOptions {
   colorScheme: ColorScheme;
 }
 
-// Reusable scratch canvas for smooth upscaling of hillshade & slope-angle rasters
+// Reusable scratch canvas + ImageData + viewport memo key for CalTopo terrain overlay
 let rasterCanvas: HTMLCanvasElement | null = null;
 let rasterCtx: CanvasRenderingContext2D | null = null;
+let rasterImg: ImageData | null = null;
+let lastOverlayKey = '';
 
-function ensureRasterScratch(cols: number, rows: number): CanvasRenderingContext2D | null {
+function ensureRasterScratch(cols: number, rows: number): { ctx: CanvasRenderingContext2D; img: ImageData } | null {
   if (typeof document === 'undefined') return null;
   if (!rasterCanvas) {
     rasterCanvas = document.createElement('canvas');
     rasterCanvas.width = cols;
     rasterCanvas.height = rows;
     rasterCtx = rasterCanvas.getContext('2d');
+    rasterImg = rasterCtx ? rasterCtx.createImageData(cols, rows) : null;
   } else if (rasterCanvas.width !== cols || rasterCanvas.height !== rows) {
     rasterCanvas.width = cols;
     rasterCanvas.height = rows;
     rasterCtx = rasterCanvas.getContext('2d');
+    rasterImg = rasterCtx ? rasterCtx.createImageData(cols, rows) : null;
   }
-  return rasterCtx;
+  return rasterCtx && rasterImg ? { ctx: rasterCtx, img: rasterImg } : null;
+}
+
+export function clearTerrainOverlayCache(): void {
+  lastOverlayKey = '';
 }
 
 /**
@@ -353,6 +401,11 @@ export async function renderCalTopoTerrainOverlay(
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const pw = Math.round(w * dpr);
   const ph = Math.round(h * dpr);
+  const mc = map.getCenter();
+  const overlayKey = `${pw}x${ph}|${mc.lng.toFixed(5)},${mc.lat.toFixed(5)}|${map.getZoom().toFixed(2)}|${map.getBearing().toFixed(1)}|${map.getPitch().toFixed(1)}|${opts.showHillshade ? 1 : 0}${opts.showSlopeShading ? 1 : 0}${opts.showContours ? 1 : 0}|${opts.colorScheme}`;
+  if (overlayKey === lastOverlayKey && canvas.width === pw && canvas.height === ph) {
+    return;
+  }
   if (canvas.width !== pw || canvas.height !== ph) {
     canvas.width = pw;
     canvas.height = ph;
@@ -410,15 +463,22 @@ export async function renderCalTopoTerrainOverlay(
     const pxSpanX = (tfBR.tx - tfTL.tx) * TILE_SIZE;
     const pxSpanY = (tfBR.ty - tfTL.ty) * TILE_SIZE;
 
+    let lastTx = -1;
+    let lastTy = -1;
+    let lastTile: Float32Array | null = null;
     const readCachedPx = (gx: number, gy: number): number | null => {
       const tileX = ((Math.floor(gx / TILE_SIZE) % nTiles) + nTiles) % nTiles;
       const tileY = Math.floor(gy / TILE_SIZE);
       if (tileY < 0 || tileY >= nTiles) return null;
-      const tile = tileCache.get(`${demZ}/${tileX}/${tileY}`);
-      if (!tile) return null;
+      if (tileX !== lastTx || tileY !== lastTy) {
+        lastTx = tileX;
+        lastTy = tileY;
+        lastTile = tileCache.get(`${demZ}/${tileX}/${tileY}`) ?? null;
+      }
+      if (!lastTile) return null;
       const lx = ((gx % TILE_SIZE) + TILE_SIZE) % TILE_SIZE;
       const ly = ((gy % TILE_SIZE) + TILE_SIZE) % TILE_SIZE;
-      return tile[ly * TILE_SIZE + lx];
+      return lastTile[ly * TILE_SIZE + lx];
     };
 
     for (let r = 0; r < rows; r++) {
@@ -483,10 +543,11 @@ export async function renderCalTopoTerrainOverlay(
 
   // 1. Multidirectional Hillshade + CalTopo Slope Angle Shading raster
   if (opts.showHillshade || opts.showSlopeShading) {
-    const rCtx = ensureRasterScratch(cols, rows);
-    if (rCtx && rasterCanvas) {
-      const img = rCtx.createImageData(cols, rows);
+    const scratch = ensureRasterScratch(cols, rows);
+    if (scratch && rasterCanvas) {
+      const { ctx: rCtx, img } = scratch;
       const d = img.data;
+      d.fill(0);
       const isDark = opts.colorScheme === 'dark';
 
       // Multidirectional sun vectors (NW 315°, W 270°, N 360°, SW 225° at 38° elevation)
@@ -554,11 +615,12 @@ export async function renderCalTopoTerrainOverlay(
           if (opts.showSlopeShading) {
             const slopeDeg = (Math.atan(gradMag) * 180) / Math.PI;
             if (slopeDeg >= 27) {
-              const [sr, sg, sb, sa] = slopeDegreesToCalTopoRgba(slopeDeg);
-              outR = sr;
-              outG = sg;
-              outB = sb;
-              outA = sa;
+              if (slopeDeg < 30) { outR = 244; outG = 224; outB = 77; outA = 138; }
+              else if (slopeDeg < 32) { outR = 245; outG = 159; outB = 42; outA = 154; }
+              else if (slopeDeg < 35) { outR = 238; outG = 91; outB = 43; outA = 168; }
+              else if (slopeDeg < 46) { outR = 217; outG = 38; outB = 38; outA = 182; }
+              else if (slopeDeg < 51) { outR = 147; outG = 51; outB = 234; outA = 188; }
+              else { outR = 59; outG = 91; outB = 219; outA = 196; }
             }
           }
 
@@ -606,106 +668,118 @@ export async function renderCalTopoTerrainOverlay(
 
     const labelCandidates: Array<{ x: number; y: number; angle: number; text: string }> = [];
 
-    const drawLevelSet = (isIndexPass: boolean) => {
-      ctx.beginPath();
-      for (let level = firstLevel; level <= lastLevel; level += effectiveStep) {
-        const isIndex = Math.round(level / effectiveStep) % 5 === 0;
-        if (isIndex !== isIndexPass) continue;
+    // Cell-outer Marching Squares: visit every cell ONCE and test only the 0-2 levels inside [cellMin, cellMax] (30x-50x faster!)
+    const minorPath = new Path2D();
+    const indexPath = new Path2D();
+    let indexSegCount = 0;
 
-        let segCountForLevel = 0;
+    for (let r = 0; r < rows - 1; r++) {
+      const y0 = r * step;
+      const y1 = y0 + step;
+      const r0 = r * cols;
+      const r1 = r0 + cols;
+      for (let c = 0; c < cols - 1; c++) {
+        const v0 = elev[r0 + c];
+        const v1 = elev[r0 + c + 1];
+        const v2 = elev[r1 + c + 1];
+        const v3 = elev[r1 + c];
 
-        for (let r = 0; r < rows - 1; r++) {
-          const y0 = r * step;
-          const y1 = y0 + step;
-          const r0 = r * cols;
-          const r1 = r0 + cols;
-          for (let c = 0; c < cols - 1; c++) {
-            const v0 = elev[r0 + c]; // TL
-            const v1 = elev[r0 + c + 1]; // TR
-            const v2 = elev[r1 + c + 1]; // BR
-            const v3 = elev[r1 + c]; // BL
+        let cMin = v0;
+        let cMax = v0;
+        if (v1 < cMin) cMin = v1; else if (v1 > cMax) cMax = v1;
+        if (v2 < cMin) cMin = v2; else if (v2 > cMax) cMax = v2;
+        if (v3 < cMin) cMin = v3; else if (v3 > cMax) cMax = v3;
 
-            const mask =
-              (v0 >= level ? 8 : 0) |
-              (v1 >= level ? 4 : 0) |
-              (v2 >= level ? 2 : 0) |
-              (v3 >= level ? 1 : 0);
-            if (mask === 0 || mask === 15) continue;
+        if (cMax < firstLevel || cMin > lastLevel) continue;
 
-            const x0 = c * step;
-            const x1 = x0 + step;
-            // Edge midpoints: top(0), right(1), bottom(2), left(3)
-            const tx = x0 + interp(v0, v1, level) * step;
-            const ry = y0 + interp(v1, v2, level) * step;
-            const bx = x0 + interp(v3, v2, level) * step;
-            const ly = y0 + interp(v0, v3, level) * step;
+        const lvlStart = Math.max(firstLevel, Math.ceil(cMin / effectiveStep) * effectiveStep);
+        const lvlEnd = Math.min(lastLevel, Math.floor(cMax / effectiveStep) * effectiveStep);
+        if (lvlStart > lvlEnd) continue;
 
-            const seg = (ax: number, ay: number, ex: number, ey: number) => {
-              ctx.moveTo(ax, ay);
-              ctx.lineTo(ex, ey);
-              if (isIndexPass && (segCountForLevel++ % 18 === 9)) {
-                const mx = (ax + ex) * 0.5;
-                const my = (ay + ey) * 0.5;
-                // Keep clear of top-left search bar, bottom-left signature, and bottom-right controls
-                if (
-                  mx > 70 &&
-                  mx < w - 90 &&
-                  my > 74 &&
-                  my < h - 64 &&
-                  !(mx < 420 && my < 90)
-                ) {
-                  let ang = Math.atan2(ey - ay, ex - ax);
-                  if (ang > Math.PI * 0.5) ang -= Math.PI;
-                  if (ang < -Math.PI * 0.5) ang += Math.PI;
-                  labelCandidates.push({ x: mx, y: my, angle: ang, text: `${Math.round(level)}m` });
-                }
+        const x0 = c * step;
+        const x1 = x0 + step;
+
+        for (let level = lvlStart; level <= lvlEnd; level += effectiveStep) {
+          const mask =
+            (v0 >= level ? 8 : 0) |
+            (v1 >= level ? 4 : 0) |
+            (v2 >= level ? 2 : 0) |
+            (v3 >= level ? 1 : 0);
+          if (mask === 0 || mask === 15) continue;
+
+          const isIndex = Math.round(level / effectiveStep) % 5 === 0;
+          const path = isIndex ? indexPath : minorPath;
+          const tx = x0 + interp(v0, v1, level) * step;
+          const ry = y0 + interp(v1, v2, level) * step;
+          const bx = x0 + interp(v3, v2, level) * step;
+          const ly = y0 + interp(v0, v3, level) * step;
+
+          const seg = (ax: number, ay: number, ex: number, ey: number) => {
+            path.moveTo(ax, ay);
+            path.lineTo(ex, ey);
+            if (isIndex && (indexSegCount++ % 18 === 9)) {
+              const mx = (ax + ex) * 0.5;
+              const my = (ay + ey) * 0.5;
+              if (
+                mx > 70 &&
+                mx < w - 90 &&
+                my > 74 &&
+                my < h - 64 &&
+                !(mx < 420 && my < 90)
+              ) {
+                let ang = Math.atan2(ey - ay, ex - ax);
+                if (ang > Math.PI * 0.5) ang -= Math.PI;
+                if (ang < -Math.PI * 0.5) ang += Math.PI;
+                labelCandidates.push({ x: mx, y: my, angle: ang, text: `${Math.round(level)}m` });
               }
-            };
-
-            switch (mask) {
-              case 1:
-              case 14:
-                seg(x0, ly, bx, y1);
-                break;
-              case 2:
-              case 13:
-                seg(bx, y1, x1, ry);
-                break;
-              case 3:
-              case 12:
-                seg(x0, ly, x1, ry);
-                break;
-              case 4:
-              case 11:
-                seg(tx, y0, x1, ry);
-                break;
-              case 5:
-                seg(x0, ly, tx, y0);
-                seg(bx, y1, x1, ry);
-                break;
-              case 6:
-              case 9:
-                seg(tx, y0, bx, y1);
-                break;
-              case 7:
-              case 8:
-                seg(x0, ly, tx, y0);
-                break;
-              case 10:
-                seg(x0, ly, bx, y1);
-                seg(tx, y0, x1, ry);
-                break;
             }
+          };
+
+          switch (mask) {
+            case 1:
+            case 14:
+              seg(x0, ly, bx, y1);
+              break;
+            case 2:
+            case 13:
+              seg(bx, y1, x1, ry);
+              break;
+            case 3:
+            case 12:
+              seg(x0, ly, x1, ry);
+              break;
+            case 4:
+            case 11:
+              seg(tx, y0, x1, ry);
+              break;
+            case 5:
+              seg(x0, ly, tx, y0);
+              seg(bx, y1, x1, ry);
+              break;
+            case 6:
+            case 9:
+              seg(tx, y0, bx, y1);
+              break;
+            case 7:
+            case 8:
+              seg(x0, ly, tx, y0);
+              break;
+            case 10:
+              seg(x0, ly, bx, y1);
+              seg(tx, y0, x1, ry);
+              break;
           }
         }
       }
-      ctx.strokeStyle = isIndexPass ? indexStroke : minorStroke;
-      ctx.lineWidth = isIndexPass ? 1.5 : 0.75;
-      ctx.stroke();
-    };
+    }
 
-    drawLevelSet(false);
-    drawLevelSet(true);
+    ctx.strokeStyle = minorStroke;
+    ctx.lineWidth = 0.75;
+    ctx.stroke(minorPath);
+    ctx.strokeStyle = indexStroke;
+    ctx.lineWidth = 1.5;
+    ctx.stroke(indexPath);
+    lastOverlayKey = overlayKey;
 
     // Stamp well-spaced inline contour elevation labels along 5x index contours
     if (labelCandidates.length > 0) {

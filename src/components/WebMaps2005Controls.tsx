@@ -153,7 +153,7 @@ export function WebMaps2005NavWidget({
         <button
           type="button"
           className="wm05-zoom-step"
-          onClick={() => setMapZoom(zoom + 1)}
+          onClick={() => setMapZoom((mapRef.current?.getZoom() ?? zoom) + 1)}
           title="Zoom in"
           aria-label="Zoom in"
         >
@@ -174,7 +174,7 @@ export function WebMaps2005NavWidget({
         <button
           type="button"
           className="wm05-zoom-step"
-          onClick={() => setMapZoom(zoom - 1)}
+          onClick={() => setMapZoom((mapRef.current?.getZoom() ?? zoom) - 1)}
           title="Zoom out"
           aria-label="Zoom out"
         >

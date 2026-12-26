@@ -364,9 +364,9 @@ export function CompassRose({
                   type="button"
                   className="compass-action-btn"
                   tabIndex={supportsNativeFocusGroup ? undefined : activeToolbarIdx === 0 ? 0 : -1}
-                  onClick={() => setMapBearing(bearing + 15)}
-                  title="Rotate counter-clockwise 15°"
-                  aria-label="Rotate counter-clockwise 15 degrees"
+                  onClick={() => setMapBearing(bearing - 15)}
+                  title="Decrease heading 15°"
+                  aria-label="Decrease heading 15 degrees"
                 >
                   -15°
                 </button>
@@ -384,9 +384,9 @@ export function CompassRose({
                   type="button"
                   className="compass-action-btn"
                   tabIndex={supportsNativeFocusGroup ? undefined : activeToolbarIdx === 2 ? 0 : -1}
-                  onClick={() => setMapBearing(bearing - 15)}
-                  title="Rotate clockwise 15°"
-                  aria-label="Rotate clockwise 15 degrees"
+                  onClick={() => setMapBearing(bearing + 15)}
+                  title="Increase heading 15°"
+                  aria-label="Increase heading 15 degrees"
                 >
                   +15°
                 </button>

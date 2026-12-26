@@ -721,11 +721,19 @@ void main(void)
         window[ev] = Sys[ev];
       }
 
-      // Support click-drag look even if pointer lock is unavailable/declined
+      // Support click-drag look even if pointer lock is unavailable/declined & notify parent on interaction
       var dragging = false;
       var lastX = 0;
       var lastY = 0;
+      var notifiedInteract = false;
+      function notifyParentInteract() {
+        if (notifiedInteract) return;
+        notifiedInteract = true;
+        postParent({ type: 'webquake:interacted' });
+      }
+      window.addEventListener('keydown', notifyParentInteract, true);
       VID.mainwindow.addEventListener('mousedown', function(e) {
+        notifyParentInteract();
         dragging = true;
         lastX = e.clientX;
         lastY = e.clientY;

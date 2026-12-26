@@ -4,6 +4,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 interface FlightSimHUDProps {
   mapRef: React.MutableRefObject<MapLibreMap | null>;
   variant: 'msfs' | 'battlehawks' | 'f15' | 'falcon4';
+  onOpenMenu?: () => void;
   onExit: () => void;
 }
 
@@ -78,7 +79,7 @@ function AnalogDial({
   );
 }
 
-export function FlightSimHUD({ mapRef, variant, onExit }: FlightSimHUDProps) {
+export function FlightSimHUD({ mapRef, variant, onOpenMenu, onExit }: FlightSimHUDProps) {
   const spec = SPECS[variant];
   const isMsfs = variant === 'msfs';
   const isBattlehawks = variant === 'battlehawks';
@@ -311,6 +312,7 @@ export function FlightSimHUD({ mapRef, variant, onExit }: FlightSimHUDProps) {
     onPointerDown: () => keysRef.current.add(code),
     onPointerUp: () => keysRef.current.delete(code),
     onPointerLeave: () => keysRef.current.delete(code),
+    onPointerCancel: () => keysRef.current.delete(code),
   });
 
   // Horizon sky plane tilts with -bank and shifts vertically with pitchAngle
@@ -460,6 +462,11 @@ export function FlightSimHUD({ mapRef, variant, onExit }: FlightSimHUDProps) {
                   : 'NAV1 113.90 · COM1 121.30 · ↑/↓ YOKE · E/Q THR'}
           </span>
           <div style={{ display: 'flex', gap: 4 }}>
+            {onOpenMenu && (
+              <button type="button" className="btn btn-sm" onClick={onOpenMenu}>
+                MENU
+              </button>
+            )}
             <button type="button" className="btn btn-sm" onClick={jumpToLandmark}>
               {isFalcon4
                 ? 'OSAN AB'

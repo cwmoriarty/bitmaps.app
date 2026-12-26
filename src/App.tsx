@@ -2,16 +2,20 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { User } from 'firebase/auth';
 import { CompassRose } from './components/CompassRose';
-import { FlightSimHUD } from './components/FlightSimHUD';
 import { WebMaps2005NavWidget } from './components/WebMaps2005Controls';
 import { MapView } from './components/MapView';
-import { OwlFlyHUD } from './components/OwlFlyHUD';
 import { NavigationPanel } from './components/NavigationPanel';
 import { PixelIcon } from './components/PixelIcon';
 import { PlaceSheet } from './components/PlaceSheet';
 import { SavedDrawer } from './components/SavedDrawer';
 import { SearchBar } from './components/SearchBar';
 
+const FlightSimHUD = lazy(() =>
+  import('./components/FlightSimHUD').then((m) => ({ default: m.FlightSimHUD }))
+);
+const OwlFlyHUD = lazy(() =>
+  import('./components/OwlFlyHUD').then((m) => ({ default: m.OwlFlyHUD }))
+);
 const QuakeFPSMode = lazy(() =>
   import('./components/QuakeFPSMode').then((m) => ({ default: m.QuakeFPSMode }))
 );
@@ -138,12 +142,15 @@ function readInitialUrlParams() {
   const displayParam = params.get('display') as DisplayMode | null;
   const resParam = params.get('res') as ResolutionMode | null;
   const ansiParam = params.get('ansi');
+  const scanParam = params.get('scan');
   const trainsParam = params.get('trains');
   const slopeParam = params.get('slope');
   const contoursParam = params.get('contours');
   const rawLat = Number.parseFloat(params.get('lat') ?? '');
   const rawLon = Number.parseFloat(params.get('lon') ?? params.get('lng') ?? '');
   const rawZoom = Number.parseFloat(params.get('z') ?? params.get('zoom') ?? '');
+  const rawBearing = Number.parseFloat(params.get('b') ?? params.get('bearing') ?? '');
+  const rawPitch = Number.parseFloat(params.get('p') ?? params.get('pitch') ?? '');
   const query = (params.get('q') ?? params.get('address') ?? '').trim();
 
   const hasCoords =
@@ -157,6 +164,8 @@ function readInitialUrlParams() {
     : { lat: 40.7128, lng: -74.006 };
   const zoom =
     Number.isFinite(rawZoom) && rawZoom >= 1 && rawZoom <= 22 ? rawZoom : hasCoords ? 14 : 12;
+  const bearing = Number.isFinite(rawBearing) ? ((rawBearing % 360) + 360) % 360 : 0;
+  const pitch = Number.isFinite(rawPitch) ? Math.max(0, Math.min(75, rawPitch)) : 0;
 
   let initialPlace: Place | null = null;
   if (query && hasCoords) {
@@ -189,14 +198,15 @@ function readInitialUrlParams() {
   const preset: MapStylePreset =
     modeParam && VALID_PRESETS.includes(modeParam) ? modeParam : 'tiger';
   const forceNative = isDraftingPreset(preset);
+  const defaultTopoNative = preset === 'topo' && !displayParam;
 
-  const display: DisplayMode = forceNative
+  const display: DisplayMode = forceNative || defaultTopoNative
     ? 'native'
     : displayParam && (DISPLAY_MODES as readonly string[]).includes(displayParam)
       ? displayParam
       : 'vga';
 
-  let res: ResolutionMode = forceNative ? 'native' : MAX_RESOLUTION_FOR_DISPLAY[display];
+  let res: ResolutionMode = forceNative || defaultTopoNative ? 'native' : MAX_RESOLUTION_FOR_DISPLAY[display];
   if (!forceNative && resParam) {
     if (CRT_RESOLUTIONS.some((r) => r.id === resParam)) {
       res = resParam as ResolutionMode;
@@ -221,6 +231,7 @@ function readInitialUrlParams() {
     display,
     res,
     ansi: forceNative ? false : ansiParam === '1' || ansiParam === 'true',
+    scanlines: scanParam === '1' || scanParam === 'true',
     showTrains,
     showSlope: slopeParam === '1' || slopeParam === 'true',
     showContours:
@@ -229,6 +240,8 @@ function readInitialUrlParams() {
         : contoursParam === '1' || contoursParam === 'true' || preset === 'topo',
     center,
     zoom,
+    bearing,
+    pitch,
     hasCoords,
     query,
     initialPlace,
@@ -244,12 +257,15 @@ export function App() {
   const [displayMode, setDisplayMode] = useState<DisplayMode>(initialUrl.display);
   const [resolutionMode, setResolutionMode] = useState<ResolutionMode>(initialUrl.res);
   const [ansiMode, setAnsiMode] = useState<boolean>(initialUrl.ansi);
+  const [crtScanlines, setCrtScanlines] = useState<boolean>(initialUrl.scanlines);
   const [showTrainStations, setShowTrainStations] = useState<boolean>(initialUrl.showTrains);
   const [showSlopeShading, setShowSlopeShading] = useState<boolean>(initialUrl.showSlope);
   const [showContours, setShowContours] = useState<boolean>(initialUrl.showContours);
   const [pmtilesUrl, setPmtilesUrl] = useState<string>(DEFAULT_PMTILES_URL);
   const [mapCenter, setMapCenter] = useState<LngLat>(initialUrl.center);
   const [mapZoom, setMapZoom] = useState<number>(initialUrl.zoom);
+  const [mapBearing, setMapBearing] = useState<number>(initialUrl.bearing);
+  const [mapPitch, setMapPitch] = useState<number>(initialUrl.pitch);
 
   const [user, setUser] = useState<User | null>(null);
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>(() => loadLocal<SavedPlace>(LOCAL_SAVED_KEY));
@@ -285,9 +301,30 @@ export function App() {
     setHasInteracted(true);
   }, []);
 
+  // Remember the user's last retro adapter/resolution and last 2D map preset so leaving
+  // Drafting/TOPO or Games/Flight Sims restores their exact prior setup instead of sticking on NATIVE
+  const lastRetroDisplayRef = useRef<DisplayMode>(
+    initialUrl.display === 'native' ? 'vga' : initialUrl.display
+  );
+  const lastRetroResRef = useRef<ResolutionMode>(
+    initialUrl.display === 'native' ? '640x480' : initialUrl.res
+  );
+  const lastMapPresetRef = useRef<MapStylePreset>(
+    !isFlightSimPreset(initialUrl.preset) && !isInteractiveWorldPreset(initialUrl.preset)
+      ? initialUrl.preset
+      : 'tiger'
+  );
+  const prevPresetRef = useRef<MapStylePreset>(initialUrl.preset);
+
   // Selecting a Drafting preset overrides Adapter & Resolution to NATIVE (smooth full-DPI rendering)
-  // Selecting TOPO 3DEP also switches to NATIVE for clean hillshade + contours unless user picks another adapter after
+  // Selecting TOPO 3DEP also switches to NATIVE for clean hillshade + contours; switching back to
+  // a retro preset restores the user's previous retro adapter & resolution!
   const handleSelectStylePreset = useCallback((nextPreset: MapStylePreset) => {
+    const prevPreset = prevPresetRef.current;
+    prevPresetRef.current = nextPreset;
+    if (!isFlightSimPreset(nextPreset) && !isInteractiveWorldPreset(nextPreset)) {
+      lastMapPresetRef.current = nextPreset;
+    }
     setStylePreset(nextPreset);
     if (isDraftingPreset(nextPreset)) {
       setDisplayMode('native');
@@ -298,16 +335,31 @@ export function App() {
       setResolutionMode('native');
       setAnsiMode(false);
       setShowContours(true);
+    } else if (isDraftingPreset(prevPreset) || prevPreset === 'topo') {
+      setDisplayMode(lastRetroDisplayRef.current);
+      setResolutionMode(lastRetroResRef.current);
     }
   }, []);
 
   // Selecting a graphics adapter (*GA / Mono / Native) defaults resolution to the highest resolution that mode supports
   const handleSelectDisplayMode = useCallback((nextDisplay: DisplayMode) => {
+    const nextRes = MAX_RESOLUTION_FOR_DISPLAY[nextDisplay];
+    if (nextDisplay !== 'native') {
+      lastRetroDisplayRef.current = nextDisplay;
+      lastRetroResRef.current = nextRes;
+    }
     setDisplayMode(nextDisplay);
-    setResolutionMode(MAX_RESOLUTION_FOR_DISPLAY[nextDisplay]);
+    setResolutionMode(nextRes);
   }, []);
 
-  // Hide cwmoriarty.com (.libleft) immediately once ANYTHING on the interface is clicked, tapped, scrolled, or typed
+  const handleSelectResolutionMode = useCallback((nextRes: ResolutionMode) => {
+    setResolutionMode(nextRes);
+    if (displayMode !== 'native') {
+      lastRetroResRef.current = nextRes;
+    }
+  }, [displayMode]);
+
+  // Hide cwmoriarty.com (.libleft) immediately once ANYTHING on the interface (including WebQuake iframe) is used
   useEffect(() => {
     if (hasInteracted) return;
     const dismissOnAnyUse = (e: Event) => {
@@ -318,17 +370,31 @@ export function App() {
       }
       setHasInteracted(true);
     };
+    const dismissOnIframeFocus = () => {
+      if (document.activeElement?.tagName === 'IFRAME') {
+        setHasInteracted(true);
+      }
+    };
+    const dismissOnIframeMsg = (e: MessageEvent) => {
+      if (e.origin === window.location.origin && e.data?.type === 'webquake:interacted') {
+        setHasInteracted(true);
+      }
+    };
     window.addEventListener('pointerdown', dismissOnAnyUse, { capture: true });
     window.addEventListener('mousedown', dismissOnAnyUse, { capture: true });
     window.addEventListener('touchstart', dismissOnAnyUse, { capture: true, passive: true });
     window.addEventListener('wheel', dismissOnAnyUse, { capture: true, passive: true });
     window.addEventListener('keydown', dismissOnAnyUse, { capture: true });
+    window.addEventListener('blur', dismissOnIframeFocus);
+    window.addEventListener('message', dismissOnIframeMsg);
     return () => {
       window.removeEventListener('pointerdown', dismissOnAnyUse, { capture: true });
       window.removeEventListener('mousedown', dismissOnAnyUse, { capture: true });
       window.removeEventListener('touchstart', dismissOnAnyUse, { capture: true });
       window.removeEventListener('wheel', dismissOnAnyUse, { capture: true });
       window.removeEventListener('keydown', dismissOnAnyUse, { capture: true });
+      window.removeEventListener('blur', dismissOnIframeFocus);
+      window.removeEventListener('message', dismissOnIframeMsg);
     };
   }, [hasInteracted]);
 
@@ -437,15 +503,20 @@ export function App() {
   const lastUrlRef = useRef('');
   const lastUrlModeSigRef = useRef('');
 
-  const handleMapViewChange = useCallback(({ lng, lat, zoom }: { lng: number; lat: number; zoom: number }) => {
-    setMapCenter({ lng, lat });
-    setMapZoom(zoom);
-  }, []);
+  const handleMapViewChange = useCallback(
+    ({ lng, lat, zoom, bearing, pitch }: { lng: number; lat: number; zoom: number; bearing: number; pitch: number }) => {
+      setMapCenter({ lng, lat });
+      setMapZoom(zoom);
+      setMapBearing(bearing);
+      setMapPitch(pitch);
+    },
+    []
+  );
 
-  // Sync visual params + target address (q) + LAT/LON/zoom to URL query string
+  // Sync visual params + target address (q) + LAT/LON/zoom/bearing/pitch to URL query string
   // Debounces rapid camera updates (250ms) so browser history.replaceState never hits Safari's 100/30s limit
   useEffect(() => {
-    const modeSig = `${stylePreset}|${displayMode}|${resolutionMode}|${ansiMode}|${showTrainStations}|${showSlopeShading}|${showContours}|${activeTargetLabel ?? ''}`;
+    const modeSig = `${stylePreset}|${displayMode}|${resolutionMode}|${ansiMode}|${crtScanlines}|${showTrainStations}|${showSlopeShading}|${showContours}|${activeTargetLabel ?? ''}`;
     const isModeChange = modeSig !== lastUrlModeSigRef.current;
     lastUrlModeSigRef.current = modeSig;
 
@@ -453,17 +524,22 @@ export function App() {
       const params = new URLSearchParams(window.location.search);
       params.delete('lng');
       params.delete('zoom');
+      params.delete('bearing');
+      params.delete('pitch');
       params.delete('address');
       params.set('mode', stylePreset);
       params.set('display', isDraftingPreset(stylePreset) ? 'native' : displayMode);
       params.set('res', isDraftingPreset(stylePreset) ? 'native' : resolutionMode);
       if (ansiMode && !isDraftingPreset(stylePreset)) params.set('ansi', '1');
       else params.delete('ansi');
+      if (crtScanlines) params.set('scan', '1');
+      else params.delete('scan');
       if (!showTrainStations) params.set('trains', '0');
       else params.delete('trains');
       if (showSlopeShading) params.set('slope', '1');
       else params.delete('slope');
       if (showContours) params.set('contours', '1');
+      else if (stylePreset === 'topo') params.set('contours', '0');
       else params.delete('contours');
 
       if (activeTargetLabel) {
@@ -475,6 +551,12 @@ export function App() {
       params.set('lat', mapCenter.lat.toFixed(5));
       params.set('lon', mapCenter.lng.toFixed(5));
       params.set('z', String(Number(mapZoom.toFixed(2))));
+      const normB = Math.round(((mapBearing % 360) + 360) % 360);
+      if (normB !== 0 && normB !== 360) params.set('b', String(normB));
+      else params.delete('b');
+      const normP = Math.round(mapPitch);
+      if (normP > 0) params.set('p', String(normP));
+      else params.delete('p');
 
       const nextUrl = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
       if (nextUrl === lastUrlRef.current) return;
@@ -497,12 +579,15 @@ export function App() {
     displayMode,
     resolutionMode,
     ansiMode,
+    crtScanlines,
     showTrainStations,
     showSlopeShading,
     showContours,
     activeTargetLabel,
     mapCenter,
     mapZoom,
+    mapBearing,
+    mapPitch,
   ]);
 
   // Firebase Auth subscription
@@ -683,8 +768,12 @@ export function App() {
   );
 
   // Stable callbacks for 3D/game/flight-sim modes so their render loops & listeners never tear down on App re-renders
-  const handleExitFlightSim = useCallback(() => setStylePreset('tiger'), []);
-  const handleExitWorldSim = useCallback(() => setStylePreset('topo'), []);
+  const handleExitFlightSim = useCallback(() => {
+    handleSelectStylePreset(lastMapPresetRef.current);
+  }, [handleSelectStylePreset]);
+  const handleExitWorldSim = useCallback(() => {
+    handleSelectStylePreset(lastMapPresetRef.current);
+  }, [handleSelectStylePreset]);
   const handleSyncGameCoords = useCallback((coords: LngLat) => setMapCenter(coords), []);
   const handleMoveGameCenter = useCallback((lng: number, lat: number) => setMapCenter({ lng, lat }), []);
   const handleOpenGameMenu = useCallback(() => {
@@ -775,12 +864,15 @@ export function App() {
       data-mode={stylePreset}
       data-display={effectiveDisplayMode}
       data-resolution={effectiveResolutionMode}
+      data-scanlines={crtScanlines ? '1' : '0'}
     >
       <MapView
         stylePreset={stylePreset}
         displayMode={effectiveDisplayMode}
         resolutionMode={effectiveResolutionMode}
         ansiMode={effectiveAnsiMode}
+        crtScanlines={crtScanlines}
+        suspended={isWorldSimActive}
         showTrainStations={showTrainStations}
         showSlopeShading={showSlopeShading}
         showContours={showContours}
@@ -788,6 +880,8 @@ export function App() {
         pmtilesUrl={pmtilesUrl}
         initialCenter={initialUrl.center}
         initialZoom={initialUrl.zoom}
+        initialBearing={initialUrl.bearing}
+        initialPitch={initialUrl.pitch}
         selectedPlace={selectedPlace}
         savedPlaces={savedPlaces}
         route={route}
@@ -830,13 +924,13 @@ export function App() {
 
       {/* Top-left aligned stack: Search bar + Directions / Place panel directly underneath */}
       {!isFlightSimActive && !isWorldSimActive && (
-        <div className="top-controls">
+        <div className={`top-controls ${isNavigating ? 'navigating' : ''}`}>
           {!isNavigating && (
             <SearchBar
               bias={mapCenter}
               activeLabel={activeTargetLabel}
               stylePreset={stylePreset}
-              displayMode={displayMode}
+              displayMode={effectiveDisplayMode}
               locatingGps={locatingGps}
               gpsError={gpsError}
               onUserInteract={markInteracted}
@@ -866,7 +960,12 @@ export function App() {
           {selectedPlace && !directionsOpen && (
             <PlaceSheet
               place={selectedPlace}
-              isSaved={savedPlaces.some((p) => p.id === selectedPlace.id)}
+              isSaved={savedPlaces.some(
+                (p) =>
+                  p.id === selectedPlace.id ||
+                  (Math.abs(p.coords.lat - selectedPlace.coords.lat) < 1e-4 &&
+                    Math.abs(p.coords.lng - selectedPlace.coords.lng) < 1e-4)
+              )}
               onClose={() => setSelectedPlace(null)}
               onDirections={(place) => handleOpenDirectionsTo(place)}
               onSave={handleSavePlace}
@@ -906,7 +1005,7 @@ export function App() {
           )}
           {/* Classic 2005 Web Maps Top-Left Pan Pad & Zoom Ladder */}
           {stylePreset === 'webmaps2005' &&
-            (displayMode === 'vga' || displayMode === 'svga') &&
+            (effectiveDisplayMode === 'vga' || effectiveDisplayMode === 'svga') &&
             !directionsOpen &&
             !selectedPlace && (
               <WebMaps2005NavWidget
@@ -923,35 +1022,47 @@ export function App() {
         <CompassRose
           mapRef={mapRef}
           showZoomButtons={
-            !(stylePreset === 'webmaps2005' && (displayMode === 'vga' || displayMode === 'svga'))
+            !(
+              stylePreset === 'webmaps2005' &&
+              (effectiveDisplayMode === 'vga' || effectiveDisplayMode === 'svga') &&
+              !directionsOpen &&
+              !selectedPlace
+            )
           }
           onUserInteract={markInteracted}
         />
       )}
 
-      {/* DOS Flight Simulator / Battlehawks 1942 / F-15 Strike Eagle III / Falcon 4.0 cockpit */}
-      {(stylePreset === 'flightsim' ||
-        stylePreset === 'battlehawks' ||
-        stylePreset === 'f15' ||
-        stylePreset === 'falcon4') && (
-        <FlightSimHUD
-          mapRef={mapRef}
-          variant={
-            stylePreset === 'falcon4'
-              ? 'falcon4'
-              : stylePreset === 'f15'
-                ? 'f15'
-                : stylePreset === 'battlehawks'
-                  ? 'battlehawks'
-                  : 'msfs'
-          }
-          onExit={handleExitFlightSim}
-        />
-      )}
-
-      {/* OWL FLY II (Wire City 86) cockpit */}
-      {stylePreset === 'owlfly2' && (
-        <OwlFlyHUD mapRef={mapRef} onExit={handleExitFlightSim} />
+      {/* DOS Flight Simulator / Battlehawks 1942 / F-15 Strike Eagle III / Falcon 4.0 / OWL FLY II cockpits */}
+      {isFlightSimActive && (
+        <Suspense fallback={null}>
+          {(stylePreset === 'flightsim' ||
+            stylePreset === 'battlehawks' ||
+            stylePreset === 'f15' ||
+            stylePreset === 'falcon4') && (
+            <FlightSimHUD
+              mapRef={mapRef}
+              variant={
+                stylePreset === 'falcon4'
+                  ? 'falcon4'
+                  : stylePreset === 'f15'
+                    ? 'f15'
+                    : stylePreset === 'battlehawks'
+                      ? 'battlehawks'
+                      : 'msfs'
+              }
+              onOpenMenu={handleOpenGameMenu}
+              onExit={handleExitFlightSim}
+            />
+          )}
+          {stylePreset === 'owlfly2' && (
+            <OwlFlyHUD
+              mapRef={mapRef}
+              onOpenMenu={handleOpenGameMenu}
+              onExit={handleExitFlightSim}
+            />
+          )}
+        </Suspense>
       )}
 
       {/* Interactive 3D & Isometric OSM + 3DEP Game Modes */}
@@ -1020,6 +1131,7 @@ export function App() {
         displayMode={effectiveDisplayMode}
         resolutionMode={effectiveResolutionMode}
         ansiMode={effectiveAnsiMode}
+        crtScanlines={crtScanlines}
         showTrainStations={showTrainStations}
         showSlopeShading={showSlopeShading}
         showContours={showContours}
@@ -1037,8 +1149,9 @@ export function App() {
         onDeleteSavedPlace={handleDeleteSavedPlace}
         onChangeStylePreset={handleSelectStylePreset}
         onChangeDisplayMode={handleSelectDisplayMode}
-        onChangeResolutionMode={setResolutionMode}
+        onChangeResolutionMode={handleSelectResolutionMode}
         onToggleAnsiMode={() => setAnsiMode((a) => !a)}
+        onToggleCrtScanlines={() => setCrtScanlines((s) => !s)}
         onToggleTrainStations={() =>
           setShowTrainStations((prev) => {
             const next = !prev;

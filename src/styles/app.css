@@ -133,41 +133,82 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
-/* Low/mid CRT resolutions use 2x2-pixel IBM CGA-2y bitmap font at 16px (every glyph stroke = 2x2 CSS pixels!) */
-.app-shell:is(
-    [data-resolution='320x200'],
-    [data-resolution='640x350'],
-    [data-resolution='640x480']
-  ):not([data-display='svga']):not([data-display='native']):not([data-mode='basic']) {
+/* Low/mid CRT resolutions default to 2x2-pixel IBM CGA-2y bitmap font; wrapped in :where() so adapter & emulator fonts override cleanly */
+:where(.app-shell:is([data-resolution='320x200'], [data-resolution='640x350'], [data-resolution='640x480']):not([data-display='svga']):not([data-display='native']):not([data-mode='basic'])) {
   font-family: 'IBM CGA 2x2', ui-monospace, monospace;
   --ui-font-size: 16px;
   --ui-line-height: 20px;
 }
 
-/* Hardware adapters at 800x600 through native use 1:1 IBM BIOS bitmap font; SVGA/Native unlock proportional fonts */
-.app-shell:not([data-display='svga']):not([data-display='native']):is(
-    [data-resolution='800x600'],
-    [data-resolution='1024x768'],
-    [data-resolution='1280x720'],
-    [data-resolution='1920x1080'],
-    [data-resolution='native']
-  ):not([data-mode='basic']) {
+/* Hardware adapters at 800x600 through native default to 1:1 IBM BIOS bitmap font; adapter/emulator overrides win cleanly */
+:where(.app-shell:not([data-display='svga']):not([data-display='native']):is([data-resolution='800x600'], [data-resolution='1024x768'], [data-resolution='1280x720'], [data-resolution='1920x1080'], [data-resolution='native']):not([data-mode='basic'])) {
   font-family: 'IBM VGA 8x16', ui-monospace, monospace;
   --ui-font-size: 16px;
   --ui-line-height: 20px;
 }
 
-/* Disable synthetic faux-bolding on 1-bit BIOS bitmap fonts so glyphs never double-stamp off-grid */
-.app-shell:not([data-display='svga']):not([data-display='native']) *,
+/* Disable synthetic faux-bolding on 1-bit BIOS bitmap fonts only (preserve proportional bold on Web Maps 05 & Encarta 98) */
+.app-shell:not([data-display='svga']):not([data-display='native']):not([data-mode='webmaps2005']):not([data-mode='encarta98']) *,
 .app-shell[data-display='svga']:not([data-mode='webmaps2005']):not([data-mode='encarta98']):not([data-mode='streetatlas']):not([data-mode='parchment']):not([data-mode='watercolor']):not([data-mode='blueprint']):not([data-mode='woodcut']) * {
   font-weight: 400 !important;
   letter-spacing: 0px !important;
 }
 
+/* Suppress native browser rounded search clear button so custom pixel clear icon never duplicates */
+input[type='search']::-webkit-search-decoration,
+input[type='search']::-webkit-search-cancel-button,
+input[type='search']::-webkit-search-results-button,
+input[type='search']::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
 /* Display hardware modes: SVGA/VGA (8x16 BIOS), EGA (8x14 BIOS), CGA/Mono (9x16 BIOS) */
-.app-shell[data-display='vga'],
-.app-shell[data-display='svga'] {
+:where(.app-shell[data-display='vga'], .app-shell[data-display='svga']) {
   font-family: 'IBM VGA 8x16', ui-monospace, monospace;
+}
+
+/* Enforce readable component-specific light/dark color-scheme and libleft fade tokens on fixed-dark & fixed-light modes */
+.app-shell:is(
+  [data-display='mono'],
+  [data-display='amber'],
+  [data-display='plasma'],
+  [data-display='cga'],
+  [data-display='cgarg'],
+  [data-display='zxclash'],
+  [data-display='ega'],
+  [data-display='vfd'],
+  [data-display='xyvector'],
+  [data-mode='arcinfo'],
+  [data-mode='encarta98'],
+  [data-mode='atlas86'],
+  [data-mode='indash99'],
+  [data-mode='battlehawks'],
+  [data-mode='f15'],
+  [data-mode='falcon4'],
+  [data-mode='owlfly2'],
+  [data-mode='quake1'],
+  [data-mode='quakefps'],
+  [data-mode='doom1']
+) {
+  color-scheme: only dark;
+  --libleft-fade-solid: rgba(10, 14, 12, 0.90);
+  --libleft-fade-mid: rgba(10, 14, 12, 0.54);
+  color: var(--text);
+}
+
+.app-shell:is(
+  [data-display='mac1bit'],
+  [data-display='stnlcd'],
+  [data-mode='webmaps2005'],
+  [data-mode='basic'],
+  [data-mode='streetatlas']
+):not([data-display='mono']):not([data-display='amber']):not([data-display='plasma']):not([data-display='cga']):not([data-display='cgarg']):not([data-display='zxclash']):not([data-display='ega']):not([data-display='vfd']):not([data-display='xyvector']) {
+  color-scheme: only light;
+  --libleft-fade-solid: rgba(246, 246, 240, 0.92);
+  --libleft-fade-mid: rgba(246, 246, 240, 0.56);
+  color: var(--text);
 }
 
 /* ==========================================================================
@@ -483,7 +524,24 @@ body,
   gap: 2px;
 }
 
+.wm05-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: #f0f0f0;
+  color: #444444;
+  border: 1px solid #888888;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
 .wm05-zoom-step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 20px;
   height: 20px;
   padding: 0;
@@ -1029,8 +1087,13 @@ body,
   z-index: 3;
 }
 
+/* Position terrain overlays above retro framebuffer (z-index: 5) and below crisp labels (z-index: 7) */
 .terrain-dem-overlay {
-  z-index: 4;
+  z-index: 6;
+}
+
+.crisp-labels-overlay {
+  z-index: 7;
 }
 
 /* Classic 90s 3D bevel helpers */
@@ -1805,11 +1868,15 @@ body,
   font-size: var(--ui-font-size);
 }
 
+.top-controls.navigating {
+  top: 84px;
+}
+
 /* Place sheet / Directions panel aligned directly underneath top-left search bar */
 .floating-panel {
   position: relative;
   width: 100%;
-  max-height: calc(100vh - 76px);
+  max-height: calc(100dvh - 96px);
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -1920,7 +1987,9 @@ body,
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 32px;
+  min-height: 30px;
+  height: auto;
+  padding: 5px 6px;
   background: var(--surface);
   border-top: var(--px) solid var(--bevel-light);
   border-left: var(--px) solid var(--bevel-light);
@@ -1929,9 +1998,159 @@ body,
   color: var(--text);
   font-family: inherit;
   font-size: var(--ui-font-size);
+  line-height: 1.15;
   font-weight: 700;
   text-transform: uppercase;
+  text-align: center;
   cursor: pointer;
+}
+
+/* Classic Windows 95 Display Properties tabbed dialog chrome */
+.win95-props-dialog {
+  display: flex;
+  flex-direction: column;
+}
+
+.props-tab-strip {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 8px 10px 0;
+  background: var(--surface);
+  border-bottom: var(--px) solid var(--bevel-light);
+}
+
+.props-tab {
+  position: relative;
+  bottom: calc(var(--px) * -1);
+  padding: 5px 12px 6px;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  border-top: var(--px) solid var(--bevel-light);
+  border-left: var(--px) solid var(--bevel-light);
+  border-right: var(--px) solid var(--bevel-dark);
+  border-bottom: var(--px) solid var(--bevel-light);
+  font-family: inherit;
+  font-size: var(--ui-font-size);
+  line-height: 1.1;
+  cursor: pointer;
+}
+
+.props-tab.active {
+  background: var(--surface);
+  color: var(--text);
+  padding-top: 7px;
+  padding-bottom: 7px;
+  border-bottom-color: var(--surface);
+  z-index: 2;
+}
+
+.props-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 10px;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.props-group {
+  margin: 0;
+  padding: 10px 8px 8px;
+  border: var(--px) solid var(--bevel-dark);
+  box-shadow: inset var(--px) var(--px) 0 var(--bevel-light);
+  background: var(--surface);
+}
+
+.props-legend {
+  padding: 0 5px;
+  font-size: var(--ui-font-size);
+  color: var(--text);
+  text-transform: none;
+}
+
+.props-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vintage-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+  color: var(--text);
+  font-size: var(--ui-font-size);
+  line-height: 1.2;
+}
+
+.vintage-check input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.vintage-check-box {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-muted);
+  border-top: var(--px) solid var(--bevel-dark);
+  border-left: var(--px) solid var(--bevel-dark);
+  border-right: var(--px) solid var(--bevel-light);
+  border-bottom: var(--px) solid var(--bevel-light);
+  position: relative;
+}
+
+.vintage-check input:checked + .vintage-check-box::after {
+  content: '';
+  width: 7px;
+  height: 4px;
+  border-left: 2px solid var(--accent);
+  border-bottom: 2px solid var(--accent);
+  transform: rotate(-45deg) translate(1px, -1px);
+}
+
+.vintage-check input:focus-visible + .vintage-check-box {
+  outline: 1px dotted var(--accent);
+  outline-offset: 2px;
+}
+
+.props-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border-top: var(--px) solid var(--bevel-dark);
+}
+
+.props-ok-btn {
+  min-width: 78px;
+  justify-content: center;
+}
+
+/* Global CRT scanline overlay (active across native, drafting, and 3D modes when CRT scanlines is enabled) */
+.app-shell[data-scanlines='1']::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 48;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 2px,
+    rgba(0, 0, 0, 0.16) 2px,
+    rgba(0, 0, 0, 0.16) 3px
+  );
 }
 
 .mode-tab.active {
@@ -2525,13 +2744,17 @@ body,
   }
 }
 
-/* Lift bottom-left signature above full-width bottom status bars in FPS game modes */
+/* Lift bottom-left signature above full-width bottom status bars & cockpits */
 .app-shell:is([data-mode='quakefps'], [data-mode='quake1']) .libleft {
   bottom: 84px;
 }
 
 .app-shell[data-mode='doom1'] .libleft {
   bottom: calc(16vh + 12px);
+}
+
+.app-shell:is([data-mode='flightsim'], [data-mode='battlehawks'], [data-mode='f15'], [data-mode='falcon4'], [data-mode='owlfly2']) .libleft {
+  bottom: 152px;
 }
 
 /* ==========================================================================
@@ -2895,14 +3118,6 @@ body,
   height: 112px;
   border: 1px solid #3c444c;
   image-rendering: pixelated;
-}
-
-.external-maps-row {
-  margin-top: 6px;
-}
-
-.external-maps-row a.btn {
-  text-decoration: none;
 }
 
 @media (max-width: 640px) {

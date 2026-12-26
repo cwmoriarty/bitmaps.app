@@ -1014,8 +1014,20 @@ function getAdapterTint(displayMode: DisplayMode): [number, number, number] {
       return [1.0, 0.68, 0.14];
     case 'plasma':
       return [1.0, 0.42, 0.16];
+    case 'mac1bit':
+      return [0.92, 0.92, 0.92];
     case 'stnlcd':
       return [0.76, 0.92, 0.35];
+    case 'cga':
+      return [0.85, 0.80, 1.0];
+    case 'cgarg':
+      return [0.95, 0.96, 0.62];
+    case 'zxclash':
+      return [1.05, 1.02, 1.06];
+    case 'ega':
+      return [0.96, 0.98, 1.02];
+    case 'ocs12':
+      return [0.94, 0.96, 1.0];
     case 'vfd':
       return [0.32, 1.0, 0.86];
     case 'xyvector':
@@ -1084,8 +1096,7 @@ export function QuakeFPSMode({
   useEffect(() => {
     const glCanvas = glCanvasRef.current;
     const hudCanvas = hudCanvasRef.current;
-    const map = mapRef.current;
-    if (!glCanvas || !hudCanvas || !map) return;
+    if (!glCanvas || !hudCanvas) return;
 
     const gl = glCanvas.getContext('webgl', { antialias: false, alpha: false });
     const hudCtx = hudCanvas.getContext('2d');
@@ -1249,10 +1260,18 @@ export function QuakeFPSMode({
       if (streamingChunk || disposed) return;
       streamingChunk = true;
       try {
-        const next = await extractOsmWorld(map, lng, lat, {
+        // Wait briefly on cold deep-link boot until MapLibre mounts
+        let activeMap = mapRef.current;
+        for (let i = 0; !activeMap && i < 30 && !disposed; i++) {
+          await new Promise((r) => setTimeout(r, 75));
+          activeMap = mapRef.current;
+        }
+        if (!activeMap || disposed) return;
+        const next = await extractOsmWorld(activeMap, lng, lat, {
           radiusM: 250,
           gridSize: 128,
           maxBuildings: 320,
+          targetZoom: 15.6,
         });
         uploadWorld(next, preserveVelocity);
       } finally {
@@ -1447,18 +1466,34 @@ export function QuakeFPSMode({
     let lastTime = performance.now();
     let uiTick = 0;
     let syncTick = 0;
+    let lastSyncedX = 0;
+    let lastSyncedY = 0;
+    let lastHudKey = '';
+    let cachedHostW = glCanvas.clientWidth || window.innerWidth;
+    let cachedHostH = glCanvas.clientHeight || window.innerHeight;
+    let lastImgRendering = '';
+
+    const ro = new ResizeObserver(() => {
+      cachedHostW = glCanvas.clientWidth || window.innerWidth;
+      cachedHostH = glCanvas.clientHeight || window.innerHeight;
+    });
+    ro.observe(glCanvas);
 
     const frame = (now: number) => {
       if (disposed) return;
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
-      const hostW = glCanvas.clientWidth || window.innerWidth;
-      const hostH = glCanvas.clientHeight || window.innerHeight;
+      const hostW = cachedHostW;
+      const hostH = cachedHostH;
       const metrics = getFramebufferMetrics(resolutionModeRef.current, hostW, hostH);
       const targetW = metrics.cols;
       const targetH = metrics.rows;
-      glCanvas.style.imageRendering = metrics.isNative ? 'auto' : 'pixelated';
+      const imgRend = metrics.isNative ? 'auto' : 'pixelated';
+      if (imgRend !== lastImgRendering) {
+        glCanvas.style.imageRendering = imgRend;
+        lastImgRendering = imgRend;
+      }
 
       if (glCanvas.width !== targetW || glCanvas.height !== targetH) {
         glCanvas.width = targetW;
@@ -1594,8 +1629,10 @@ export function QuakeFPSMode({
         }
 
         syncTick += dt;
-        if (syncTick > 1.0) {
+        if (syncTick > 1.2 && Math.hypot(player.x - lastSyncedX, player.y - lastSyncedY) > 1.5) {
           syncTick = 0;
+          lastSyncedX = player.x;
+          lastSyncedY = player.y;
           const [lng, lat] = world.localToLngLat(player.x, player.y);
           onSyncCenterRef.current({ lng, lat });
         }
@@ -1737,7 +1774,7 @@ export function QuakeFPSMode({
       gl.drawArrays(gl.TRIANGLES, 0, wCount);
 
       uiTick += dt;
-      if (uiTick > 0.1 && world) {
+      if (uiTick > 0.14 && world) {
         uiTick = 0;
         const [lng, lat] = world.localToLngLat(player.x, player.y);
         let nearestLabel = '';
@@ -1749,16 +1786,23 @@ export function QuakeFPSMode({
             nearestLabel = lbl.name;
           }
         }
-        setHudStats({
-          speedUps: Math.round(horizSpeed * 28),
-          elevM: Math.round(world.baseElev + player.z),
-          heading: Math.round(((player.yaw * 180) / Math.PI + 360) % 360),
-          ammo: player.ammo,
-          buildings: world.buildings.length,
-          lat,
-          lng,
-          place: nearestLabel,
-        });
+        const nextSpeed = Math.round(horizSpeed * 28);
+        const nextElev = Math.round(world.baseElev + player.z);
+        const nextHdg = Math.round(((player.yaw * 180) / Math.PI + 360) % 360);
+        const nextKey = `${nextSpeed}|${nextElev}|${nextHdg}|${player.ammo}|${world.buildings.length}|${lat.toFixed(4)}|${lng.toFixed(4)}|${nearestLabel}`;
+        if (nextKey !== lastHudKey) {
+          lastHudKey = nextKey;
+          setHudStats({
+            speedUps: nextSpeed,
+            elevM: nextElev,
+            heading: nextHdg,
+            ammo: player.ammo,
+            buildings: world.buildings.length,
+            lat,
+            lng,
+            place: nearestLabel,
+          });
+        }
       }
 
       rafId = window.requestAnimationFrame(frame);
@@ -1768,6 +1812,7 @@ export function QuakeFPSMode({
 
     return () => {
       disposed = true;
+      ro.disconnect();
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);

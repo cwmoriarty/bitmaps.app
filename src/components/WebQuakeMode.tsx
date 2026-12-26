@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type maplibregl from 'maplibre-gl';
 import { CRT_RESOLUTIONS, type DisplayMode, type ResolutionMode } from '../types/map';
-import { ensureMapTilesReady, extractOsmWorld, type OsmWorldData } from '../lib/osmWorld';
+import { extractOsmWorld, type OsmWorldData } from '../lib/osmWorld';
 import { compileOsmWorldToQuakeBsp, QUAKE_UNITS_PER_METER } from '../lib/quakeBspCompiler';
 import { buildQuakeBaseVfs } from '../lib/quakeAssetsBuilder';
 
@@ -63,8 +63,7 @@ export function WebQuakeMode({
       setStatus(isReload ? 'Rebuilding Quake 1 BSP around current position...' : 'Compiling OSM + 3DEP DEM into Quake 1 BSP v29...');
       try {
         const c = targetCenter ?? [mountCenterRef.current.lng, mountCenterRef.current.lat];
-        await ensureMapTilesReady(map, c[0], c[1], 16.0);
-        const world = await extractOsmWorld(map, c[0], c[1], { radiusM: 120, gridSize: 64, maxBuildings: 96 });
+        const world = await extractOsmWorld(map, c[0], c[1], { radiusM: 120, gridSize: 64, maxBuildings: 96, targetZoom: 16.0 });
         const compiled = compileOsmWorldToQuakeBsp(world);
         worldRef.current = world;
         const placeName = world.labels.find((l) => l.kind === 'place')?.name || world.labels[0]?.name || 'BITMAPS';
@@ -82,10 +81,15 @@ export function WebQuakeMode({
         if (!isReload || !bootedRef.current) {
           const baseVfs = buildQuakeBaseVfs();
           const vfsPayload: Record<string, ArrayBuffer> = {};
+          const transfer: ArrayBuffer[] = [];
           for (const [k, buf] of Object.entries(baseVfs)) {
-            vfsPayload[k] = buf.slice(0);
+            const copy = buf.slice(0);
+            vfsPayload[k] = copy;
+            transfer.push(copy);
           }
-          vfsPayload['maps/bitmaps.bsp'] = compiled.buffer.slice(0);
+          const bspCopy = compiled.buffer.slice(0);
+          vfsPayload['maps/bitmaps.bsp'] = bspCopy;
+          transfer.push(bspCopy);
           const spec = CRT_RESOLUTIONS.find((r) => r.id === resolutionModeRef.current);
           win.postMessage(
             {
@@ -97,10 +101,16 @@ export function WebQuakeMode({
                 isNative: resolutionModeRef.current === 'native',
               },
             },
-            window.location.origin
+            window.location.origin,
+            transfer
           );
         } else {
-          win.postMessage({ type: 'webquake:reloadBsp', bsp: compiled.buffer.slice(0) }, window.location.origin);
+          const bspCopy = compiled.buffer.slice(0);
+          win.postMessage(
+            { type: 'webquake:reloadBsp', bsp: bspCopy },
+            window.location.origin,
+            [bspCopy]
+          );
         }
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : String(err));

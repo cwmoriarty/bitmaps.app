@@ -3,10 +3,11 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 
 interface OwlFlyHUDProps {
   mapRef: React.MutableRefObject<MapLibreMap | null>;
+  onOpenMenu?: () => void;
   onExit: () => void;
 }
 
-export function OwlFlyHUD({ mapRef, onExit }: OwlFlyHUDProps) {
+export function OwlFlyHUD({ mapRef, onOpenMenu, onExit }: OwlFlyHUDProps) {
   const [cockpitVisible, setCockpitVisible] = useState(true);
   const [nightMode, setNightMode] = useState(false);
   const [rightMfd, setRightMfd] = useState<'MAP' | 'SENSOR'>('MAP');
@@ -269,6 +270,23 @@ export function OwlFlyHUD({ mapRef, onExit }: OwlFlyHUDProps) {
         </svg>
       </div>
 
+      {/* Restore strip when cockpit is hidden via F2 */}
+      {!cockpitVisible && (
+        <div style={{ position: 'fixed', top: 10, right: 10, zIndex: 45, display: 'flex', gap: 4 }}>
+          <button type="button" className="btn btn-sm" onClick={() => setCockpitVisible(true)}>
+            HUD (F2)
+          </button>
+          {onOpenMenu && (
+            <button type="button" className="btn btn-sm" onClick={onOpenMenu}>
+              MENU
+            </button>
+          )}
+          <button type="button" className="btn btn-sm" onClick={onExit}>
+            ESC
+          </button>
+        </div>
+      )}
+
       {/* OWL FLY II Bottom Cockpit Panel (F2 toggles) */}
       {cockpitVisible && (
         <section className="fs-cockpit owl-cockpit" aria-label="OWL FLY II Cockpit">
@@ -278,6 +296,11 @@ export function OwlFlyHUD({ mapRef, onExit }: OwlFlyHUDProps) {
               ←/→ BANK · ↑/↓ YOKE · W/S THR · A AB · N NIGHT · F2 COCKPIT · M MFD
             </span>
             <div style={{ display: 'flex', gap: 4 }}>
+              {onOpenMenu && (
+                <button type="button" className="btn btn-sm" onClick={onOpenMenu}>
+                  MENU
+                </button>
+              )}
               <button type="button" className="btn btn-sm" onClick={() => setNightMode((n) => !n)}>
                 {nightMode ? 'DAY' : 'NIGHT'}
               </button>

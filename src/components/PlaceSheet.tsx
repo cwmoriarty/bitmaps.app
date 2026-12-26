@@ -20,6 +20,9 @@ export function PlaceSheet({
   const appleMapsUrl = `https://maps.apple.com/?ll=${lat.toFixed(6)},${lng.toFixed(6)}&q=${encodeURIComponent(place.name)}`;
   const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat.toFixed(6)},${lng.toFixed(6)}`)}`;
 
+  const coordText = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+  const showSeparateCoords = place.subtitle.trim() !== coordText;
+
   return (
     <section className="floating-panel" aria-label="Place details">
       <div className="panel-header">
@@ -33,9 +36,7 @@ export function PlaceSheet({
       </div>
 
       <div className="panel-body">
-        <div className="muted-text">
-          {lat.toFixed(5)}, {lng.toFixed(5)}
-        </div>
+        {showSeparateCoords && <div className="muted-text">{coordText}</div>}
 
         <div className="action-row">
           <button

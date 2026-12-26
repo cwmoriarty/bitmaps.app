@@ -4,7 +4,6 @@ import { getFramebufferMetrics } from '../lib/mapStyles';
 import type { DisplayMode, ResolutionMode } from '../types/map';
 import { slopeDegreesToCalTopoRgba } from '../lib/elevation';
 import {
-  ensureMapTilesReady,
   extractOsmWorld,
   SURFACE_BUILDING,
   SURFACE_HIGHWAY,
@@ -313,16 +312,50 @@ export function SimCity2000Mode({
       }
       if (!map) return;
       setStatus('Surveying OSM city & 3DEP terrain...');
-      await ensureMapTilesReady(map, lng, lat, 15.2);
       const world = await extractOsmWorld(map, lng, lat, {
         radiusM: 260,
         gridSize: 128,
         maxBuildings: 360,
+        targetZoom: 15.2,
       });
       const city = buildSc2kCity(world);
       cityRef.current = city;
       camRef.current.panX = 0;
       camRef.current.panY = 0;
+      // Render SC2K minimap ONCE per loaded city using a single ImageData putImageData (zero per-pan fillRect storms!)
+      const mm = minimapRef.current;
+      if (mm) {
+        const mctx = mm.getContext('2d');
+        if (mctx) {
+          const N = city.size;
+          const ms = 112;
+          mm.width = ms;
+          mm.height = ms;
+          const img = mctx.createImageData(ms, ms);
+          const u32 = new Uint32Array(img.data.buffer);
+          const isRoadLikeM = (s: number) =>
+            s === SURFACE_ROAD_MINOR || s === SURFACE_ROAD_MAJOR || s === SURFACE_HIGHWAY;
+          for (let py = 0; py < ms; py++) {
+            const ty = Math.min(N - 1, Math.floor((py / ms) * N));
+            const rowOff = py * ms;
+            for (let px = 0; px < ms; px++) {
+              const tx = Math.min(N - 1, Math.floor((px / ms) * N));
+              const idx = ty * N + tx;
+              const s = city.surf[idx];
+              const bId = city.buildingAt[idx];
+              let col = 0xff5ca08f; // open land #8fa05c (ABGR)
+              if (s === SURFACE_WATER) col = 0xffa86e2d;
+              else if (bId > 0) {
+                const z = city.buildings[bId - 1]?.zone;
+                col = z === 'com' ? 0xffd6824d : z === 'ind' ? 0xff48b8d4 : z === 'civic' ? 0xffd8d8d8 : 0xff4ca84c;
+              } else if (isRoadLikeM(s)) col = 0xff3c3838;
+              else if (s === SURFACE_PARK) col = 0xff408c52;
+              u32[rowOff + px] = col;
+            }
+          }
+          mctx.putImageData(img, 0, 0);
+        }
+      }
 
       const minM = Math.round(world.baseElev + (city.minElevLevel - 1) * ELEV_METERS_PER_LEVEL);
       const maxM = Math.round(world.baseElev + (city.maxElevLevel - 1) * ELEV_METERS_PER_LEVEL);
@@ -1128,32 +1161,6 @@ export function SimCity2000Mode({
     }
 
     ctx.restore();
-
-    // Update SC2K minimap
-    const mm = minimapRef.current;
-    if (mm) {
-      const mctx = mm.getContext('2d');
-      if (mctx) {
-        const ms = 112;
-        mm.width = ms;
-        mm.height = ms;
-        const scale = ms / N;
-        for (let ty = 0; ty < N; ty++) {
-          for (let tx = 0; tx < N; tx++) {
-            const s = city.surf[ty * N + tx];
-            const bId = city.buildingAt[ty * N + tx];
-            if (s === SURFACE_WATER) mctx.fillStyle = '#2d6ea8';
-            else if (bId > 0) {
-              const z = city.buildings[bId - 1]?.zone;
-              mctx.fillStyle = z === 'com' ? '#4d82d6' : z === 'ind' ? '#d4b848' : z === 'civic' ? '#d8d8d8' : '#4ca84c';
-            } else if (isRoadLike(s)) mctx.fillStyle = '#38383c';
-            else if (s === SURFACE_PARK) mctx.fillStyle = '#528c40';
-            else mctx.fillStyle = '#8fa05c';
-            mctx.fillRect(Math.floor(tx * scale), Math.floor(ty * scale), Math.ceil(scale), Math.ceil(scale));
-          }
-        }
-      }
-    }
   }, [getIsoProjector, queryInfo, resolutionMode, showContours, xrayMode]);
 
   useEffect(() => {
@@ -1163,7 +1170,7 @@ export function SimCity2000Mode({
     return () => window.removeEventListener('resize', onResize);
   }, [drawCity, renderTick]);
 
-  // Pan, zoom, keyboard, and SC2K tile Query interactions
+  // Pan, zoom, keyboard, and SC2K tile Query interactions (rAF-throttled for smooth 60fps panning)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -1171,6 +1178,14 @@ export function SimCity2000Mode({
     let moved = false;
     let startX = 0;
     let startY = 0;
+    let panRafId = 0;
+    const scheduleDraw = () => {
+      if (panRafId) return;
+      panRafId = window.requestAnimationFrame(() => {
+        panRafId = 0;
+        drawCity();
+      });
+    };
 
     const onDown = (e: MouseEvent) => {
       if (e.button !== 0) return;
@@ -1190,7 +1205,7 @@ export function SimCity2000Mode({
         camRef.current.panY += dy;
         startX = e.clientX;
         startY = e.clientY;
-        drawCity();
+        scheduleDraw();
       }
     };
 
@@ -1267,34 +1282,35 @@ export function SimCity2000Mode({
       const factor = e.deltaY < 0 ? 1.12 : 0.89;
       camRef.current.zoom = Math.max(0.5, Math.min(2.2, camRef.current.zoom * factor));
       setZoomUi(Number(camRef.current.zoom.toFixed(2)));
-      drawCity();
+      scheduleDraw();
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const step = 36;
       if (e.key === 'Escape') {
+        if (document.querySelector('.drawer')) return;
         e.preventDefault();
         e.stopPropagation();
         onExit();
         return;
       }
-      if (e.key === 'ArrowLeft' || e.code === 'KeyA') { e.preventDefault(); e.stopPropagation(); camRef.current.panX += step; drawCity(); }
-      else if (e.key === 'ArrowRight' || e.code === 'KeyD') { e.preventDefault(); e.stopPropagation(); camRef.current.panX -= step; drawCity(); }
-      else if (e.key === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); e.stopPropagation(); camRef.current.panY += step; drawCity(); }
-      else if (e.key === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); e.stopPropagation(); camRef.current.panY -= step; drawCity(); }
+      if (e.key === 'ArrowLeft' || e.code === 'KeyA') { e.preventDefault(); e.stopPropagation(); camRef.current.panX += step; scheduleDraw(); }
+      else if (e.key === 'ArrowRight' || e.code === 'KeyD') { e.preventDefault(); e.stopPropagation(); camRef.current.panX -= step; scheduleDraw(); }
+      else if (e.key === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); e.stopPropagation(); camRef.current.panY += step; scheduleDraw(); }
+      else if (e.key === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); e.stopPropagation(); camRef.current.panY -= step; scheduleDraw(); }
       else if (e.code === 'KeyQ') {
         e.preventDefault();
         e.stopPropagation();
         camRef.current.rot = (camRef.current.rot + 3) & 3;
         setRotDeg(camRef.current.rot * 90);
-        drawCity();
+        scheduleDraw();
       } else if (e.code === 'KeyE') {
         e.preventDefault();
         e.stopPropagation();
         camRef.current.rot = (camRef.current.rot + 1) & 3;
         setRotDeg(camRef.current.rot * 90);
-        drawCity();
+        scheduleDraw();
       }
     };
 
@@ -1304,6 +1320,7 @@ export function SimCity2000Mode({
     canvas.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
+      window.cancelAnimationFrame(panRafId);
       canvas.removeEventListener('mousedown', onDown);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);

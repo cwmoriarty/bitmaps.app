@@ -31,6 +31,19 @@ export default defineConfig({
     __BUILD_SHA__: JSON.stringify(buildMeta.sha),
     __BUILD_UPDATED__: JSON.stringify(buildMeta.updated),
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/maplibre-gl')) return 'vendor-maplibre';
+          if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) return 'vendor-firebase';
+          if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) return 'vendor-react';
+          if (id.includes('node_modules/pmtiles')) return 'vendor-pmtiles';
+          return undefined;
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     VitePWA({
@@ -62,7 +75,7 @@ export default defineConfig({
         skipWaiting: true,
         navigateFallback: null,
         globPatterns: ['**/*.{js,css,svg,png,woff2}'],
-        globIgnores: ['webquake/**'],
+        globIgnores: ['webquake/**', 'assets/vendor-firebase*.js', 'assets/WebQuakeMode*.js', 'assets/QuakeFPSMode*.js', 'assets/DoomMode*.js', 'assets/SimCity2000Mode*.js'],
         runtimeCaching: [
           {
             urlPattern: ({ request }) => request.mode === 'navigate',

@@ -1,5 +1,4 @@
 import maplibregl, { type LayerSpecification, type StyleSpecification } from 'maplibre-gl';
-import { Protocol } from 'pmtiles';
 import { CRT_RESOLUTIONS, type DisplayMode, type MapStylePreset, type ResolutionMode } from '../types/map';
 import type { ColorScheme } from './theme';
 
@@ -7,12 +6,16 @@ const OPENFREEMAP_VECTOR_URL = 'https://tiles.openfreemap.org/planet';
 const OPENFREEMAP_GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
 
 let protocolRegistered = false;
+let protocolPromise: Promise<void> | null = null;
 
 export function ensurePMTilesProtocol(): void {
-  if (protocolRegistered) return;
-  const protocol = new Protocol();
-  maplibregl.addProtocol('pmtiles', protocol.tile);
-  protocolRegistered = true;
+  if (protocolRegistered || protocolPromise) return;
+  protocolPromise = import('pmtiles').then(({ Protocol }) => {
+    if (protocolRegistered) return;
+    const protocol = new Protocol();
+    maplibregl.addProtocol('pmtiles', protocol.tile);
+    protocolRegistered = true;
+  });
 }
 
 export interface Palette {

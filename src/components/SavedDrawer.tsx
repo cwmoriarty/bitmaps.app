@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { isFirebaseConfigured } from '../lib/firebase';
 import type { ColorScheme } from '../lib/theme';
@@ -7,6 +7,8 @@ import {
   DISPLAY_MODE_LABELS,
   DISPLAY_MODES,
   isDraftingPreset,
+  isFlightSimPreset,
+  isInteractiveWorldPreset,
   MAX_RESOLUTION_FOR_DISPLAY,
   type DisplayMode,
   type MapStylePreset,
@@ -28,6 +30,7 @@ interface SavedDrawerProps {
   displayMode: DisplayMode;
   resolutionMode: ResolutionMode;
   ansiMode: boolean;
+  crtScanlines: boolean;
   showTrainStations: boolean;
   showSlopeShading: boolean;
   showContours: boolean;
@@ -43,6 +46,7 @@ interface SavedDrawerProps {
   onChangeDisplayMode: (mode: DisplayMode) => void;
   onChangeResolutionMode: (mode: ResolutionMode) => void;
   onToggleAnsiMode: () => void;
+  onToggleCrtScanlines: () => void;
   onToggleTrainStations: () => void;
   onToggleSlopeShading: () => void;
   onToggleContours: () => void;
@@ -58,13 +62,13 @@ function tagIcon(tag: SavedPlaceTag) {
 }
 
 const SUITE_TITLES: Record<MapStylePreset, string> = {
-  tiger: 'BITMAPS // TIGER 90',
-  topo: 'BITMAPS // TOPO 3DEP',
+  tiger: 'Display Properties — TIGER 90',
+  topo: 'Display Properties — TOPO 3DEP',
   encarta98: 'ENCARTA 98 ATLAS',
   arcinfo: 'ARC/INFO X11',
   webmaps2005: 'WEB MAPS 2005',
   streetatlas: 'CD-ROM ATLAS 95',
-  atlas86: '8-BIT HOME ATLAS 86',
+  atlas86: '8-BIT ATLAS 86',
   indash99: 'IN-DASH GPS 99',
   parchment: 'TABULA // PARCHMENT',
   watercolor: 'INK & WATERCOLOR',
@@ -83,6 +87,8 @@ const SUITE_TITLES: Record<MapStylePreset, string> = {
   pmtiles: 'BITMAPS // PMTILES',
 };
 
+type DrawerTab = 'modes' | 'display' | 'places';
+
 export function SavedDrawer({
   open,
   user,
@@ -92,6 +98,7 @@ export function SavedDrawer({
   displayMode,
   resolutionMode,
   ansiMode,
+  crtScanlines,
   showTrainStations,
   showSlopeShading,
   showContours,
@@ -107,22 +114,26 @@ export function SavedDrawer({
   onChangeDisplayMode,
   onChangeResolutionMode,
   onToggleAnsiMode,
+  onToggleCrtScanlines,
   onToggleTrainStations,
   onToggleSlopeShading,
   onToggleContours,
   onChangePmtilesUrl,
   onToggleColorScheme,
 }: SavedDrawerProps) {
+  const [activeTab, setActiveTab] = useState<DrawerTab>('modes');
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         onClose();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [open, onClose]);
 
   if (!open) return null;
@@ -131,11 +142,14 @@ export function SavedDrawer({
     stylePreset === 'webmaps2005' && (displayMode === 'vga' || displayMode === 'svga');
   const isBasic = stylePreset === 'basic' && (displayMode === 'vga' || displayMode === 'svga');
   const isDrafting = isDraftingPreset(stylePreset);
+  const isSimOrGame = isFlightSimPreset(stylePreset) || isInteractiveWorldPreset(stylePreset);
+  const hasPlacesTab = isFirebaseConfigured || savedPlaces.length > 0 || recentSearches.length > 0;
+  const effectiveTab: DrawerTab = activeTab === 'places' && !hasPlacesTab ? 'modes' : activeTab;
 
   return (
     <>
       <div className="drawer-backdrop" onClick={onClose} aria-hidden="true" />
-      <aside className="drawer" aria-label="Saved places and settings">
+      <aside className="drawer win95-props-dialog" aria-label="Display Properties">
         <div className="drawer-header">
           <div className="brand-mark">
             {isWebMaps2005 ? (
@@ -147,295 +161,353 @@ export function SavedDrawer({
               </>
             )}
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close drawer">
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
             <PixelIcon name="close" size={16} />
           </button>
         </div>
 
-        <div className="drawer-body">
-          {/* Account (only when Firebase auth is configured) */}
-          {isFirebaseConfigured && (
-            <div>
-              <p className="section-label">Account</p>
-              {user ? (
-                <div className="list-card">
-                  <div className="list-row">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                      <PixelIcon name="user" size={16} color="var(--accent)" />
-                      <div style={{ minWidth: 0 }}>
+        {/* Classic Windows 95 Display Properties property-sheet tabs */}
+        <div className="props-tab-strip" role="tablist" aria-label="Settings">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={effectiveTab === 'modes'}
+            className={`props-tab ${effectiveTab === 'modes' ? 'active' : ''}`}
+            onClick={() => setActiveTab('modes')}
+          >
+            Modes
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={effectiveTab === 'display'}
+            className={`props-tab ${effectiveTab === 'display' ? 'active' : ''}`}
+            onClick={() => setActiveTab('display')}
+          >
+            Display
+          </button>
+          {hasPlacesTab && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveTab === 'places'}
+              className={`props-tab ${effectiveTab === 'places' ? 'active' : ''}`}
+              onClick={() => setActiveTab('places')}
+            >
+              Places
+            </button>
+          )}
+        </div>
+
+        <div className="drawer-body props-sheet-body">
+          {effectiveTab === 'modes' && (
+            <>
+              <fieldset className="props-group">
+                <legend className="props-legend">Cartography</legend>
+                <div className="pill-group">
+                  {(
+                    [
+                      ['tiger', 'TIGER'],
+                      ['topo', 'TOPO 3DEP'],
+                      ['encarta98', 'ENCARTA 98'],
+                      ['arcinfo', 'ARC/INFO'],
+                      ['webmaps2005', 'WEB MAPS 05'],
+                      ['streetatlas', 'ATLAS 95'],
+                      ['atlas86', '8-BIT ATLAS'],
+                      ['indash99', 'GPS 99'],
+                      ['basic', 'BASIC PRINT'],
+                      ['pmtiles', 'R2 PMTILES'],
+                    ] as const
+                  ).map(([preset, label], idx) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
+                      onClick={() => onChangeStylePreset(preset)}
+                    >
+                      {isBasic ? `${(idx + 1) * 10} ${label}` : label}
+                    </button>
+                  ))}
+                </div>
+                {stylePreset === 'pmtiles' && (
+                  <div style={{ marginTop: 8 }}>
+                    <input
+                      className="text-input"
+                      type="url"
+                      value={pmtilesUrl}
+                      onChange={(e) => onChangePmtilesUrl(e.target.value)}
+                      placeholder="https://tiles.bitmaps.app/planet.pmtiles"
+                      aria-label="PMTiles URL"
+                    />
+                  </div>
+                )}
+              </fieldset>
+
+              <fieldset className="props-group">
+                <legend className="props-legend">Drafting</legend>
+                <div className="pill-group">
+                  {(
+                    [
+                      ['parchment', 'PARCHMENT'],
+                      ['watercolor', 'WATERCOLOR'],
+                      ['blueprint', 'BLUEPRINT'],
+                      ['woodcut', 'WOODCUT'],
+                    ] as const
+                  ).map(([preset, label], idx) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
+                      onClick={() => onChangeStylePreset(preset)}
+                    >
+                      {isBasic ? `${110 + idx * 10} ${label}` : label}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+
+              <fieldset className="props-group">
+                <legend className="props-legend">Games</legend>
+                <div className="pill-group">
+                  {(
+                    [
+                      ['quake1', 'QUAKE 1'],
+                      ['quakefps', 'QUAKE FPS'],
+                      ['doom1', 'DOOM 1'],
+                      ['simcity2000', 'SIMCITY 2000'],
+                      ['flightsim', 'FLIGHT SIM'],
+                      ['battlehawks', 'BATTLEHAWKS'],
+                      ['f15', 'F-15 SE III'],
+                      ['falcon4', 'FALCON 4.0'],
+                      ['owlfly2', 'OWL FLY II'],
+                    ] as const
+                  ).map(([preset, label]) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
+                      onClick={() => {
+                        onChangeStylePreset(preset);
+                        onClose();
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+            </>
+          )}
+
+          {effectiveTab === 'display' && (
+            <>
+              {!isDrafting && (
+                <>
+                  <fieldset className="props-group">
+                    <legend className="props-legend">Adapter</legend>
+                    <div className="adapter-tabs">
+                      {DISPLAY_MODES.map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className={`mode-tab ${displayMode === mode ? 'active' : ''}`}
+                          onClick={() => onChangeDisplayMode(mode)}
+                          title={`${DISPLAY_MODE_LABELS[mode]} (${MAX_RESOLUTION_FOR_DISPLAY[mode]})`}
+                        >
+                          {DISPLAY_MODE_LABELS[mode]}
+                        </button>
+                      ))}
+                    </div>
+                  </fieldset>
+
+                  <fieldset className="props-group">
+                    <legend className="props-legend">Resolution</legend>
+                    <div className="pill-group">
+                      {CRT_RESOLUTIONS.map((res) => (
+                        <button
+                          key={res.id}
+                          type="button"
+                          className={`mode-tab ${resolutionMode === res.id ? 'active' : ''}`}
+                          onClick={() => onChangeResolutionMode(res.id)}
+                        >
+                          {res.label}
+                        </button>
+                      ))}
+                    </div>
+                  </fieldset>
+                </>
+              )}
+
+              <fieldset className="props-group">
+                <legend className="props-legend">Render</legend>
+                <div className="props-checks">
+                  <label className="vintage-check">
+                    <input
+                      type="checkbox"
+                      checked={crtScanlines}
+                      onChange={onToggleCrtScanlines}
+                    />
+                    <span className="vintage-check-box" aria-hidden="true" />
+                    <span>CRT scanlines</span>
+                  </label>
+                  {!isSimOrGame && (
+                    <>
+                      <label className="vintage-check">
+                        <input
+                          type="checkbox"
+                          checked={showTrainStations}
+                          onChange={onToggleTrainStations}
+                        />
+                        <span className="vintage-check-box" aria-hidden="true" />
+                        <span>Major stations</span>
+                      </label>
+                      <label className="vintage-check">
+                        <input
+                          type="checkbox"
+                          checked={showSlopeShading}
+                          onChange={onToggleSlopeShading}
+                        />
+                        <span className="vintage-check-box" aria-hidden="true" />
+                        <span>Slope shading</span>
+                      </label>
+                      <label className="vintage-check">
+                        <input
+                          type="checkbox"
+                          checked={showContours}
+                          onChange={onToggleContours}
+                        />
+                        <span className="vintage-check-box" aria-hidden="true" />
+                        <span>Contours</span>
+                      </label>
+                      {!isDrafting && (
+                        <label className="vintage-check">
+                          <input
+                            type="checkbox"
+                            checked={ansiMode}
+                            onChange={onToggleAnsiMode}
+                          />
+                          <span className="vintage-check-box" aria-hidden="true" />
+                          <span>ANSI art</span>
+                        </label>
+                      )}
+                    </>
+                  )}
+                  <label className="vintage-check">
+                    <input
+                      type="checkbox"
+                      checked={colorScheme === 'dark'}
+                      onChange={onToggleColorScheme}
+                    />
+                    <span className="vintage-check-box" aria-hidden="true" />
+                    <span>Dark theme</span>
+                  </label>
+                </div>
+              </fieldset>
+            </>
+          )}
+
+          {effectiveTab === 'places' && hasPlacesTab && (
+            <>
+              {isFirebaseConfigured && (
+                <fieldset className="props-group">
+                  <legend className="props-legend">Account</legend>
+                  {user ? (
+                    <div className="list-row">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                        <PixelIcon name="user" size={16} color="var(--accent)" />
                         <div className="result-title" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {user.isAnonymous ? 'Guest' : user.displayName || user.email || 'Signed in'}
                         </div>
                       </div>
-                    </div>
-                    <button type="button" className="btn btn-sm" onClick={onSignOut}>
-                      <PixelIcon name="logout" size={16} />
-                      Sign out
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="action-row">
-                  <button type="button" className="btn btn-primary btn-sm" onClick={onSignIn}>
-                    <PixelIcon name="login" size={16} />
-                    Sign in
-                  </button>
-                  <button type="button" className="btn btn-sm" onClick={onSignInGuest}>
-                    Guest
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Emulator Mode & Display Hardware */}
-          <div>
-            <p className="section-label">Cartography</p>
-            <div className="pill-group">
-              {(
-                [
-                  ['tiger', 'TIGER'],
-                  ['topo', 'TOPO 3DEP'],
-                  ['encarta98', 'ENCARTA 98'],
-                  ['arcinfo', 'ARC/INFO'],
-                  ['webmaps2005', 'WEB MAPS 05'],
-                  ['streetatlas', 'STREET ATLAS 95'],
-                  ['atlas86', '8-BIT ATLAS 86'],
-                  ['indash99', 'IN-DASH GPS 99'],
-                  ['basic', 'BASIC PRINT'],
-                  ['pmtiles', 'R2 PMTILES'],
-                ] as const
-              ).map(([preset, label], idx) => (
-                <button
-                  key={preset}
-                  type="button"
-                  className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
-                  onClick={() => onChangeStylePreset(preset)}
-                >
-                  {isBasic ? `${(idx + 1) * 10} ${label}` : label}
-                </button>
-              ))}
-            </div>
-
-            <p className="section-label" style={{ marginTop: 12 }}>
-              Drafting
-            </p>
-            <div className="pill-group">
-              {(
-                [
-                  ['parchment', 'QUILL & PARCHMENT'],
-                  ['watercolor', 'INK & WATERCOLOR'],
-                  ['blueprint', 'BLUEPRINT'],
-                  ['woodcut', 'WOODCUT'],
-                ] as const
-              ).map(([preset, label], idx) => (
-                <button
-                  key={preset}
-                  type="button"
-                  className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
-                  onClick={() => onChangeStylePreset(preset)}
-                >
-                  {isBasic ? `${110 + idx * 10} ${label}` : label}
-                </button>
-              ))}
-            </div>
-
-            <p className="section-label" style={{ marginTop: 12 }}>
-              Games
-            </p>
-            <div className="pill-group">
-              {(
-                [
-                  ['quakefps', 'QUAKE FPS'],
-                  ['quake1', 'QUAKE 1'],
-                  ['doom1', 'DOOM 1'],
-                  ['simcity2000', 'SIMCITY 2000'],
-                  ['flightsim', 'MS FLIGHT SIM'],
-                  ['battlehawks', 'BATTLEHAWKS 42'],
-                  ['f15', 'F-15 SE III'],
-                  ['falcon4', 'FALCON 4.0'],
-                  ['owlfly2', 'OWL FLY II'],
-                ] as const
-              ).map(([preset, label]) => (
-                <button
-                  key={preset}
-                  type="button"
-                  className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
-                  onClick={() => {
-                    onChangeStylePreset(preset);
-                    onClose();
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {stylePreset === 'pmtiles' && (
-              <div style={{ marginTop: 8 }}>
-                <input
-                  className="text-input"
-                  type="url"
-                  value={pmtilesUrl}
-                  onChange={(e) => onChangePmtilesUrl(e.target.value)}
-                  placeholder="https://tiles.bitmaps.app/planet.pmtiles"
-                  aria-label="PMTiles URL"
-                />
-              </div>
-            )}
-
-            {!isDrafting && (
-              <>
-                <p className="section-label" style={{ marginTop: 12 }}>
-                  Adapter
-                </p>
-                <div className="adapter-tabs">
-                  {DISPLAY_MODES.map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      className={`mode-tab ${displayMode === mode ? 'active' : ''}`}
-                      onClick={() => onChangeDisplayMode(mode)}
-                      title={`${DISPLAY_MODE_LABELS[mode]} (defaults to ${MAX_RESOLUTION_FOR_DISPLAY[mode]})`}
-                    >
-                      {DISPLAY_MODE_LABELS[mode]}
-                    </button>
-                  ))}
-                </div>
-
-                <p className="section-label" style={{ marginTop: 12 }}>
-                  Resolution
-                </p>
-                <div className="pill-group">
-                  {CRT_RESOLUTIONS.map((res) => {
-                    const nativeTitle =
-                      res.id === 'native' && typeof window !== 'undefined'
-                        ? `Native 1:1 display pixels (${Math.round(window.innerWidth * (window.devicePixelRatio || 1))}×${Math.round(window.innerHeight * (window.devicePixelRatio || 1))} @ ${Number((window.devicePixelRatio || 1).toFixed(2))}x)`
-                        : undefined;
-                    return (
-                      <button
-                        key={res.id}
-                        type="button"
-                        className={`mode-tab ${resolutionMode === res.id ? 'active' : ''}`}
-                        onClick={() => onChangeResolutionMode(res.id)}
-                        title={nativeTitle}
-                      >
-                        {res.label}
+                      <button type="button" className="btn btn-sm" onClick={onSignOut}>
+                        <PixelIcon name="logout" size={16} />
+                        Sign out
                       </button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-
-            <p className="section-label" style={{ marginTop: 12 }}>
-              Render
-            </p>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className={`btn btn-sm ${showTrainStations ? 'btn-primary' : ''}`}
-                onClick={onToggleTrainStations}
-                title="Show or hide major intercity and commuter rail stations"
-              >
-                STATIONS: {showTrainStations ? 'ON' : 'OFF'}
-              </button>
-              <button
-                type="button"
-                className={`btn btn-sm ${showSlopeShading ? 'btn-primary' : ''}`}
-                onClick={onToggleSlopeShading}
-                title="CalTopo-style 27–51°+ slope angle shading from Terrarium 3DEP DEM"
-              >
-                SLOPE: {showSlopeShading ? 'ON' : 'OFF'}
-              </button>
-              <button
-                type="button"
-                className={`btn btn-sm ${showContours ? 'btn-primary' : ''}`}
-                onClick={onToggleContours}
-                title="Elevation contour lines from Terrarium 3DEP DEM"
-              >
-                CONTOURS: {showContours ? 'ON' : 'OFF'}
-              </button>
-              {!isDrafting && (
-                <button
-                  type="button"
-                  className={`btn btn-sm ${ansiMode ? 'btn-primary' : ''}`}
-                  onClick={onToggleAnsiMode}
-                >
-                  ANSI ART: {ansiMode ? 'ON' : 'OFF'}
-                </button>
+                    </div>
+                  ) : (
+                    <div className="action-row">
+                      <button type="button" className="btn btn-primary btn-sm" onClick={onSignIn}>
+                        <PixelIcon name="login" size={16} />
+                        Sign in
+                      </button>
+                      <button type="button" className="btn btn-sm" onClick={onSignInGuest}>
+                        Guest
+                      </button>
+                    </div>
+                  )}
+                </fieldset>
               )}
-              <button type="button" className="btn btn-sm" onClick={onToggleColorScheme}>
-                <PixelIcon name={colorScheme === 'dark' ? 'sun' : 'moon'} size={16} />
-                {colorScheme === 'dark' ? 'Light' : 'Dark'}
-              </button>
-            </div>
-          </div>
 
-          {/* Saved places (only when items exist) */}
-          {savedPlaces.length > 0 && (
-            <div>
-              <p className="section-label">Saved ({savedPlaces.length})</p>
-              <div className="list-card">
-                {savedPlaces.map((place) => (
-                  <div key={place.id} className="list-row">
-                    <button
-                      type="button"
-                      className="list-row-btn"
-                      onClick={() => {
-                        onSelectPlace(place);
-                        onClose();
-                      }}
-                    >
-                      {tagIcon(place.tag)}
-                      <div style={{ minWidth: 0 }}>
-                        <div className="result-title">{place.name}</div>
-                        <div className="result-sub">{place.subtitle}</div>
+              {savedPlaces.length > 0 && (
+                <fieldset className="props-group">
+                  <legend className="props-legend">Saved ({savedPlaces.length})</legend>
+                  <div className="list-card">
+                    {savedPlaces.map((place) => (
+                      <div key={place.id} className="list-row">
+                        <button
+                          type="button"
+                          className="list-row-btn"
+                          onClick={() => {
+                            onSelectPlace(place);
+                            onClose();
+                          }}
+                        >
+                          {tagIcon(place.tag)}
+                          <div style={{ minWidth: 0 }}>
+                            <div className="result-title">{place.name}</div>
+                            <div className="result-sub">{place.subtitle}</div>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          onClick={() => onDeleteSavedPlace(place.id)}
+                          aria-label={`Remove ${place.name}`}
+                          style={{ width: 32, height: 32 }}
+                        >
+                          <PixelIcon name="trash" size={16} />
+                        </button>
                       </div>
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      onClick={() => onDeleteSavedPlace(place.id)}
-                      aria-label={`Remove ${place.name}`}
-                      style={{ width: 32, height: 32 }}
-                    >
-                      <PixelIcon name="trash" size={16} />
-                    </button>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </div>
-          )}
+                </fieldset>
+              )}
 
-          {/* Recent searches (only when items exist) */}
-          {recentSearches.length > 0 && (
-            <div>
-              <p className="section-label">Recent</p>
-              <div className="list-card">
-                {recentSearches.map((item) => (
-                  <div key={item.id} className="list-row">
-                    <button
-                      type="button"
-                      className="list-row-btn"
-                      onClick={() => {
-                        if (item.place) {
-                          onSelectPlace(item.place);
-                          onClose();
-                        }
-                      }}
-                    >
-                      <PixelIcon name="clock" size={16} color="var(--text-muted)" />
-                      <div style={{ minWidth: 0 }}>
-                        <div className="result-title">{item.place?.name || item.query}</div>
-                        {item.place && <div className="result-sub">{item.place.subtitle}</div>}
+              {recentSearches.length > 0 && (
+                <fieldset className="props-group">
+                  <legend className="props-legend">Recent</legend>
+                  <div className="list-card">
+                    {recentSearches.map((item) => (
+                      <div key={item.id} className="list-row">
+                        <button
+                          type="button"
+                          className="list-row-btn"
+                          onClick={() => {
+                            if (item.place) {
+                              onSelectPlace(item.place);
+                              onClose();
+                            }
+                          }}
+                        >
+                          <PixelIcon name="clock" size={16} color="var(--text-muted)" />
+                          <div style={{ minWidth: 0 }}>
+                            <div className="result-title">{item.place?.name || item.query}</div>
+                            {item.place && <div className="result-sub">{item.place.subtitle}</div>}
+                          </div>
+                        </button>
                       </div>
-                    </button>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </div>
+                </fieldset>
+              )}
+            </>
           )}
+        </div>
+
+        <div className="props-footer">
+          <button type="button" className="btn btn-primary btn-sm props-ok-btn" onClick={onClose}>
+            OK
+          </button>
         </div>
       </aside>
     </>

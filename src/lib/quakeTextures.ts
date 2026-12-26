@@ -75,23 +75,45 @@ export function buildQuakeStylePalette(): Uint8Array {
  * Builds a Quake 1 / Doom 1 style 64-level shading colormap (64 * 256 bytes).
  * Fullbright entries (224..255) remain glowing even in total darkness.
  */
-export function buildQuakeColormap(palette: Uint8Array): Uint8Array {
-  const map = new Uint8Array(64 * 256);
-  const nearest = (r: number, g: number, b: number, maxIdx: number): number => {
-    let best = 0;
-    let bestD = Infinity;
-    for (let i = 0; i < maxIdx; i++) {
-      const dr = r - palette[i * 3];
-      const dg = g - palette[i * 3 + 1];
-      const db = b - palette[i * 3 + 2];
-      const d = dr * dr + dg * dg + db * db;
-      if (d < bestD) {
-        bestD = d;
-        best = i;
+const paletteLut224Cache = new WeakMap<Uint8Array, Uint8Array>();
+const paletteLut256Cache = new WeakMap<Uint8Array, Uint8Array>();
+
+function getPaletteRgb555Lut(palette: Uint8Array, limit: 224 | 256): Uint8Array {
+  const cache = limit === 256 ? paletteLut256Cache : paletteLut224Cache;
+  const hit = cache.get(palette);
+  if (hit) return hit;
+  const lut = new Uint8Array(32768);
+  for (let r5 = 0; r5 < 32; r5++) {
+    const r = (r5 << 3) | (r5 >> 2);
+    for (let g5 = 0; g5 < 32; g5++) {
+      const g = (g5 << 3) | (g5 >> 2);
+      const rgOff = (r5 << 10) | (g5 << 5);
+      for (let b5 = 0; b5 < 32; b5++) {
+        const b = (b5 << 3) | (b5 >> 2);
+        let best = 0;
+        let bestD = 1e9;
+        for (let i = 0; i < limit; i++) {
+          const p = i * 3;
+          const dr = r - palette[p];
+          const dg = g - palette[p + 1];
+          const db = b - palette[p + 2];
+          const d = dr * dr + dg * dg + db * db;
+          if (d < bestD) {
+            bestD = d;
+            best = i;
+          }
+        }
+        lut[rgOff | b5] = best;
       }
     }
-    return best;
-  };
+  }
+  cache.set(palette, lut);
+  return lut;
+}
+
+export function buildQuakeColormap(palette: Uint8Array): Uint8Array {
+  const map = new Uint8Array(64 * 256);
+  const lut224 = getPaletteRgb555Lut(palette, 224);
 
   for (let level = 0; level < 64; level++) {
     // Quake colormap: level 0 = brightest (2x), level 32 = normal (1x), level 63 = near-black
@@ -105,7 +127,7 @@ export function buildQuakeColormap(palette: Uint8Array): Uint8Array {
       const r = clampByte(palette[i * 3] * scale);
       const g = clampByte(palette[i * 3 + 1] * scale);
       const b = clampByte(palette[i * 3 + 2] * scale);
-      map[rowOff + i] = nearest(r, g, b, 224);
+      map[rowOff + i] = lut224[((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)];
     }
   }
   return map;
@@ -118,28 +140,16 @@ export function quantizeRgbaToPalette(
 ): Uint8Array {
   const count = rgba.length >> 2;
   const out = new Uint8Array(count);
+  const lut224 = getPaletteRgb555Lut(palette, 224);
+  const lut256 = allowFullbright ? getPaletteRgb555Lut(palette, 256) : lut224;
   for (let p = 0; p < count; p++) {
     const off = p << 2;
     const r = rgba[off];
     const g = rgba[off + 1];
     const b = rgba[off + 2];
-    // Only allow fullbright palette indices (224..255) on genuinely bright/emissive pixels
-    // so dark stone mortar/frames never accidentally map to low-luminance fullbright entries
     const isEmissive = allowFullbright && ((r >= 170 && r - b >= 45) || Math.max(r, g, b) >= 210);
-    const limit = isEmissive ? 256 : 224;
-    let best = 0;
-    let bestD = Infinity;
-    for (let i = 0; i < limit; i++) {
-      const dr = r - palette[i * 3];
-      const dg = g - palette[i * 3 + 1];
-      const db = b - palette[i * 3 + 2];
-      const d = dr * dr + dg * dg + db * db;
-      if (d < bestD) {
-        bestD = d;
-        best = i;
-      }
-    }
-    out[p] = best;
+    const idx = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+    out[p] = isEmissive ? lut256[idx] : lut224[idx];
   }
   return out;
 }

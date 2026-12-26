@@ -96,12 +96,60 @@ export function NavigationPanel({
     }, 280);
   }
 
+  function submitFieldOnEnter(field: 'origin' | 'dest', text: string) {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const coordMatch = trimmed.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
+    if (coordMatch) {
+      const lat = Number.parseFloat(coordMatch[1]);
+      const lng = Number.parseFloat(coordMatch[2]);
+      if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+        const place: Place = {
+          id: `coord-${lat.toFixed(5)}-${lng.toFixed(5)}`,
+          name: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+          subtitle: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+          coords: { lat, lng },
+        };
+        if (field === 'origin') {
+          onChangeOrigin(place);
+          setOriginText(place.name);
+        } else {
+          onChangeDestination(place);
+          setDestText(place.name);
+        }
+        setEditingField(null);
+        setSuggestions(null);
+        return;
+      }
+    }
+    if (suggestions && suggestions.field === field && suggestions.items.length > 0) {
+      const first = suggestions.items[0];
+      if (field === 'origin') {
+        onChangeOrigin(first);
+        setOriginText(first.name);
+      } else {
+        onChangeDestination(first);
+        setDestText(first.name);
+      }
+      setEditingField(null);
+      setSuggestions(null);
+    }
+  }
+
   return (
-    <section className="floating-panel" aria-label="Route planner">
+    <section
+      className="floating-panel"
+      aria-label="Route planner"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && suggestions) {
+          e.stopPropagation();
+          setSuggestions(null);
+        }
+      }}
+    >
       <div className="panel-header">
         <div>
           <h2 className="panel-title">Directions</h2>
-          <p className="panel-sub">Turn-by-turn routing</p>
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
           <button
@@ -132,6 +180,13 @@ export function NavigationPanel({
               type="text"
               value={displayOrigin}
               onChange={(e) => handleSearch('origin', e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  submitFieldOnEnter('origin', displayOrigin);
+                }
+              }}
               placeholder="Origin (Current location)"
               aria-label="Origin"
             />
@@ -145,7 +200,7 @@ export function NavigationPanel({
               }}
               title="Use current GPS location"
               aria-label="Use current GPS location"
-              style={{ width: 28, height: 28 }}
+              style={{ width: 24, height: 24 }}
             >
               <PixelIcon name="locate" size={16} />
             </button>
@@ -156,6 +211,13 @@ export function NavigationPanel({
               type="text"
               value={displayDest}
               onChange={(e) => handleSearch('dest', e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  submitFieldOnEnter('dest', displayDest);
+                }
+              }}
               placeholder="Destination"
               aria-label="Destination"
             />
@@ -193,6 +255,8 @@ export function NavigationPanel({
         <div className="mode-tabs" role="tablist" aria-label="Travel mode">
           <button
             type="button"
+            role="tab"
+            aria-selected={mode === 'driving'}
             className={`mode-tab ${mode === 'driving' ? 'active' : ''}`}
             onClick={() => onChangeMode('driving')}
           >
@@ -201,6 +265,8 @@ export function NavigationPanel({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={mode === 'cycling'}
             className={`mode-tab ${mode === 'cycling' ? 'active' : ''}`}
             onClick={() => onChangeMode('cycling')}
           >
@@ -209,6 +275,8 @@ export function NavigationPanel({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={mode === 'walking'}
             className={`mode-tab ${mode === 'walking' ? 'active' : ''}`}
             onClick={() => onChangeMode('walking')}
           >

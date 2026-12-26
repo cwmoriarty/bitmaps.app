@@ -167,7 +167,10 @@ function clampInt16(v: number): number {
   return r < -32767 ? -32767 : r > 32767 ? 32767 : r;
 }
 
+let cachedMipTextureLump: Uint8Array | null = null;
+
 function buildMipTextureLump(textures: ProceduralTexture[], palette: Uint8Array): Uint8Array {
+  if (cachedMipTextureLump) return cachedMipTextureLump;
   const count = textures.length;
   const headerSize = 4 + count * 4;
   const mipBlocks: Uint8Array[] = [];
@@ -278,6 +281,7 @@ function buildMipTextureLump(textures: ProceduralTexture[], palette: Uint8Array)
     view.setUint32(4 + i * 4, offsets[i], true);
     lump.set(mipBlocks[i], offsets[i]);
   }
+  cachedMipTextureLump = lump;
   return lump;
 }
 
@@ -449,33 +453,63 @@ export function compileOsmWorldToQuakeBsp(world: OsmWorldData): CompiledQuakeBsp
     return g;
   };
 
-  // Ray-AABB shadow test against all solid buildings (skipping self-hits within 4u)
+  // 2D DDA ray-AABB shadow test through boxGrid (visits ~2-5 local boxes instead of scanning all 64!)
+  const sunInvX = Math.abs(sunDir[0]) > 1e-5 ? 1 / sunDir[0] : 1e9;
+  const sunInvY = Math.abs(sunDir[1]) > 1e-5 ? 1 / sunDir[1] : 1e9;
+  const sunInvZ = Math.abs(sunDir[2]) > 1e-5 ? 1 / sunDir[2] : 1e9;
+  const ddaStepX = sunDir[0] < 0 ? -1 : 1;
+  const ddaStepY = sunDir[1] < 0 ? -1 : 1;
+  const ddaDeltaX = Math.abs(BOX_CELL_SPAN * sunInvX);
+  const ddaDeltaY = Math.abs(BOX_CELL_SPAN * sunInvY);
+  const testedStamp = new Uint32Array(MAX_BUILDINGS + 4);
+  let rayStamp = 1;
+
   const isSunBlocked = (px: number, py: number, pz: number): boolean => {
-    const invX = Math.abs(sunDir[0]) > 1e-5 ? 1 / sunDir[0] : 1e9;
-    const invY = Math.abs(sunDir[1]) > 1e-5 ? 1 / sunDir[1] : 1e9;
-    const invZ = Math.abs(sunDir[2]) > 1e-5 ? 1 / sunDir[2] : 1e9;
-    for (let i = 0; i < buildingBoxes.length; i++) {
-      const b = buildingBoxes[i];
-      if (pz >= b.topZ) continue;
-      // Fast directional half-space rejection before slab divisions (sunDir has negative X and Y)
-      if (sunDir[0] < 0 && b.minX > px - 4) continue;
-      if (sunDir[1] < 0 && b.minY > py - 4) continue;
-      let tmin = (b.minX - px) * invX;
-      let tmax = (b.maxX - px) * invX;
-      if (tmin > tmax) { const tmp = tmin; tmin = tmax; tmax = tmp; }
-      let tymin = (b.minY - py) * invY;
-      let tymax = (b.maxY - py) * invY;
-      if (tymin > tymax) { const tmp = tymin; tymin = tymax; tymax = tmp; }
-      if (tmin > tymax || tymin > tmax) continue;
-      if (tymin > tmin) tmin = tymin;
-      if (tymax < tmax) tmax = tymax;
-      let tzmin = (b.baseZ - pz) * invZ;
-      let tzmax = (b.topZ - pz) * invZ;
-      if (tzmin > tzmax) { const tmp = tzmin; tzmin = tzmax; tzmax = tmp; }
-      if (tmin > tzmax || tzmin > tmax) continue;
-      if (tzmin > tmin) tmin = tzmin;
-      if (tzmax < tmax) tmax = tzmax;
-      if (tmax > 4 && tmin < 3600) return true;
+    const g = ensureBoxGrid();
+    let gx = Math.max(0, Math.min(BOX_GRID_DIM - 1, Math.floor((px + HALF_QU) / BOX_CELL_SPAN)));
+    let gy = Math.max(0, Math.min(BOX_GRID_DIM - 1, Math.floor((py + HALF_QU) / BOX_CELL_SPAN)));
+    const nextEdgeX = -HALF_QU + (gx + (ddaStepX > 0 ? 1 : 0)) * BOX_CELL_SPAN;
+    const nextEdgeY = -HALF_QU + (gy + (ddaStepY > 0 ? 1 : 0)) * BOX_CELL_SPAN;
+    let tMaxX = (nextEdgeX - px) * sunInvX;
+    let tMaxY = (nextEdgeY - py) * sunInvY;
+    const stamp = ++rayStamp;
+
+    for (let step = 0; step < BOX_GRID_DIM * 2; step++) {
+      const cell = g[gy * BOX_GRID_DIM + gx];
+      for (let ci = 0; ci < cell.length; ci++) {
+        const bi = cell[ci];
+        if (testedStamp[bi] === stamp) continue;
+        testedStamp[bi] = stamp;
+        const b = buildingBoxes[bi];
+        if (pz >= b.topZ) continue;
+        let tmin = (b.minX - px) * sunInvX;
+        let tmax = (b.maxX - px) * sunInvX;
+        if (tmin > tmax) { const tmp = tmin; tmin = tmax; tmax = tmp; }
+        let tymin = (b.minY - py) * sunInvY;
+        let tymax = (b.maxY - py) * sunInvY;
+        if (tymin > tymax) { const tmp = tymin; tymin = tymax; tymax = tmp; }
+        if (tmin > tymax || tymin > tmax) continue;
+        if (tymin > tmin) tmin = tymin;
+        if (tymax < tmax) tmax = tymax;
+        let tzmin = (b.baseZ - pz) * sunInvZ;
+        let tzmax = (b.topZ - pz) * sunInvZ;
+        if (tzmin > tzmax) { const tmp = tzmin; tzmin = tzmax; tzmax = tmp; }
+        if (tmin > tzmax || tzmin > tmax) continue;
+        if (tzmin > tmin) tmin = tzmin;
+        if (tzmax < tmax) tmax = tzmax;
+        if (tmax > 4 && tmin < 3600) return true;
+      }
+      if (tMaxX < tMaxY) {
+        if (tMaxX > 3600) break;
+        gx += ddaStepX;
+        if (gx < 0 || gx >= BOX_GRID_DIM) break;
+        tMaxX += ddaDeltaX;
+      } else {
+        if (tMaxY > 3600) break;
+        gy += ddaStepY;
+        if (gy < 0 || gy >= BOX_GRID_DIM) break;
+        tMaxY += ddaDeltaY;
+      }
     }
     return false;
   };

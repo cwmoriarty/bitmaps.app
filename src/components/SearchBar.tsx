@@ -211,6 +211,7 @@ export function SearchBar({
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                   handleSubmitQuery();
                 }
               }}
@@ -221,6 +222,22 @@ export function SearchBar({
               placeholder="e.g. Hoboken, NJ or 40.7440, -74.0324"
               aria-label="Search Web Maps"
             />
+            {query && (
+              <button
+                type="button"
+                className="wm05-clear-btn"
+                onClick={() => {
+                  setQuery('');
+                  setResults([]);
+                  setOpen(false);
+                  onClearTarget?.();
+                }}
+                aria-label="Clear search"
+                title="Clear search"
+              >
+                <PixelIcon name="close" size={14} />
+              </button>
+            )}
             <button
               type="button"
               className="wm05-submit"
@@ -260,6 +277,7 @@ export function SearchBar({
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 handleSubmitQuery();
               }
             }}
