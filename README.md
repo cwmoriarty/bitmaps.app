@@ -1,18 +1,29 @@
 # bitmaps.app
 
-Open-data vector maps and turn-by-turn navigation PWA hosted on GitHub Pages, backed by Cloudflare Workers, R2, and Firebase.
+Open-data vector maps, vintage cartography, hand-drafted sheets, terrain tools, and poster printing in a static PWA hosted at [https://bitmaps.app](https://bitmaps.app).
 
-## Structure
+## Capabilities
 
-- `src/` — React + TypeScript + Vite PWA using MapLibre GL JS, OpenFreeMap vector tiles, optional R2 PMTiles, and Firebase Auth/Firestore.
-- `apps/ios/` — Native iOS & iPadOS SwiftUI package (MapLibre Native + VGA UI Kit + Cloudflare Worker API client).
-- `apps/android/` — Native Android phone & tablet Jetpack Compose app (MapLibre Native + VGA UI Kit).
-- `shared/styles/` — Shared MapLibre JSON vector styles (`vga-dark.json`).
-- `workers/api-proxy/` — Cloudflare Worker proxying Photon geocoding and OSRM routing with CORS, edge caching, rate limiting, and optional R2 PMTiles serving.
+- **Map Modes (37 presets):**
+  - **GIS & CAD:** Pro GIS, Desktop GIS 9, Open GIS 3, Workstation 91, CAD R14, Globe 3D 04
+  - **Topo & Charts:** USGS US Topo, USGS Hybrid, USGS Relief, Topo 3DEP, Topo Quad 7.5, VFR Sectional, Marine ENC, Handheld GPS
+  - **Retro Atlases:** TIGER, World Atlas 98, Web Atlas 98, Web Maps 05, Atlas 95, 8-Bit Atlas, GPS 99, Basic Print, optional R2 PMTiles
+  - **Drafting Sheets:** Parchment, Realm Atlas (DEM-driven mountain ridges & leagues scale), Watercolor, Blueprint, Woodcut
+  - **3D & Sims:** Flight simulators (Prop Flight 89, Pacific 1942, Strike Jet 92, Viper Sim 98, Owl Fly II) and 3D/isometric world renderers (BSP 3D, 90s 3D FPS, Sector FPS, Iso City 94)
+- **Display Hardware & ANSI Art:** 15 display adapters (`Native`, `SVGA`, `VGA 256`, `EGA 16`, `CGA`, `12-Bit OCS`, `1-Bit DTP`, `Mono P39`, `Amber P3`, `Plasma`, `STN LCD`, `ZX Clash`, `VFD`, `XY Vector`), 8 resolutions, CRT scanlines, and a multi-scale perceptual CP437 ANSI art renderer (Truecolor, 12-bit, VGA-256, EGA-16, and monochrome/CGA palettes).
+- **Navigation & Terrain Tools:** Geocoding autocomplete, turn-by-turn driving/cycling/walking routing, live GPS tracking, interactive distance/area/DEM elevation profiler with `.gpx` drag-and-drop import and export, slope angle shading, and contour overlays.
+- **Poster & Multi-Page PDF Print Studio:** Single-sheet framed or borderless posters and multi-page tiled wall maps (`2×2` up to `4×4` on Letter, Legal, Tabloid, A4, or A3) exported as high-res PNG or real multi-page PDF with overlap guides, crop marks, sheet labels, and an assembly index page.
+
+## Repository Layout
+
+- `src/` — React 19 + TypeScript + Vite PWA (MapLibre GL JS, WebGL retro shaders, procedural drafting canvas, CP437 ANSI engine, zero-dependency multi-page PDF writer, Firebase Auth/Firestore/App Check).
+- `src/__tests__/` — Vitest unit tests covering URL slugs, trademark hygiene, CP437 ANSI encoding, GPX/DEM math, tiled PDF layout, and Cloudflare Worker handlers.
+- `workers/api-proxy/` — Cloudflare Worker (`api.bitmaps.app`) proxying geocoding, routing, IP geolocation, and optional R2 PMTiles with edge caching and per-IP rate limiting.
 - `firestore.rules` & `firebase.json` — User-scoped Firestore security rules.
-- `.github/workflows/deploy.yml` — Static build and GitHub Pages deployment.
+- `apps/ios/` & `apps/android/` — Native SwiftUI (iOS/iPadOS + CarPlay) and Jetpack Compose (Android + Android Auto) client packages.
+- `.github/workflows/deploy.yml` — Typecheck, Vitest test run, static production build, and GitHub Pages deploy.
 
-## Local Development
+## Local Development & Testing
 
 ```bash
 cp .env.example .env
@@ -20,7 +31,15 @@ npm install
 npm run dev
 ```
 
-To run the Cloudflare Worker locally:
+Run checks locally:
+
+```bash
+npm run typecheck
+npm test
+npm run build
+```
+
+Run the Cloudflare Worker locally (`VITE_API_PROXY_URL=http://localhost:8787` in `.env`):
 
 ```bash
 cd workers/api-proxy
@@ -28,11 +47,11 @@ npm install
 npm run dev
 ```
 
-Set `VITE_API_PROXY_URL=http://localhost:8787` in `.env` to route geocoding and directions through the local Worker. Without it, the app falls back to public Photon and OSRM endpoints directly.
+## Deployment
 
-## 1. Cloudflare DNS for GitHub Pages (`bitmaps.app`)
+### 1. Cloudflare DNS for GitHub Pages (`bitmaps.app`)
 
-In Cloudflare DNS for `bitmaps.app`, create the following records (set **Proxy status** to **DNS only** while GitHub verifies TLS, or use Full SSL once verified):
+Point `bitmaps.app` to GitHub Pages (`public/CNAME` is included):
 
 | Type | Name | Target |
 | --- | --- | --- |
@@ -40,11 +59,9 @@ In Cloudflare DNS for `bitmaps.app`, create the following records (set **Proxy s
 | `A` | `@` | `185.199.109.153` |
 | `A` | `@` | `185.199.110.153` |
 | `A` | `@` | `185.199.111.153` |
-| `CNAME` | `www` | `<your-github-username>.github.io` |
+| `CNAME` | `www` | `cwmoriarty.github.io` |
 
-In your GitHub repository: **Settings → Pages → Source: GitHub Actions**, and confirm custom domain `bitmaps.app` (`public/CNAME` is included).
-
-## 2. Deploy the Cloudflare Worker & Optional R2 PMTiles
+### 2. Cloudflare Worker (`api.bitmaps.app`) & Optional R2 PMTiles
 
 ```bash
 cd workers/api-proxy
@@ -52,23 +69,15 @@ npx wrangler login
 npm run deploy
 ```
 
-- Attach a custom domain (e.g., `api.bitmaps.app`) to `bitmaps-api-proxy` in the Cloudflare dashboard.
-- To swap to self-hosted Photon or OSRM instances, update `PHOTON_BASE_URL` and `OSRM_BASE_URL` in `workers/api-proxy/wrangler.jsonc` (or set them via `wrangler secret` / dashboard variables).
-- **Optional R2 PMTiles:**
-  1. Create a bucket: `npx wrangler r2 bucket create bitmaps-tiles`.
-  2. Upload a `.pmtiles` archive (e.g., `planet.pmtiles`).
-  3. Uncomment the `r2_buckets` block in `workers/api-proxy/wrangler.jsonc` and redeploy, or expose the bucket via a public R2 custom domain (e.g., `https://tiles.bitmaps.app/planet.pmtiles`).
-  4. Set `VITE_PMTILES_URL` or paste the URL into the **R2 PMTiles** option in the app drawer.
+- Swap `PHOTON_BASE_URL` and `OSRM_BASE_URL` in `workers/api-proxy/wrangler.jsonc` to point at dedicated/self-hosted geocoding and routing backends for production traffic.
+- **Optional R2 PMTiles:** Enable R2 in the Cloudflare dashboard, run `npx wrangler r2 bucket create bitmaps-tiles`, upload a `.pmtiles` archive, uncomment `r2_buckets` in `workers/api-proxy/wrangler.jsonc`, and redeploy.
 
-## 3. Firebase & GitHub Actions Secrets
+### 3. Firebase & GitHub Actions Secrets
 
-1. Create a Firebase project and enable **Authentication** (OAuth and Anonymous providers) and **Cloud Firestore**.
-2. Add `bitmaps.app` to **Authentication → Settings → Authorized domains**.
-3. Deploy the Firestore security rules:
-   ```bash
-   npx firebase-tools deploy --only firestore:rules
-   ```
-4. Add these secrets in GitHub (**Settings → Secrets and variables → Actions**):
+1. Enable **Authentication** (Google + Anonymous), **Cloud Firestore**, and optional **App Check** (reCAPTCHA v3).
+2. Add `bitmaps.app` under **Authentication → Settings → Authorized domains**.
+3. Deploy security rules: `npx firebase-tools deploy --only firestore:rules`.
+4. Configure GitHub Actions repository secrets:
    - `VITE_API_PROXY_URL`
    - `VITE_PMTILES_URL` (optional)
    - `VITE_FIREBASE_API_KEY`
@@ -77,3 +86,10 @@ npm run deploy
    - `VITE_FIREBASE_STORAGE_BUCKET`
    - `VITE_FIREBASE_MESSAGING_SENDER_ID`
    - `VITE_FIREBASE_APP_ID`
+   - `VITE_FIREBASE_APPCHECK_SITE_KEY` (optional)
+
+## Data & License Notes
+
+- Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), vector tiles via [OpenFreeMap](https://openfreemap.org/) / [OpenMapTiles](https://openmaptiles.org/), US topo & elevation data via [USGS National Map](https://apps.nationalmap.gov/) and AWS Open Data Terrain Tiles.
+- IBM PC BIOS 8×16 CP437 font data derived from VileR's Oldschool PC Font Pack (CC-BY-SA 4.0, see `public/fonts/LICENSE-int10h.txt`).
+- `public/webquake/` is licensed under GNU GPLv2 (`public/webquake/GNU.md`).

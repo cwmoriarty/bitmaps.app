@@ -1,0 +1,177 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import worker, { type Env } from '../index';
+
+function makeEnv(overrides: Partial<Env> = {}): Env {
+  return {
+    ALLOWED_ORIGINS: 'https://bitmaps.app,http://localhost:5173',
+    PHOTON_BASE_URL: 'https://photon.komoot.io',
+    OSRM_BASE_URL: 'https://router.project-osrm.org',
+    RATE_LIMIT_PER_MINUTE: '90',
+    ...overrides,
+  };
+}
+
+function makeCtx(): ExecutionContext {
+  return {
+    waitUntil: vi.fn(),
+    passThroughOnException: vi.fn(),
+  } as unknown as ExecutionContext;
+}
+
+describe('bitmaps-api-proxy Cloudflare Worker', () => {
+  const cacheStore = new Map<string, Response>();
+
+  beforeEach(() => {
+    cacheStore.clear();
+    vi.stubGlobal('caches', {
+      default: {
+        match: vi.fn(async (req: Request) => cacheStore.get(req.url)?.clone()),
+        put: vi.fn(async (req: Request, res: Response) => {
+          cacheStore.set(req.url, res.clone());
+        }),
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('serves /health with valid CORS headers and handles OPTIONS preflight', async () => {
+    const env = makeEnv();
+    const res = await worker.fetch(
+      new Request('https://api.bitmaps.app/health', {
+        headers: { Origin: 'https://bitmaps.app' },
+      }),
+      env,
+      makeCtx()
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://bitmaps.app');
+    expect(await res.json()).toEqual({ status: 'ok', service: 'bitmaps-api-proxy' });
+
+    const pre = await worker.fetch(
+      new Request('https://api.bitmaps.app/api/geocode', {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://evil.example' },
+      }),
+      env,
+      makeCtx()
+    );
+    expect(pre.status).toBe(204);
+    expect(pre.headers.get('Access-Control-Allow-Origin')).toBe('https://bitmaps.app');
+  });
+
+  it('validates /api/geocode and /api/route inputs strictly', async () => {
+    const env = makeEnv();
+    const badGeo = await worker.fetch(
+      new Request('https://api.bitmaps.app/api/geocode', {
+        headers: { 'CF-Connecting-IP': '1.2.3.4' },
+      }),
+      env,
+      makeCtx()
+    );
+    expect(badGeo.status).toBe(400);
+
+    const badProfile = await worker.fetch(
+      new Request('https://api.bitmaps.app/api/route?profile=teleport&coords=-71,42;-71.1,42.1', {
+        headers: { 'CF-Connecting-IP': '1.2.3.5' },
+      }),
+      env,
+      makeCtx()
+    );
+    expect(badProfile.status).toBe(400);
+  });
+
+  it('returns Cloudflare request.cf coordinates from /api/ip-geo', async () => {
+    const req = new Request('https://api.bitmaps.app/api/ip-geo', {
+      headers: { 'CF-Connecting-IP': '1.2.3.6' },
+    });
+    Object.defineProperty(req, 'cf', {
+      value: { latitude: '42.3601', longitude: '-71.0589', city: 'Boston', country: 'US' },
+    });
+    const res = await worker.fetch(req, makeEnv(), makeCtx());
+    expect(res.status).toBe(200);
+    // IP geolocation intentionally rounds to 2 decimal places (~1.1 km) and omits PII fields
+    const body = (await res.json()) as { lat: number; lng: number };
+    expect(body.lat).toBeCloseTo(42.36, 2);
+    expect(body.lng).toBeCloseTo(-71.06, 2);
+  });
+
+  it('protects /tiles/* against path traversal and handles HEAD + 206 Range caching cleanly', async () => {
+    const envNoR2 = makeEnv();
+    const noR2 = await worker.fetch(
+      new Request('https://api.bitmaps.app/tiles/planet.pmtiles', {
+        headers: { 'CF-Connecting-IP': '1.2.3.7' },
+      }),
+      envNoR2,
+      makeCtx()
+    );
+    expect(noR2.status).toBe(404);
+
+    const payload = new Uint8Array([10, 20, 30, 40, 50, 60, 70, 80]);
+    const fakeBucket = {
+      head: vi.fn(async () => ({
+        size: payload.byteLength,
+        httpEtag: '"etag-1"',
+        writeHttpMetadata: (h: Headers) => h.set('Content-Type', 'application/octet-stream'),
+      })),
+      get: vi.fn(async () => ({
+        size: payload.byteLength,
+        httpEtag: '"etag-1"',
+        range: { offset: 0, length: 4 },
+        writeHttpMetadata: (h: Headers) => h.set('Content-Type', 'application/octet-stream'),
+        arrayBuffer: async () => payload.slice(0, 4).buffer,
+        body: new ReadableStream(),
+      })),
+    } as unknown as R2Bucket;
+
+    const env = makeEnv({ TILES_BUCKET: fakeBucket });
+
+    const traversal = await worker.fetch(
+      new Request('https://api.bitmaps.app/tiles/..%2Fsecret.pmtiles', {
+        headers: { 'CF-Connecting-IP': '1.2.3.8' },
+      }),
+      env,
+      makeCtx()
+    );
+    expect(traversal.status).toBe(400);
+
+    const headRes = await worker.fetch(
+      new Request('https://api.bitmaps.app/tiles/planet.pmtiles', {
+        method: 'HEAD',
+        headers: { 'CF-Connecting-IP': '1.2.3.9' },
+      }),
+      env,
+      makeCtx()
+    );
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get('Content-Length')).toBe('8');
+    expect(fakeBucket.head).toHaveBeenCalledTimes(1);
+
+    // First range request -> 206 MISS (stored as 200 inside caches.default)
+    const rangeMiss = await worker.fetch(
+      new Request('https://api.bitmaps.app/tiles/planet.pmtiles', {
+        headers: { Range: 'bytes=0-3', 'CF-Connecting-IP': '1.2.3.10' },
+      }),
+      env,
+      makeCtx()
+    );
+    expect(rangeMiss.status).toBe(206);
+    expect(rangeMiss.headers.get('X-Cache')).toBe('MISS');
+    expect(rangeMiss.headers.get('Content-Range')).toBe('bytes 0-3/8');
+    expect(new Uint8Array(await rangeMiss.arrayBuffer())).toEqual(new Uint8Array([10, 20, 30, 40]));
+
+    // Second identical range request -> 206 HIT from edge cache without calling R2 again
+    const rangeHit = await worker.fetch(
+      new Request('https://api.bitmaps.app/tiles/planet.pmtiles', {
+        headers: { Range: 'bytes=0-3', 'CF-Connecting-IP': '1.2.3.11' },
+      }),
+      env,
+      makeCtx()
+    );
+    expect(rangeHit.status).toBe(206);
+    expect(rangeHit.headers.get('X-Cache')).toBe('HIT');
+    expect(fakeBucket.get).toHaveBeenCalledTimes(1);
+  });
+});

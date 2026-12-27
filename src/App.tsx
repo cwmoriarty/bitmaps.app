@@ -10,7 +10,13 @@ import { PixelIcon } from './components/PixelIcon';
 import { PlaceSheet } from './components/PlaceSheet';
 import { SavedDrawer, type SettingsSnapshot } from './components/SavedDrawer';
 import { SearchBar } from './components/SearchBar';
-import { copyCurrentShareUrl, exportPosterPng, exportViewportPng } from './lib/exportMap';
+import { copyCurrentShareUrl, exportViewportPng } from './lib/exportMap';
+
+const PosterStudioModal = lazy(() =>
+  import('./components/PosterStudioModal').then((m) => ({
+    default: m.PosterStudioModal,
+  }))
+);
 
 const BackcountryMeasurePanel = lazy(() =>
   import('./components/BackcountryMeasurePanel').then((m) => ({
@@ -278,6 +284,7 @@ export function App() {
   );
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [posterOpen, setPosterOpen] = useState(false);
   const [selectedPlace, setSelectedPlace] = useState<Place | null>(initialUrl.initialPlace);
   const [measureOpen, setMeasureOpen] = useState(false);
   const [measurePoints, setMeasurePoints] = useState<Array<LngLat & { elevM?: number }>>([]);
@@ -386,16 +393,10 @@ export function App() {
   }, [stylePreset, mapCenter.lat, mapCenter.lng, showToast]);
 
   const handleExportPoster = useCallback(() => {
-    const ok = exportPosterPng({
-      preset: stylePreset,
-      title: selectedPlace?.name ?? null,
-      lat: mapCenter.lat,
-      lng: mapCenter.lng,
-      zoom: mapZoom,
-      bearing: mapBearing,
-    });
-    showToast(ok ? 'Saved Poster PNG' : 'Export unavailable');
-  }, [stylePreset, selectedPlace?.name, mapCenter.lat, mapCenter.lng, mapZoom, mapBearing, showToast]);
+    setHasInteracted(true);
+    setDrawerOpen(false);
+    setPosterOpen(true);
+  }, []);
 
   // Global drag-and-drop .gpx file import anywhere on the map window
   useEffect(() => {
@@ -1447,6 +1448,22 @@ export function App() {
         onChangePmtilesUrl={setPmtilesUrl}
         onToggleColorScheme={toggleColorScheme}
       />
+
+      {posterOpen && (
+        <Suspense fallback={null}>
+          <PosterStudioModal
+            open={posterOpen}
+            preset={stylePreset}
+            defaultTitle={selectedPlace?.name ?? null}
+            lat={mapCenter.lat}
+            lng={mapCenter.lng}
+            zoom={mapZoom}
+            bearing={mapBearing}
+            onClose={() => setPosterOpen(false)}
+            onExported={showToast}
+          />
+        </Suspense>
+      )}
 
       {toastMsg && (
         <div className="app-toast" role="status" aria-live="polite">
