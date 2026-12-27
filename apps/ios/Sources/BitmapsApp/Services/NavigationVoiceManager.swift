@@ -29,7 +29,9 @@ public final class NavigationVoiceManager: NSObject, CLLocationManagerDelegate {
     public func requestPermissionsAndStart() {
         locationManager.requestWhenInUseAuthorization()
         locationManager.startUpdatingLocation()
-        locationManager.startUpdatingHeading()
+        if CLLocationManager.headingAvailable() {
+            locationManager.startUpdatingHeading()
+        }
     }
 
     public func startNavigation(route: RouteResult) {
@@ -45,6 +47,10 @@ public final class NavigationVoiceManager: NSObject, CLLocationManagerDelegate {
         activeRoute = nil
         activeStepIndex = 0
         synthesizer.stopSpeaking(at: .immediate)
+        locationManager.stopUpdatingLocation()
+        if CLLocationManager.headingAvailable() {
+            locationManager.stopUpdatingHeading()
+        }
     }
 
     public var currentManeuver: RouteManeuver? {

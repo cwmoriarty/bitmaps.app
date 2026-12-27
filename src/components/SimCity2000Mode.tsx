@@ -1487,11 +1487,21 @@ export function SimCity2000Mode({
         </div>
       )}
 
-      {/* SC2K Minimap */}
+      {/* SC2K Touch D-pad with continuous pan hold */}
       <TouchGamePad
         onKeyState={(code, down) => {
+          const timers = (window as unknown as { __sc2kHold?: Map<string, number> }).__sc2kHold ??= new Map();
+          const prev = timers.get(code);
+          if (prev !== undefined) {
+            window.clearInterval(prev);
+            timers.delete(code);
+          }
           if (down) {
-            window.dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true }));
+            const fire = () => window.dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true }));
+            fire();
+            if (code === 'KeyW' || code === 'KeyA' || code === 'KeyS' || code === 'KeyD') {
+              timers.set(code, window.setInterval(fire, 65));
+            }
           }
         }}
         actions={[

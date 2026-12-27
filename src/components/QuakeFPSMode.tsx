@@ -1099,7 +1099,7 @@ export function QuakeFPSMode({
     const hudCanvas = hudCanvasRef.current;
     if (!glCanvas || !hudCanvas) return;
 
-    const gl = glCanvas.getContext('webgl', { antialias: false, alpha: false });
+    const gl = glCanvas.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: true });
     const hudCtx = hudCanvas.getContext('2d');
     if (!gl || !hudCtx) return;
 
@@ -1361,8 +1361,14 @@ export function QuakeFPSMode({
     const onKeyUp = (e: KeyboardEvent) => {
       keys.delete(e.code);
     };
+    const onWindowBlur = () => {
+      keys.clear();
+      draggingLook = false;
+      lookTouchId = null;
+    };
 
     let draggingLook = false;
+    let lookTouchId: number | null = null;
     let dragLastX = 0;
     let dragLastY = 0;
 
@@ -1381,23 +1387,35 @@ export function QuakeFPSMode({
     };
 
     const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1) return;
-      draggingLook = true;
-      dragLastX = e.touches[0].clientX;
-      dragLastY = e.touches[0].clientY;
-    };
-    const onTouchMove = (e: TouchEvent) => {
-      if (!draggingLook || e.touches.length !== 1) return;
-      const t = e.touches[0];
-      const dx = t.clientX - dragLastX;
-      const dy = t.clientY - dragLastY;
+      if (lookTouchId !== null || e.changedTouches.length === 0) return;
+      const t = e.changedTouches[0];
+      lookTouchId = t.identifier;
       dragLastX = t.clientX;
       dragLastY = t.clientY;
-      player.yaw = (player.yaw + dx * 0.0052 + Math.PI * 2) % (Math.PI * 2);
-      player.pitch = Math.max(-1.32, Math.min(1.32, player.pitch - dy * 0.0042));
     };
-    const onTouchEnd = () => {
-      draggingLook = false;
+    const onTouchMove = (e: TouchEvent) => {
+      if (lookTouchId === null) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier === lookTouchId) {
+          const dx = t.clientX - dragLastX;
+          const dy = t.clientY - dragLastY;
+          dragLastX = t.clientX;
+          dragLastY = t.clientY;
+          player.yaw = (player.yaw + dx * 0.0052 + Math.PI * 2) % (Math.PI * 2);
+          player.pitch = Math.max(-1.32, Math.min(1.32, player.pitch - dy * 0.0042));
+          break;
+        }
+      }
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      if (lookTouchId === null) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === lookTouchId) {
+          lookTouchId = null;
+          break;
+        }
+      }
     };
 
     const onMouseDown = (e: MouseEvent) => {
@@ -1422,12 +1440,14 @@ export function QuakeFPSMode({
 
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('blur', onWindowBlur);
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mouseup', onMouseUp);
     glCanvas.addEventListener('mousedown', onMouseDown);
     glCanvas.addEventListener('touchstart', onTouchStart, { passive: true });
     glCanvas.addEventListener('touchmove', onTouchMove, { passive: true });
     glCanvas.addEventListener('touchend', onTouchEnd);
+    glCanvas.addEventListener('touchcancel', onTouchEnd);
 
     const isSolidAt = (w: OsmWorldData, x: number, y: number, footZ: number): boolean => {
       const r = 0.7;
@@ -1851,12 +1871,14 @@ export function QuakeFPSMode({
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
       glCanvas.removeEventListener('mousedown', onMouseDown);
       glCanvas.removeEventListener('touchstart', onTouchStart);
       glCanvas.removeEventListener('touchmove', onTouchMove);
       glCanvas.removeEventListener('touchend', onTouchEnd);
+      glCanvas.removeEventListener('touchcancel', onTouchEnd);
       if (document.pointerLockElement === glCanvas) {
         document.exitPointerLock?.();
       }

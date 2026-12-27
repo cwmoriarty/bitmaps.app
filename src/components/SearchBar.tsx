@@ -43,32 +43,33 @@ function parseLatLonInput(raw: string): Place | null {
 }
 
 const MODE_PLACEHOLDERS: Partial<Record<MapStylePreset, string>> = {
-  tiger: 'Search street, place, station...',
-  topo: 'Search peak, trail, town...',
-  encarta98: 'Find place in World Atlas...',
-  arcinfo: 'LOCATE <place or station>',
+  tiger: 'Search street or place...',
+  topo: 'Search peak or trail...',
+  encarta98: 'Find place in atlas...',
+  arcinfo: 'LOCATE <place>',
   webmaps2005: 'Search Web Maps...',
-  streetatlas: 'Find city, ZIP, or street...',
+  streetatlas: 'Find city, ZIP, street...',
   atlas86: 'FIND PLACE...',
-  indash99: 'Enter waypoint or address...',
-  progis: 'Locate address, place, or coords...',
-  desktopgis: 'Find feature or address...',
-  opengis: 'Locate place or LAT, LON...',
-  cad98: 'LOCATE SITE OR GRID...',
+  indash99: 'Waypoint or address...',
+  progis: 'Search place or coords...',
+  desktopgis: 'Find feature or place...',
+  opengis: 'Search place or coords...',
+  cad98: 'LOCATE SITE...',
   webatlas98: 'City, address, or ZIP...',
-  earth3d: 'Fly to place or LAT, LON...',
+  earth3d: 'Fly to place or coords...',
   handheldgps: 'Find waypoint...',
-  vfrchart: 'Find airport, town, or peak...',
-  marineenc: 'Find harbor, bay, or port...',
-  topoquad: 'Find quadrangle or peak...',
-  usgstopo: 'Find peak, trailhead, or quad...',
-  usgsimagery: 'Find peak, trail, or ridge...',
-  usgsshaded: 'Find mountain, basin, or pass...',
+  vfrchart: 'Airport, town, or peak...',
+  marineenc: 'Harbor, bay, or port...',
+  topoquad: 'Quadrangle or peak...',
+  usgstopo: 'Peak, trailhead, quad...',
+  usgsimagery: 'Peak, trail, or ridge...',
+  usgsshaded: 'Mountain, pass, basin...',
   parchment: 'Inquire place or port...',
-  watercolor: 'Find town, trail, or harbor...',
+  realmatlas: 'Seek town, river, or peak...',
+  watercolor: 'Town, trail, harbor...',
   blueprint: 'Locate site or grid...',
-  woodcut: 'Find city, coast, or road...',
-  basic: 'INPUT PLACE OR STATION...',
+  woodcut: 'City, coast, or road...',
+  basic: 'INPUT PLACE...',
 };
 
 export function SearchBar({
@@ -207,20 +208,21 @@ export function SearchBar({
             <WebMaps2005Logo />
             <div className="wm05-links">
               <button type="button" className="wm05-link" onClick={onOpenDrawer}>
-                Modes &amp; Saved
+                Modes
               </button>
               <span>·</span>
               <button type="button" className="wm05-link" onClick={onOpenDirections}>
-                Get Directions
+                Directions
               </button>
               <span>·</span>
               <button type="button" className="wm05-link" onClick={onLocateGps}>
-                {locatingGps ? 'Locating...' : 'My Location'}
+                {locatingGps ? 'Locating...' : 'Locate'}
               </button>
             </div>
           </div>
           <div className="wm05-form-row">
             <input
+              id="map-search-input"
               className="wm05-input"
               type="search"
               value={query}

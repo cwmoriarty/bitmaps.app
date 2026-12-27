@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 interface TouchAction {
   label: string;
@@ -24,20 +24,57 @@ export function TouchGamePad({
   const [visible, setVisible] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(pointer: coarse)').matches : false
   );
+  const pressedRef = useRef<Set<string>>(new Set());
+  const onKeyStateRef = useRef(onKeyState);
+  onKeyStateRef.current = onKeyState;
+
+  const releaseAll = useCallback(() => {
+    for (const code of pressedRef.current) {
+      onKeyStateRef.current(code, false);
+    }
+    pressedRef.current.clear();
+  }, []);
+
+  useEffect(() => {
+    if (!visible) releaseAll();
+  }, [visible, releaseAll]);
+
+  useEffect(() => {
+    window.addEventListener('blur', releaseAll);
+    return () => {
+      window.removeEventListener('blur', releaseAll);
+      releaseAll();
+    };
+  }, [releaseAll]);
+
+  const setHeld = (code: string, pressed: boolean) => {
+    if (pressed) {
+      if (pressedRef.current.has(code)) return;
+      pressedRef.current.add(code);
+      onKeyStateRef.current(code, true);
+    } else if (pressedRef.current.delete(code)) {
+      onKeyStateRef.current(code, false);
+    }
+  };
 
   const bindHold = (code: string) => ({
     onPointerDown: (e: React.PointerEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-      onKeyState(code, true);
+      try {
+        (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore capture failure on synthetic pointers
+      }
+      setHeld(code, true);
     },
     onPointerUp: (e: React.PointerEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      onKeyState(code, false);
+      setHeld(code, false);
     },
-    onPointerCancel: () => onKeyState(code, false),
+    onPointerCancel: () => setHeld(code, false),
+    onLostPointerCapture: () => setHeld(code, false),
   });
 
   return (

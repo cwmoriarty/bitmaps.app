@@ -2,6 +2,10 @@ package app.bitmaps.navigation
 
 import android.content.Context
 import android.speech.tts.TextToSpeech
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import app.bitmaps.model.RouteManeuver
 import app.bitmaps.model.RouteResult
 import java.util.Locale
@@ -14,9 +18,9 @@ class NavigationController(context: Context) {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     var voiceEnabled: Boolean = true
-    var activeRoute: RouteResult? = null
+    var activeRoute: RouteResult? by mutableStateOf(null)
         private set
-    var activeStepIndex: Int = 0
+    var activeStepIndex: Int by mutableIntStateOf(0)
         private set
 
     init {

@@ -29,5 +29,10 @@ public struct MapContainerView: UIViewRepresentable {
         if uiView.styleURL != styleURL {
             uiView.styleURL = styleURL
         }
+        let dLat = abs(uiView.centerCoordinate.latitude - center.latitude)
+        let dLng = abs(uiView.centerCoordinate.longitude - center.longitude)
+        if dLat > 0.0005 || dLng > 0.0005 {
+            uiView.setCenter(center, zoomLevel: zoom, animated: true)
+        }
     }
 }

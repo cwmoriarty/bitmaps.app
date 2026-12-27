@@ -65,7 +65,7 @@
 
 * {
   box-sizing: border-box;
-  border-radius: 0 !important;
+  border-radius: 0;
   font-synthesis: none;
 }
 
@@ -113,7 +113,7 @@ body,
   --px: 1px;
   --accent: light-dark(#2d6a4f, #74c69d);
   --accent-hover: light-dark(#23533d, #8fd4b2);
-  --accent-tint: light-dark(rgba(45, 106, 79, 0.11), rgba(116, 198, 157, 0.14));
+  --accent-tint: light-dark(#e3ede7, #1a2a22);
   --on-accent: light-dark(#ffffff, #0c1f17);
   --surface: light-dark(rgba(250, 250, 248, 0.96), rgba(18, 22, 20, 0.96));
   --surface-solid: light-dark(#f6f6f3, #111613);
@@ -147,9 +147,9 @@ body,
   --ui-line-height: 20px;
 }
 
-/* Disable synthetic faux-bolding on 1-bit BIOS bitmap fonts only (preserve proportional bold on Web Maps 05 & Encarta 98) */
-.app-shell:not([data-display='svga']):not([data-display='native']):not([data-mode='webmaps2005']):not([data-mode='encarta98']) *,
-.app-shell[data-display='svga']:not([data-mode='webmaps2005']):not([data-mode='encarta98']):not([data-mode='streetatlas']):not([data-mode='parchment']):not([data-mode='watercolor']):not([data-mode='blueprint']):not([data-mode='woodcut']) * {
+/* Disable synthetic faux-bolding on 1-bit BIOS bitmap fonts only (preserve proportional bold on Web Maps 05, Encarta 98, drafting & workstation HUDs) */
+.app-shell:not([data-display='svga']):not([data-display='native']):not([data-mode='webmaps2005']):not([data-mode='encarta98']) *:not(.ws-hud):not(.ws-hud *),
+.app-shell[data-display='svga']:not([data-mode='webmaps2005']):not([data-mode='encarta98']):not([data-mode='streetatlas']):not([data-mode='parchment']):not([data-mode='realmatlas']):not([data-mode='watercolor']):not([data-mode='blueprint']):not([data-mode='woodcut']) *:not(.ws-hud):not(.ws-hud *) {
   font-weight: 400 !important;
   letter-spacing: 0px !important;
 }
@@ -178,12 +178,17 @@ input[type='search']::-webkit-search-results-decoration {
   [data-display='cgarg'],
   [data-display='zxclash'],
   [data-display='ega'],
+  [data-display='ocs12'],
   [data-display='vfd'],
   [data-display='xyvector'],
   [data-mode='arcinfo'],
   [data-mode='encarta98'],
   [data-mode='atlas86'],
   [data-mode='indash99'],
+  [data-mode='cad98'],
+  [data-mode='earth3d'],
+  [data-mode='usgsimagery'],
+  [data-mode='blueprint'],
   [data-mode='battlehawks'],
   [data-mode='f15'],
   [data-mode='falcon4'],
@@ -196,6 +201,7 @@ input[type='search']::-webkit-search-results-decoration {
   --libleft-fade-solid: rgba(10, 14, 12, 0.90);
   --libleft-fade-mid: rgba(10, 14, 12, 0.54);
   color: var(--text);
+  accent-color: var(--accent);
 }
 
 .app-shell:is(
@@ -203,12 +209,24 @@ input[type='search']::-webkit-search-results-decoration {
   [data-display='stnlcd'],
   [data-mode='webmaps2005'],
   [data-mode='basic'],
-  [data-mode='streetatlas']
-):not([data-display='mono']):not([data-display='amber']):not([data-display='plasma']):not([data-display='cga']):not([data-display='cgarg']):not([data-display='zxclash']):not([data-display='ega']):not([data-display='vfd']):not([data-display='xyvector']) {
+  [data-mode='streetatlas'],
+  [data-mode='desktopgis'],
+  [data-mode='webatlas98'],
+  [data-mode='handheldgps'],
+  [data-mode='vfrchart'],
+  [data-mode='topoquad'],
+  [data-mode='usgstopo'],
+  [data-mode='usgsshaded'],
+  [data-mode='parchment'],
+  [data-mode='realmatlas'],
+  [data-mode='watercolor'],
+  [data-mode='woodcut']
+):not([data-display='mono']):not([data-display='amber']):not([data-display='plasma']):not([data-display='cga']):not([data-display='cgarg']):not([data-display='zxclash']):not([data-display='ega']):not([data-display='ocs12']):not([data-display='vfd']):not([data-display='xyvector']) {
   color-scheme: only light;
   --libleft-fade-solid: rgba(246, 246, 240, 0.92);
   --libleft-fade-mid: rgba(246, 246, 240, 0.56);
   color: var(--text);
+  accent-color: var(--accent);
 }
 
 /* ==========================================================================
@@ -278,7 +296,10 @@ input[type='search']::-webkit-search-results-decoration {
 .app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .search-bar,
 .app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .search-results,
 .app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .floating-panel,
-.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .drawer {
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .drawer,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .compass-expanded-panel,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .measure-panel,
+.app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .nav-hud {
   background: #344248;
   color: #e6f4f1;
   border: 2px solid;
@@ -490,6 +511,7 @@ input[type='search']::-webkit-search-results-decoration {
 
 .wm05-form-row {
   display: flex;
+  align-items: center;
   gap: 6px;
 }
 
@@ -816,6 +838,30 @@ input[type='search']::-webkit-search-results-decoration {
   font-family: Georgia, 'Palatino Linotype', 'Book Antiqua', serif;
 }
 
+/* 10b. REALM ATLAS (Hand-Inked Fantasy Vellum Folio, Sepia Ink & Vermilion Rubrication) */
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native'])[data-mode='realmatlas'] {
+  --accent: #9e2318;
+  --accent-hover: #7c1a12;
+  --accent-tint: #e3cfa3;
+  --on-accent: #faf0d8;
+  --surface: #f2e3bf;
+  --surface-solid: #e4cfa0;
+  --surface-muted: #f8efd7;
+  --bevel-light: #2d1a0c;
+  --bevel-dark: #2d1a0c;
+  --bevel-mid: #7d6242;
+  --border: #2d1a0c;
+  --text: #2d1a0c;
+  --text-muted: #5c3e24;
+  --libleft-fade-solid: rgba(242, 227, 191, 0.94);
+  --libleft-fade-mid: rgba(242, 227, 191, 0.58);
+  --shadow: 2px 2px 0 rgba(45, 26, 12, 0.34);
+}
+
+.app-shell:is([data-display='svga'], [data-display='native'])[data-mode='realmatlas'] {
+  font-family: Georgia, 'Palatino Linotype', 'Book Antiqua', serif;
+}
+
 /* 11. INK & WATERCOLOR (Drafting Cold-Press Sketchbook & Fountain Pen) */
 .app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native'])[data-mode='watercolor'] {
   --accent: #2f6f8f;
@@ -912,7 +958,7 @@ input[type='search']::-webkit-search-results-decoration {
   font-size: var(--ui-font-size);
   --accent: #ff55ff;
   --accent-hover: #ffffff;
-  --accent-tint: #55ffff;
+  --accent-tint: #2b002b;
   --on-accent: #000000;
   --surface: #000000;
   --surface-solid: #000000;
@@ -922,6 +968,11 @@ input[type='search']::-webkit-search-results-decoration {
   --bevel-mid: #55ffff;
   --text: #ffffff;
   --text-muted: #55ffff;
+}
+
+.app-shell[data-display='cga'] :is(.btn, .icon-btn, .compass-rose-btn, .pixel-zoom-btn):hover {
+  background: #55ffff;
+  color: #000000;
 }
 
 .app-shell[data-display='mono'] {
@@ -1145,10 +1196,18 @@ input[type='search']::-webkit-search-results-decoration {
   z-index: 6;
 }
 
-/* In Drafting modes, keep terrain contours/shading underneath the paper grain & neatline frame (z-index: 3) */
-.app-shell:is([data-mode='parchment'], [data-mode='watercolor'], [data-mode='blueprint'], [data-mode='woodcut'])
+/* In Drafting modes, blend terrain contours/shading softly over paper stock so Slope & Contours stay visible */
+.app-shell:is([data-mode='parchment'], [data-mode='realmatlas'], [data-mode='watercolor'], [data-mode='woodcut'])
   .terrain-dem-overlay {
-  z-index: 2;
+  z-index: 4;
+  mix-blend-mode: multiply;
+  opacity: 0.78;
+}
+
+.app-shell[data-mode='blueprint'] .terrain-dem-overlay {
+  z-index: 4;
+  mix-blend-mode: screen;
+  opacity: 0.72;
 }
 
 .crisp-labels-overlay {
@@ -1281,7 +1340,7 @@ input[type='search']::-webkit-search-results-decoration {
 .arc-tic.tl { top: 56px; left: 18px; }
 .arc-tic.tr { top: 56px; right: 18px; }
 .arc-tic.bl { bottom: 68px; left: 18px; }
-.arc-tic.br { bottom: 68px; right: 56px; }
+.arc-tic.br { bottom: 68px; right: 64px; }
 
 .arc-prompt {
   position: absolute;
@@ -1724,7 +1783,7 @@ input[type='search']::-webkit-search-results-decoration {
   position: absolute;
   top: 10px;
   left: 10px;
-  width: min(420px, calc(100vw - 20px));
+  width: min(450px, calc(100vw - 20px));
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -2113,10 +2172,44 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 /* Visual raised cap & bottom seam cover without shifting tab dimensions */
+.btn:disabled,
+.icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.btn:focus-visible,
+.icon-btn:focus-visible,
+.mode-tab:focus-visible,
+.ws-btn:focus-visible,
+.wa98-edge:focus-visible,
+.wa98-zoom-num:focus-visible,
+.e3d-ring-btn:focus-visible,
+.e3d-zbtn:focus-visible,
+.cad-toggle:focus-visible,
+.search-input:focus-visible,
+.text-input:focus-visible,
+.wm05-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.route-input-row:focus-within,
+.cad-cmd-form:focus-within {
+  outline: 2px solid var(--accent);
+}
+
+.text-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .props-tab[aria-selected='true']::before {
   content: '';
   position: absolute;
-  inset: -2px -1px auto -1px;
+  inset: -2px calc(var(--px) * -1) auto calc(var(--px) * -1);
   height: 2px;
   border-top: var(--px) solid var(--bevel-light);
   border-left: var(--px) solid var(--bevel-light);
@@ -2420,6 +2513,11 @@ input[type='search']::-webkit-search-results-decoration {
   gap: 14px;
 }
 
+.drawer-body.props-sheet-body {
+  padding: 10px;
+  gap: 8px;
+}
+
 .section-label {
   font-size: var(--ui-font-size);
   font-weight: 700;
@@ -2493,7 +2591,7 @@ input[type='search']::-webkit-search-results-decoration {
   position: fixed;
   right: 10px;
   bottom: 10px;
-  z-index: 18;
+  z-index: 19;
   padding: 2px 4px;
   font-family: inherit;
   font-size: var(--ui-font-size);
@@ -3289,7 +3387,9 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
-  :is(.win95-props-dialog, .floating-panel, .search-bar, .search-results, .compass-rose-btn, .pixel-zoom-btn) {
+  :is(.win95-props-dialog, .floating-panel, .search-bar, .search-results, .compass-rose-btn, .compass-expanded-panel, .measure-panel, .nav-hud, .pixel-zoom-btn),
+.app-shell:is([data-display='native'], [data-display='vga'], [data-display='svga'])[data-mode='desktopgis']
+  :is(.win95-props-dialog, .floating-panel, .search-bar, .search-results, .compass-rose-btn, .compass-expanded-panel, .measure-panel, .nav-hud, .pixel-zoom-btn) {
   color-scheme: only light;
   --surface: #c0c0c0;
   --surface-solid: #c0c0c0;
@@ -3325,6 +3425,8 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
+  :is(.drawer-header, .panel-header),
+.app-shell:is([data-display='native'], [data-display='vga'], [data-display='svga'])[data-mode='desktopgis']
   :is(.drawer-header, .panel-header) {
   margin: 3px 3px 0;
   padding: 3px 4px 3px 6px;
@@ -3699,7 +3801,7 @@ input[type='search']::-webkit-search-results-decoration {
 
 /* --- 2. Macintosh System 6 / System 7 Classic 1-Bit Chrome --- */
 .app-shell[data-display='mac1bit']
-  :is(.win95-props-dialog, .floating-panel, .search-bar, .search-results, .compass-rose-btn, .pixel-zoom-btn) {
+  :is(.win95-props-dialog, .floating-panel, .search-bar, .search-results, .compass-rose-btn, .compass-expanded-panel, .measure-panel, .nav-hud, .pixel-zoom-btn) {
   color-scheme: only light;
   background: #ffffff;
   color: #000000;
@@ -3735,8 +3837,9 @@ input[type='search']::-webkit-search-results-decoration {
   text-transform: none;
 }
 
-/* Iconic Mac left-aligned 11x11 square close box */
+/* Iconic Mac left-aligned 11x11 square close box with generous mobile hit slop */
 .app-shell[data-display='mac1bit'] :is(.win95-caption-btn, .panel-header .icon-btn) {
+  position: relative;
   width: 13px;
   height: 13px;
   background: #ffffff;
@@ -3745,6 +3848,14 @@ input[type='search']::-webkit-search-results-decoration {
   outline: 2px solid #ffffff;
   box-shadow: none;
   border-radius: 0;
+}
+
+@media (pointer: coarse) {
+  .app-shell[data-display='mac1bit'] :is(.win95-caption-btn, .panel-header .icon-btn)::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
 }
 
 .app-shell[data-display='mac1bit'] :is(.win95-caption-btn, .panel-header .icon-btn) svg {
@@ -3822,7 +3933,8 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 /* --- 3. MS-DOS EDIT.COM / QBASIC Double-Frame TUI Chrome --- */
-.app-shell[data-display='ega'] :is(.win95-props-dialog, .floating-panel, .search-bar, .search-results) {
+.app-shell[data-display='ega']
+  :is(.win95-props-dialog, .floating-panel, .search-bar, .search-results, .compass-rose-btn, .compass-expanded-panel, .measure-panel, .nav-hud, .pixel-zoom-btn) {
   background: #0000aa;
   color: #ffffff;
   border: 3px double #ffffff;
@@ -3909,6 +4021,9 @@ input[type='search']::-webkit-search-results-decoration {
 .mode-badge-text {
   font-size: var(--ui-font-size);
   line-height: 1;
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .props-export-btn {
@@ -3932,7 +4047,7 @@ input[type='search']::-webkit-search-results-decoration {
 
 .app-toast {
   position: fixed;
-  bottom: max(18px, env(safe-area-inset-bottom));
+  top: max(14px, env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
   z-index: 60;
@@ -4004,10 +4119,125 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 /* --- Drafting attribution clearance --- */
-.app-shell:is([data-mode='parchment'], [data-mode='watercolor'], [data-mode='blueprint'], [data-mode='woodcut'])
+.app-shell:is([data-mode='parchment'], [data-mode='realmatlas'], [data-mode='watercolor'], [data-mode='blueprint'], [data-mode='woodcut'])
   .osm-attribution {
   bottom: 22px;
   right: 22px;
+}
+
+/* --- Matching Chrome Polarity & Palette for Classic / Chart / Workstation Viewports --- */
+.app-shell:is([data-display='native'], [data-display='vga'], [data-display='svga'])[data-mode='desktopgis'] {
+  --surface: #d4d0c8;
+  --surface-solid: #d4d0c8;
+  --surface-muted: #ffffff;
+  --accent: #0a246a;
+  --accent-hover: #143694;
+  --accent-tint: #c6d0e6;
+  --on-accent: #ffffff;
+  --bevel-light: #ffffff;
+  --bevel-dark: #404040;
+  --bevel-mid: #808080;
+  --border: #404040;
+  --text: #000000;
+  --text-muted: #404040;
+}
+
+.app-shell:is([data-display='native'], [data-display='vga'], [data-display='svga'])[data-mode='webatlas98'] {
+  --surface: #e8e4c8;
+  --surface-solid: #e8e4c8;
+  --surface-muted: #ffffff;
+  --accent: #003366;
+  --accent-hover: #00478c;
+  --accent-tint: #d5e0ec;
+  --on-accent: #ffcc33;
+  --bevel-light: #003366;
+  --bevel-dark: #003366;
+  --bevel-mid: #7d8da0;
+  --border: #003366;
+  --text: #002244;
+  --text-muted: #3c4f66;
+}
+
+.app-shell:is([data-display='native'], [data-display='vga'], [data-display='svga'])[data-mode='handheldgps'] {
+  --surface: #c8d2ab;
+  --surface-solid: #b7c297;
+  --surface-muted: #dce4c4;
+  --accent: #1b2914;
+  --accent-hover: #293e1e;
+  --accent-tint: #adb98c;
+  --on-accent: #dce4c4;
+  --bevel-light: #1b2914;
+  --bevel-dark: #1b2914;
+  --bevel-mid: #4e5e38;
+  --border: #1b2914;
+  --text: #15210f;
+  --text-muted: #3b4b2b;
+}
+
+.app-shell:is([data-display='native'], [data-display='vga'], [data-display='svga'])[data-mode='vfrchart'] {
+  --surface: #f7f3e4;
+  --surface-solid: #ede6cf;
+  --surface-muted: #ffffff;
+  --accent: #a31c78;
+  --accent-hover: #80155e;
+  --accent-tint: #eed8e6;
+  --on-accent: #ffffff;
+  --bevel-light: #a31c78;
+  --bevel-dark: #6e1452;
+  --bevel-mid: #b38ea6;
+  --border: #a31c78;
+  --text: #102854;
+  --text-muted: #4b5c78;
+}
+
+.app-shell:is([data-display='native'], [data-display='vga'], [data-display='svga']):is([data-mode='topoquad'], [data-mode='usgstopo'], [data-mode='usgsshaded']) {
+  --surface: #f7f3e3;
+  --surface-solid: #ede7d0;
+  --surface-muted: #ffffff;
+  --accent: #2d6a4f;
+  --accent-hover: #23533d;
+  --accent-tint: #dde8df;
+  --on-accent: #ffffff;
+  --bevel-light: #2c261d;
+  --bevel-dark: #2c261d;
+  --bevel-mid: #9a907d;
+  --border: #2c261d;
+  --text: #1c1a16;
+  --text-muted: #595043;
+}
+
+.app-shell:is([data-display='native'], [data-display='vga'], [data-display='svga']):is([data-mode='cad98'], [data-mode='earth3d'], [data-mode='usgsimagery']) {
+  --surface: #121c22;
+  --surface-solid: #0d151a;
+  --surface-muted: #090f13;
+  --bevel-light: #355060;
+  --bevel-dark: #060a0d;
+  --bevel-mid: #283c48;
+  --border: #355060;
+  --text: #e6f2f7;
+  --text-muted: #8fb1c2;
+}
+
+.app-shell:is([data-display='native'], [data-display='vga'], [data-display='svga'])[data-mode='earth3d'] {
+  --accent: #2c8cb8;
+  --accent-hover: #3ca3d1;
+  --accent-tint: #173445;
+  --on-accent: #ffffff;
+}
+
+.app-shell:is([data-display='native'], [data-display='vga'], [data-display='svga'])[data-mode='usgsimagery'] {
+  --surface: #121c16;
+  --surface-solid: #0d1510;
+  --surface-muted: #080e0a;
+  --accent: #74c69d;
+  --accent-hover: #8fd4b2;
+  --accent-tint: #1a2e23;
+  --on-accent: #0c1f17;
+  --bevel-light: #3c634d;
+  --bevel-dark: #050a07;
+  --border: #3c634d;
+  --text: #edf3ee;
+  --text-muted: #9eb8a6;
 }
 
 /* --- Workstation / CAD / Chart HUD overlays --- */
@@ -4023,8 +4253,11 @@ input[type='search']::-webkit-search-results-decoration {
   position: absolute;
   top: max(10px, env(safe-area-inset-top));
   right: 10px;
+  z-index: 4;
+  max-width: calc(100vw - 472px);
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
   padding: 4px 6px;
   pointer-events: auto;
@@ -4116,6 +4349,7 @@ input[type='search']::-webkit-search-results-decoration {
   position: absolute;
   top: 56px;
   right: 10px;
+  z-index: 4;
   width: 230px;
   pointer-events: auto;
   font-size: 12px;
@@ -4169,6 +4403,7 @@ input[type='search']::-webkit-search-results-decoration {
 .ws-layout-frame {
   position: absolute;
   inset: 54px 28px 42px;
+  z-index: 1;
   border: 3px double #222222;
   box-shadow:
     inset 0 0 0 8px rgba(255, 255, 255, 0.9),
@@ -4485,10 +4720,15 @@ input[type='search']::-webkit-search-results-decoration {
   border: 2px solid #2b6e9c;
 }
 
+.ws-marineenc[data-theme='dark'] .chart-bar {
+  background: rgba(12, 30, 44, 0.94);
+  color: #e8e4d0;
+  border: 2px solid #52a8d4;
+}
+
 .ws-topoquad .quad-collar-top,
 .ws-topoquad .quad-collar-bottom {
   position: absolute;
-  left: 0;
   right: 0;
   display: flex;
   align-items: center;
@@ -4505,34 +4745,86 @@ input[type='search']::-webkit-search-results-decoration {
 
 .ws-topoquad .quad-collar-top {
   top: 0;
+  left: 468px;
   border-bottom: 2px solid #2c261d;
-  padding-left: 440px;
+  border-left: 2px solid #2c261d;
 }
 
 .ws-topoquad .quad-collar-bottom {
   bottom: 0;
+  left: 0;
   border-top: 2px solid #2c261d;
-  padding-right: 260px;
+}
+
+.app-shell[data-mode='topoquad'] .osm-attribution {
+  bottom: 28px;
+  right: 12px;
+}
+
+.app-shell[data-mode='topoquad'] .bottom-right-controls {
+  bottom: 56px;
 }
 
 /* --- USGS National Map Backcountry Stack (US Topo / Hybrid / 3DEP Relief) --- */
-.ws-usgs .ws-ribbon,
-.ws-usgs .ws-statusbar {
-  background: rgba(18, 28, 22, 0.9);
+.ws-usgstopo .ws-ribbon,
+.ws-usgstopo .ws-statusbar,
+.ws-usgsshaded .ws-ribbon,
+.ws-usgsshaded .ws-statusbar {
+  background: rgba(247, 244, 234, 0.95);
+  color: #1c241e;
+  border: 1px solid #96a498;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+
+.ws-usgstopo .ws-btn.active,
+.ws-usgsshaded .ws-btn.active {
+  background: #2d6a4f;
+  color: #ffffff;
+  border-color: #2d6a4f;
+}
+
+.ws-usgsimagery .ws-ribbon,
+.ws-usgsimagery .ws-statusbar {
+  background: rgba(18, 28, 22, 0.92);
   color: #edf3ee;
   border: 1px solid #3c634d;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
-.ws-usgs .ws-btn.active {
+.ws-usgsimagery .ws-btn.active {
   background: #2d6a4f;
   color: #ffffff;
   border-color: #74c69d;
 }
 
+/* Retro hardware adapter override: force workstation HUD chrome to match indexed CRT palette & font */
+.app-shell:not([data-display='native']):not([data-display='vga']):not([data-display='svga'])
+  .ws-hud {
+  font-family: inherit;
+}
+
+.app-shell:not([data-display='native']):not([data-display='vga']):not([data-display='svga'])
+  :is(.ws-ribbon, .ws-sidebar, .ws-statusbar, .gps-lcd-bar, .chart-bar, .cad-cmd-dock, .wa98-edge, .wa98-zoom-bar) {
+  background: var(--surface);
+  color: var(--text);
+  border: var(--px) solid var(--border);
+  box-shadow: var(--shadow);
+}
+
+.app-shell:not([data-display='native']):not([data-display='vga']):not([data-display='svga'])
+  .ws-btn.active {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--border);
+}
+
 /* Lift .libleft above workstation status bars, CAD command dock, and quad collars before first interaction */
 .app-shell[data-mode='cad98'] .libleft {
   bottom: 92px;
+}
+
+.app-shell[data-mode='cad98'] .measure-panel {
+  bottom: 98px;
 }
 
 .app-shell:is(
@@ -4560,11 +4852,21 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='vfrchart'],
     [data-mode='desktopgis'],
     [data-mode='webatlas98'],
-    [data-mode='handheldgps']
+    [data-mode='handheldgps'],
+    [data-mode='parchment'],
+    [data-mode='realmatlas'],
+    [data-mode='watercolor'],
+    [data-mode='woodcut']
   )
   .osm-attribution {
   color: #1c1a16;
   text-shadow: 0 0 3px rgba(247, 243, 227, 0.95);
+}
+
+.app-shell:is([data-mode='cad98'], [data-mode='earth3d'], [data-mode='usgsimagery'], [data-mode='blueprint'])
+  .osm-attribution {
+  color: #e4eee8;
+  text-shadow: 0 0 3px rgba(6, 12, 10, 0.95);
 }
 
 /* --- Backcountry Measure, Elevation Profile & GPX Panel --- */
@@ -4715,6 +5017,39 @@ input[type='search']::-webkit-search-results-decoration {
   padding: 0 10px;
 }
 
+@media (max-width: 1024px) {
+  .ws-ribbon {
+    top: 56px;
+    left: 10px;
+    right: 10px;
+    max-width: none;
+    justify-content: flex-start;
+  }
+  .ws-sidebar {
+    top: 96px;
+  }
+  .wa98-n {
+    top: 58px;
+  }
+}
+
+@media (max-width: 960px) {
+  .ws-topoquad .quad-collar-top {
+    display: none;
+  }
+}
+
+@media (max-width: 820px) {
+  .arc-prompt {
+    top: 58px;
+    right: 10px;
+    max-width: calc(100vw - 20px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 @media (max-width: 640px) {
   .game-top-bar,
   .sc2k-titlebar {
@@ -4726,20 +5061,102 @@ input[type='search']::-webkit-search-results-decoration {
   .mode-badge-text {
     display: none;
   }
+  .mode-badge-btn {
+    width: 32px;
+    padding: 0;
+    gap: 0;
+  }
   .ws-ribbon {
     top: 56px;
     bottom: auto;
     left: 8px;
     right: 8px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
-  .ws-topoquad .quad-collar-top {
+  .ws-ribbon::-webkit-scrollbar {
     display: none;
+  }
+  .ws-btn {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .ws-sidebar {
+    top: 96px;
+    right: 8px;
+  }
+  .e3d-nav-ring {
+    top: 62px;
+    right: 10px;
+  }
+  .wa98-n {
+    top: 58px;
+  }
+  .wa98-s {
+    bottom: 34px;
+  }
+  .osm-attribution {
+    font-size: 11px;
+    bottom: 4px;
+    right: 8px;
+    white-space: nowrap;
+  }
+  .ws-statusbar,
+  .gps-lcd-bar,
+  .chart-bar {
+    bottom: 24px;
+    left: 8px;
+    max-width: calc(100vw - 72px);
+    flex-wrap: nowrap;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
   .ws-topoquad .quad-collar-bottom {
     padding-right: 12px;
+    font-size: 10px;
   }
   .cad-cmd-dock {
-    right: 10px;
+    left: 8px;
+    right: 64px;
+    bottom: 24px;
+  }
+  .cad-cmd-input {
+    font-size: 16px;
+  }
+  .measure-panel {
+    left: 8px;
+    right: 64px;
+    width: auto;
+    transform: none;
+    bottom: 26px;
+  }
+  .app-toast {
+    top: 58px;
+  }
+  .libleft {
+    bottom: 30px;
+  }
+  .app-shell:is(
+      [data-mode='progis'],
+      [data-mode='desktopgis'],
+      [data-mode='opengis'],
+      [data-mode='earth3d'],
+      [data-mode='handheldgps'],
+      [data-mode='vfrchart'],
+      [data-mode='marineenc'],
+      [data-mode='topoquad'],
+      [data-mode='usgstopo'],
+      [data-mode='usgsimagery'],
+      [data-mode='usgsshaded'],
+      [data-mode='webatlas98']
+    )
+    .libleft {
+    bottom: 58px;
+  }
+  .app-shell[data-mode='cad98'] .libleft {
+    bottom: 118px;
   }
   .quake-sbar-coords,
   .game-hint-banner {

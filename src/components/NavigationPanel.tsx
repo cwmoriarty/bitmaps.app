@@ -52,6 +52,21 @@ export function NavigationPanel({
   biasRef.current = bias;
 
   useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('.drawer')) {
+        e.preventDefault();
+        if (suggestions) {
+          setSuggestions(null);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [suggestions, onClose]);
+
+  useEffect(() => {
     return () => {
       window.clearTimeout(searchTimerRef.current);
       searchAbortRef.current?.abort();
@@ -315,7 +330,7 @@ export function NavigationPanel({
                 </button>
                 <button
                   type="button"
-                  className={`btn ${isNavigating ? 'btn-danger' : 'btn-primary'}`}
+                  className={`btn btn-sm ${isNavigating ? 'btn-danger' : 'btn-primary'}`}
                   onClick={onToggleNavigation}
                 >
                   <PixelIcon name={isNavigating ? 'stop' : 'directions'} size={16} />

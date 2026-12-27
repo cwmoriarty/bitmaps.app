@@ -75,6 +75,7 @@ export type MapStylePreset =
   | 'usgsshaded'
   // Hand-Drawn Drafting
   | 'parchment'
+  | 'realmatlas'
   | 'watercolor'
   | 'blueprint'
   | 'woodcut'
@@ -91,6 +92,7 @@ export type MapStylePreset =
 
 export const DRAFTING_PRESETS: readonly MapStylePreset[] = [
   'parchment',
+  'realmatlas',
   'watercolor',
   'blueprint',
   'woodcut',
@@ -99,6 +101,7 @@ export const DRAFTING_PRESETS: readonly MapStylePreset[] = [
 export function isDraftingPreset(preset: MapStylePreset): boolean {
   return (
     preset === 'parchment' ||
+    preset === 'realmatlas' ||
     preset === 'watercolor' ||
     preset === 'blueprint' ||
     preset === 'woodcut'
@@ -186,6 +189,7 @@ export const PRESET_URL_SLUGS: Record<MapStylePreset, string> = {
   usgsimagery: 'usgsimagery',
   usgsshaded: 'usgsshaded',
   parchment: 'parchment',
+  realmatlas: 'realmatlas',
   watercolor: 'watercolor',
   blueprint: 'blueprint',
   woodcut: 'woodcut',
@@ -226,6 +230,7 @@ export const PRESET_SHORT_LABELS: Record<MapStylePreset, string> = {
   usgsimagery: 'USGS HYBRID',
   usgsshaded: 'USGS RELIEF',
   parchment: 'PARCHMENT',
+  realmatlas: 'REALM ATLAS',
   watercolor: 'WATERCOLOR',
   blueprint: 'BLUEPRINT',
   woodcut: 'WOODCUT',
@@ -259,6 +264,10 @@ export function parsePresetFromSlug(raw: string | null): MapStylePreset | null {
     isocity94: 'simcity2000',
     caltopo: 'usgstopo',
     ustopo: 'usgstopo',
+    middleearth: 'realmatlas',
+    'middle-earth': 'realmatlas',
+    tolkien: 'realmatlas',
+    fantasy: 'realmatlas',
   };
   if (key in aliasMap) return aliasMap[key];
   if (key in PRESET_URL_SLUGS) return key as MapStylePreset;

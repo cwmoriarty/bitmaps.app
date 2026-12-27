@@ -103,6 +103,7 @@ const SUITE_TITLES: Record<MapStylePreset, string> = {
   usgsimagery: 'USGS Imagery + Topo',
   usgsshaded: 'USGS 3DEP Relief',
   parchment: 'Tabula — Parchment',
+  realmatlas: 'Realm Atlas',
   watercolor: 'Ink & Watercolor',
   blueprint: 'Sheet — Blueprint',
   woodcut: 'Plate — Woodcut',
@@ -209,6 +210,15 @@ export function SavedDrawer({
   const isBasic = stylePreset === 'basic' && (displayMode === 'vga' || displayMode === 'svga');
   const isDrafting = isDraftingPreset(stylePreset);
   const isSimOrGame = isFlightSimPreset(stylePreset) || isInteractiveWorldPreset(stylePreset);
+  const supportsThemeToggle =
+    !isDrafting &&
+    (displayMode === 'native' || displayMode === 'vga' || displayMode === 'svga') &&
+    (stylePreset === 'tiger' ||
+      stylePreset === 'topo' ||
+      stylePreset === 'progis' ||
+      stylePreset === 'opengis' ||
+      stylePreset === 'marineenc' ||
+      stylePreset === 'pmtiles');
   const hasPlacesTab = isFirebaseConfigured || savedPlaces.length > 0 || recentSearches.length > 0;
   const effectiveTab: DrawerTab = activeTab === 'places' && !hasPlacesTab ? 'modes' : activeTab;
 
@@ -234,33 +244,36 @@ export function SavedDrawer({
     tabRefs.current[nextTab]?.focus();
   };
 
-  const cartographyPresets: ReadonlyArray<readonly [MapStylePreset, string]> = [
-    ['tiger', 'TIGER'],
-    ['topo', 'TOPO 3DEP'],
-    ['encarta98', 'ATLAS 98'],
+  const gisCadPresets: ReadonlyArray<readonly [MapStylePreset, string]> = [
+    ['progis', 'PRO GIS'],
+    ['desktopgis', 'DESKTOP GIS'],
+    ['opengis', 'OPEN GIS 3'],
     ['arcinfo', 'WORKSTATION'],
+    ['cad98', 'CAD R14'],
+    ['earth3d', 'GLOBE 3D 04'],
+  ];
+
+  const topoChartPresets: ReadonlyArray<readonly [MapStylePreset, string]> = [
+    ['usgstopo', 'USGS TOPO'],
+    ['usgsimagery', 'USGS HYBRID'],
+    ['usgsshaded', 'USGS RELIEF'],
+    ['topo', 'TOPO 3DEP'],
+    ['topoquad', 'TOPO QUAD'],
+    ['vfrchart', 'VFR CHART'],
+    ['marineenc', 'MARINE ENC'],
+    ['handheldgps', 'HANDHELD GPS'],
+  ];
+
+  const retroAtlasPresets: ReadonlyArray<readonly [MapStylePreset, string]> = [
+    ['tiger', 'TIGER'],
+    ['encarta98', 'WORLD ATLAS'],
+    ['webatlas98', 'WEB ATLAS 98'],
     ['webmaps2005', 'WEB MAPS 05'],
     ['streetatlas', 'ATLAS 95'],
     ['atlas86', '8-BIT ATLAS'],
     ['indash99', 'GPS 99'],
     ['basic', 'BASIC PRINT'],
     ...(hasPmtilesBackend || stylePreset === 'pmtiles' ? ([['pmtiles', 'R2 PMTILES']] as const) : []),
-  ];
-
-  const gisChartPresets: ReadonlyArray<readonly [MapStylePreset, string]> = [
-    ['progis', 'PRO GIS'],
-    ['desktopgis', 'DESKTOP GIS'],
-    ['opengis', 'OPEN GIS 3'],
-    ['usgstopo', 'USGS TOPO'],
-    ['usgsimagery', 'USGS HYBRID'],
-    ['usgsshaded', 'USGS RELIEF'],
-    ['topoquad', 'TOPO QUAD'],
-    ['cad98', 'CAD R14'],
-    ['webatlas98', 'WEB ATLAS 98'],
-    ['earth3d', 'GLOBE 3D 04'],
-    ['handheldgps', 'HANDHELD GPS'],
-    ['vfrchart', 'VFR CHART'],
-    ['marineenc', 'MARINE ENC'],
   ];
 
   return (
@@ -326,9 +339,9 @@ export function SavedDrawer({
             {effectiveTab === 'modes' && (
               <>
                 <fieldset className="props-group">
-                  <legend className="props-legend">GIS &amp; Charts</legend>
+                  <legend className="props-legend">GIS &amp; CAD</legend>
                   <div className="pill-group">
-                    {gisChartPresets.map(([preset, label]) => (
+                    {gisCadPresets.map(([preset, label]) => (
                       <button
                         key={preset}
                         type="button"
@@ -342,9 +355,25 @@ export function SavedDrawer({
                 </fieldset>
 
                 <fieldset className="props-group">
-                  <legend className="props-legend">Cartography</legend>
+                  <legend className="props-legend">Topo &amp; Charts</legend>
                   <div className="pill-group">
-                    {cartographyPresets.map(([preset, label], idx) => (
+                    {topoChartPresets.map(([preset, label]) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
+                        onClick={() => onChangeStylePreset(preset)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+
+                <fieldset className="props-group">
+                  <legend className="props-legend">Retro Atlases</legend>
+                  <div className="pill-group">
+                    {retroAtlasPresets.map(([preset, label], idx) => (
                       <button
                         key={preset}
                         type="button"
@@ -375,6 +404,7 @@ export function SavedDrawer({
                     {(
                       [
                         ['parchment', 'PARCHMENT'],
+                        ['realmatlas', 'REALM ATLAS'],
                         ['watercolor', 'WATERCOLOR'],
                         ['blueprint', 'BLUEPRINT'],
                         ['woodcut', 'WOODCUT'],
@@ -393,7 +423,7 @@ export function SavedDrawer({
                 </fieldset>
 
                 <fieldset className="props-group">
-                  <legend className="props-legend">Games</legend>
+                  <legend className="props-legend">3D &amp; Sims</legend>
                   <div className="pill-group">
                     {(
                       [
@@ -518,7 +548,7 @@ export function SavedDrawer({
                         )}
                       </>
                     )}
-                    {!isDrafting && (
+                    {supportsThemeToggle && (
                       <label className="vintage-check">
                         <input
                           type="checkbox"
@@ -529,6 +559,37 @@ export function SavedDrawer({
                         <span>Dark theme</span>
                       </label>
                     )}
+                  </div>
+                </fieldset>
+
+                <fieldset className="props-group">
+                  <legend className="props-legend">Tools</legend>
+                  <div className="action-row">
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        onClose();
+                        window.requestAnimationFrame(onExportPoster);
+                      }}
+                    >
+                      Poster
+                    </button>
+                    {!isSimOrGame && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          onClose();
+                          onToggleMeasure();
+                        }}
+                      >
+                        Measure / GPX
+                      </button>
+                    )}
+                    <button type="button" className="btn btn-sm" onClick={onCopyLink}>
+                      Copy Link
+                    </button>
                   </div>
                 </fieldset>
               </>
@@ -581,9 +642,9 @@ export function SavedDrawer({
                             }}
                           >
                             {tagIcon(place.tag)}
-                            <div style={{ minWidth: 0 }}>
-                              <div className="result-title">{place.name}</div>
-                              <div className="result-sub">{place.subtitle}</div>
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div className="result-title text-ellipsis">{place.name}</div>
+                              <div className="result-sub text-ellipsis">{place.subtitle}</div>
                             </div>
                           </button>
                           <button
@@ -618,9 +679,9 @@ export function SavedDrawer({
                             }}
                           >
                             <PixelIcon name="clock" size={16} color="var(--text-muted)" />
-                            <div style={{ minWidth: 0 }}>
-                              <div className="result-title">{item.place?.name || item.query}</div>
-                              {item.place && <div className="result-sub">{item.place.subtitle}</div>}
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div className="result-title text-ellipsis">{item.place?.name || item.query}</div>
+                              {item.place && <div className="result-sub text-ellipsis">{item.place.subtitle}</div>}
                             </div>
                           </button>
                         </div>

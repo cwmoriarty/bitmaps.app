@@ -503,7 +503,7 @@ GL.Init = function()
 	VID.mainwindow = document.getElementById('mainwindow');
 	try
 	{
-		gl = VID.mainwindow.getContext('webgl', {antialias: false, alpha: false, preserveDrawingBuffer: false}) || VID.mainwindow.getContext('experimental-webgl', {antialias: false, alpha: false, preserveDrawingBuffer: false});
+		gl = VID.mainwindow.getContext('webgl', {antialias: false, alpha: false, preserveDrawingBuffer: true}) || VID.mainwindow.getContext('experimental-webgl', {antialias: false, alpha: false, preserveDrawingBuffer: true});
 	}
 	catch (e) {}
 	if (gl == null)

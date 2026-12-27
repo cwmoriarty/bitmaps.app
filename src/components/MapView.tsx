@@ -57,9 +57,11 @@ interface MapViewProps {
   selectedPlace: Place | null;
   savedPlaces: SavedPlace[];
   route: RouteResult | null;
+  measurePoints?: ReadonlyArray<LngLat>;
   userLocation: LngLat | null;
   userHeading: number | null;
   isNavigating: boolean;
+  measureOpen?: boolean;
   onMapClick: (coords: LngLat) => void;
   onMapCenterChange?: (coords: LngLat) => void;
   onMapViewChange?: (view: { lng: number; lat: number; zoom: number; bearing: number; pitch: number }) => void;
@@ -1195,9 +1197,11 @@ export function MapView({
   selectedPlace,
   savedPlaces,
   route,
+  measurePoints,
   userLocation,
   userHeading,
   isNavigating,
+  measureOpen = false,
   onMapClick,
   onMapCenterChange,
   onMapViewChange,
@@ -1226,6 +1230,8 @@ export function MapView({
   const savedPlacesRef = useRef(savedPlaces);
   const selectedPlaceRef = useRef(selectedPlace);
   const userLocationRef = useRef(userLocation);
+  const measureOpenRef = useRef(measureOpen);
+  measureOpenRef.current = measureOpen;
   const stampCacheRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
   const textWidthCacheRef = useRef<Map<string, number>>(new Map());
   const suppressClickUntilRef = useRef(0);
@@ -1311,12 +1317,14 @@ export function MapView({
     map.on('click', (e) => {
       if (performance.now() < suppressClickUntilRef.current) return;
       onUserInteractRef.current?.();
-      // Hit-test grid-locked saved place crosshairs first
-      for (const sp of savedPlacesRef.current) {
-        const pt = map.project([sp.coords.lng, sp.coords.lat]);
-        if (Math.hypot(pt.x - e.point.x, pt.y - e.point.y) <= 14) {
-          onSelectSavedPlaceRef.current(sp);
-          return;
+      // Bypass saved-place hit-testing while measuring so vertices can be placed near saved pins
+      if (!measureOpenRef.current) {
+        for (const sp of savedPlacesRef.current) {
+          const pt = map.project([sp.coords.lng, sp.coords.lat]);
+          if (Math.hypot(pt.x - e.point.x, pt.y - e.point.y) <= 14) {
+            onSelectSavedPlaceRef.current(sp);
+            return;
+          }
         }
       }
       onMapClickRef.current({ lng: e.lngLat.lng, lat: e.lngLat.lat });
@@ -1683,6 +1691,30 @@ export function MapView({
     let debounceTimer = 0;
     let disposed = false;
 
+    const bgHex = getEmulatorPalette(stylePreset, displayMode, colorScheme).bg;
+    const isHexDark = (hex: string): boolean => {
+      const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+      if (!m) return colorScheme === 'dark';
+      const v = Number.parseInt(m[1], 16);
+      const r = (v >> 16) & 255;
+      const g = (v >> 8) & 255;
+      const b = v & 255;
+      return r * 0.299 + g * 0.587 + b * 0.114 < 128;
+    };
+    const effectiveTerrainScheme: ColorScheme =
+      stylePreset === 'usgsimagery' || stylePreset === 'blueprint'
+        ? 'dark'
+        : stylePreset === 'usgstopo' ||
+            stylePreset === 'usgsshaded' ||
+            stylePreset === 'parchment' ||
+            stylePreset === 'realmatlas' ||
+            stylePreset === 'watercolor' ||
+            stylePreset === 'woodcut'
+          ? 'light'
+          : isHexDark(bgHex)
+            ? 'dark'
+            : 'light';
+
     const triggerTerrainRender = (delayMs: number) => {
       window.clearTimeout(debounceTimer);
       debounceTimer = window.setTimeout(() => {
@@ -1699,7 +1731,7 @@ export function MapView({
               showHillshade: effectiveHillshade,
               showSlopeShading,
               showContours: effectiveContours,
-              colorScheme,
+              colorScheme: effectiveTerrainScheme,
             },
             sig
           );
@@ -1728,7 +1760,15 @@ export function MapView({
       map.off('resize', onResize);
       window.removeEventListener('resize', onResize);
     };
-  }, [showTerrainOverlay, effectiveHillshade, showSlopeShading, effectiveContours, colorScheme]);
+  }, [
+    showTerrainOverlay,
+    effectiveHillshade,
+    showSlopeShading,
+    effectiveContours,
+    colorScheme,
+    stylePreset,
+    displayMode,
+  ]);
 
   // Full-DPI Hand-Drafted Cartography Canvas (Quill & Parchment, Ink & Watercolor, Blueprint, Woodcut)
   const showNativeDraftingOverlay = !suspended && isNativeSmooth && isDraftingPreset(stylePreset);
@@ -1758,7 +1798,21 @@ export function MapView({
         canvas.width = pw;
         canvas.height = ph;
       }
-      renderDraftingFn(ctx, map, w, h, dpr, stylePreset, colorScheme, route, fastMode);
+      renderDraftingFn(
+        ctx,
+        map,
+        w,
+        h,
+        dpr,
+        stylePreset,
+        colorScheme,
+        route,
+        fastMode,
+        measurePoints,
+        () => {
+          if (!disposed) scheduleFull();
+        }
+      );
     };
 
     const scheduleFast = () => {
@@ -1813,7 +1867,7 @@ export function MapView({
       map.off('resize', scheduleFull);
       window.removeEventListener('resize', scheduleFull);
     };
-  }, [showNativeDraftingOverlay, stylePreset, colorScheme, route]);
+  }, [showNativeDraftingOverlay, stylePreset, colorScheme, route, measurePoints]);
 
   // Unified GPU-Accelerated Pixel Framebuffer + Vintage 486 CRT Scanband Plotter (0 getImageData/putImageData!)
   const useUnifiedFramebuffer = !suspended && !ansiMode && stylePreset !== 'basic' && !isNativeSmooth;
@@ -1985,9 +2039,16 @@ export function MapView({
       }
     };
 
+    let trailingTimer = 0;
+
     const onStyleLoad = () => {
       dirtyFrame = true;
       lastDirtyPlotAt = 0;
+    };
+
+    const onStyleData = () => {
+      dirtyFrame = true;
+      schedulePlot(false, true);
     };
 
     const onSourceData = () => {
@@ -2012,7 +2073,20 @@ export function MapView({
 
       if (dirtyFrame && !scanRafId) {
         const now = performance.now();
-        if (now - lastDirtyPlotAt < 65) return;
+        const elapsed = now - lastDirtyPlotAt;
+        if (elapsed < 65) {
+          if (!trailingTimer) {
+            trailingTimer = window.setTimeout(() => {
+              trailingTimer = 0;
+              if (dirtyFrame && !scanRafId) {
+                lastDirtyPlotAt = performance.now();
+                dirtyFrame = false;
+                schedulePlot(false, true);
+              }
+            }, 65 - elapsed);
+          }
+          return;
+        }
         lastDirtyPlotAt = now;
         dirtyFrame = false;
         schedulePlot(false, true);
@@ -2058,6 +2132,7 @@ export function MapView({
       runPlot(false, true);
     }
     map.on('style.load', onStyleLoad);
+    map.on('styledata', onStyleData);
     map.on('sourcedata', onSourceData);
     map.on('render', onRender);
     map.on('moveend', onMoveEnd);
@@ -2066,9 +2141,11 @@ export function MapView({
     window.addEventListener('resize', onResize);
 
     return () => {
+      window.clearTimeout(trailingTimer);
       window.cancelAnimationFrame(rafId);
       window.cancelAnimationFrame(scanRafId);
       map.off('style.load', onStyleLoad);
+      map.off('styledata', onStyleData);
       map.off('sourcedata', onSourceData);
       map.off('render', onRender);
       map.off('moveend', onMoveEnd);
@@ -2103,6 +2180,7 @@ export function MapView({
           stylePreset === 'streetatlas' ||
           stylePreset === 'topo' ||
           stylePreset === 'parchment' ||
+          stylePreset === 'realmatlas' ||
           stylePreset === 'watercolor' ||
           stylePreset === 'woodcut'));
 
@@ -2111,7 +2189,7 @@ export function MapView({
     // Exact 1:1 native ROM bitmap sizes in retro modes; hand-drafted cartographic typography in NATIVE mode
     const fontSpec =
       displayMode === 'native'
-        ? stylePreset === 'parchment'
+        ? stylePreset === 'parchment' || stylePreset === 'realmatlas'
           ? 'italic 600 14px Georgia, "Palatino Linotype", "Book Antiqua", serif'
           : stylePreset === 'woodcut'
             ? '700 14.5px Georgia, "Palatino Linotype", "Times New Roman", serif'
@@ -2135,6 +2213,7 @@ export function MapView({
               : displayMode === 'svga' &&
                   (stylePreset === 'encarta98' ||
                     stylePreset === 'parchment' ||
+                    stylePreset === 'realmatlas' ||
                     stylePreset === 'woodcut')
                 ? '700 16px Georgia, "Palatino Linotype", "Times New Roman", serif'
                 : displayMode === 'svga' && stylePreset === 'watercolor'
@@ -2310,6 +2389,7 @@ export function MapView({
         const haloAbgr = hexToAbgr32(haloColor);
 
         for (const item of sorted) {
+          if (stylePreset === 'usgstopo' && item.kind !== 'station') continue;
           const upper = normalizeAsciiUpper(item.name);
           if (seen.has(upper)) continue;
 
@@ -2371,11 +2451,11 @@ export function MapView({
           plotBitmapText(u32, cols, rows, upper, cellX, labelCellY, hexToAbgr32(fgHex), haloAbgr);
         }
 
-        // Plot grid-locked 1-bit crosshairs for saved places, live GPS, and selected place
+        // Plot grid-locked 1-bit crosshairs for saved places, live GPS, and selected place (via live refs)
         const pal = getEmulatorPalette(stylePreset, displayMode, colorScheme);
         const savedAbgr = hexToAbgr32(pal.highway);
         const routeAbgr = hexToAbgr32(pal.routeLine);
-        for (const sp of savedPlaces) {
+        for (const sp of savedPlacesRef.current) {
           const pt = map.project([sp.coords.lng, sp.coords.lat]);
           plotCrosshairToU32(
             u32,
@@ -2388,8 +2468,9 @@ export function MapView({
             haloAbgr
           );
         }
-        if (userLocation) {
-          const pt = map.project([userLocation.lng, userLocation.lat]);
+        const liveUserLoc = userLocationRef.current;
+        if (liveUserLoc) {
+          const pt = map.project([liveUserLoc.lng, liveUserLoc.lat]);
           plotCrosshairToU32(
             u32,
             cols,
@@ -2401,8 +2482,9 @@ export function MapView({
             haloAbgr
           );
         }
-        if (selectedPlace) {
-          const pt = map.project([selectedPlace.coords.lng, selectedPlace.coords.lat]);
+        const liveSel = selectedPlaceRef.current;
+        if (liveSel) {
+          const pt = map.project([liveSel.coords.lng, liveSel.coords.lat]);
           plotCrosshairToU32(
             u32,
             cols,
@@ -2433,9 +2515,10 @@ export function MapView({
 
         const pt = map.project(item.coords);
         if (pt.x < 44 || pt.x > w - 44 || pt.y < 52 || pt.y > h - 42) continue;
-        // Keep Blueprint title block and Parchment compass rose unobstructed
+        // Keep Blueprint title block and Parchment/Realm Atlas compass rose unobstructed
         if (stylePreset === 'blueprint' && pt.x > w - 310 && pt.y > h - 118) continue;
-        if (stylePreset === 'parchment' && pt.x < 135 && pt.y > h - 135) continue;
+        if ((stylePreset === 'parchment' || stylePreset === 'realmatlas') && pt.x < 135 && pt.y > h - 135) continue;
+        if (stylePreset === 'realmatlas' && pt.x > w - 295 && pt.y > h - 110) continue;
 
         if (item.kind === 'station') {
           const nearSameHub = placedStations.some(
@@ -2707,8 +2790,9 @@ export function MapView({
       convertRgbaToCp437Grid(data, cols, rows, quantizer, baseBgRgb, charBuf, fgBuf, bgBuf);
 
       // 2. Stamp cartographic pins, saved places, GPS, stations, and progressive map labels into CP437 text cells
-      if (selectedPlace) {
-        const pt = map.project([selectedPlace.coords.lng, selectedPlace.coords.lat]);
+      const liveAnsiSel = selectedPlaceRef.current;
+      if (liveAnsiSel) {
+        const pt = map.project([liveAnsiSel.coords.lng, liveAnsiSel.coords.lat]);
         stampCp437Label(
           [0x10, 0x0f, 0x11], // ►☼◄
           Math.floor(pt.x / cellCssW),
@@ -2726,8 +2810,9 @@ export function MapView({
         );
       }
 
-      if (userLocation) {
-        const pt = map.project([userLocation.lng, userLocation.lat]);
+      const liveAnsiUser = userLocationRef.current;
+      if (liveAnsiUser) {
+        const pt = map.project([liveAnsiUser.lng, liveAnsiUser.lat]);
         stampCp437Label(
           [0x02], // ☻
           Math.floor(pt.x / cellCssW),
@@ -2773,6 +2858,7 @@ export function MapView({
             stylePreset === 'encarta98' ||
             stylePreset === 'streetatlas' ||
             stylePreset === 'parchment' ||
+            stylePreset === 'realmatlas' ||
             stylePreset === 'watercolor' ||
             stylePreset === 'woodcut');
         const lodBias = getResolutionLodBias(resolutionMode) - 0.2;
@@ -2781,6 +2867,7 @@ export function MapView({
         const placedStations: Array<{ x: number; y: number }> = [];
 
         for (const item of labels) {
+          if (stylePreset === 'usgstopo' && item.kind !== 'station') continue;
           const dedupKey = normalizeAsciiUpper(item.name);
           if (seen.has(dedupKey)) continue;
 
@@ -2913,6 +3000,8 @@ export function MapView({
       }
     };
 
+    let ansiTrailingTimer = 0;
+
     const onStyleLoad = () => {
       dirtyFrame = true;
       lastDirtyPlotAt = 0;
@@ -2940,7 +3029,20 @@ export function MapView({
 
       if (dirtyFrame && !scanRafId) {
         const now = performance.now();
-        if (now - lastDirtyPlotAt < 140) return;
+        const elapsed = now - lastDirtyPlotAt;
+        if (elapsed < 140) {
+          if (!ansiTrailingTimer) {
+            ansiTrailingTimer = window.setTimeout(() => {
+              ansiTrailingTimer = 0;
+              if (dirtyFrame && !scanRafId) {
+                lastDirtyPlotAt = performance.now();
+                dirtyFrame = false;
+                scheduleAnsiPlot(false);
+              }
+            }, 140 - elapsed);
+          }
+          return;
+        }
         lastDirtyPlotAt = now;
         dirtyFrame = false;
         scheduleAnsiPlot(false);
@@ -2987,6 +3089,7 @@ export function MapView({
     window.addEventListener('resize', onResize);
 
     return () => {
+      window.clearTimeout(ansiTrailingTimer);
       window.cancelAnimationFrame(rafId);
       window.cancelAnimationFrame(scanRafId);
       map.off('style.load', onStyleLoad);
@@ -3006,6 +3109,9 @@ export function MapView({
     colorScheme,
     isFlightSimPreset,
     showTrainStations,
+    selectedPlace,
+    savedPlaces,
+    userLocation,
   ]);
 
   // Harvard SYMAP / BASIC 132-column tractor-feed line printer mode (no double-overdraw, cleared label margins, sprocket holes)

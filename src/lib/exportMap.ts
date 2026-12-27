@@ -1,5 +1,34 @@
 import { PRESET_SHORT_LABELS, type MapStylePreset } from '../types/map';
 
+function downloadCanvasPng(canvas: HTMLCanvasElement, filename: string): boolean {
+  try {
+    if (typeof canvas.toBlob === 'function') {
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.download = filename;
+        link.href = url;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+      }, 'image/png');
+      return true;
+    }
+    const url = canvas.toDataURL('image/png');
+    const link = document.createElement('a');
+    link.download = filename;
+    link.href = url;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function compositeVisibleCanvases(
   ctx: CanvasRenderingContext2D,
   root: HTMLElement,
@@ -8,25 +37,45 @@ function compositeVisibleCanvases(
   destW: number,
   destH: number
 ): boolean {
-  const allCanvases = Array.from(root.querySelectorAll('canvas')).filter((c) => {
-    if (c.width === 0 || c.height === 0) return false;
-    const style = window.getComputedStyle(c);
-    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
-      return false;
-    }
-    const rect = c.getBoundingClientRect();
-    return rect.width >= 32 && rect.height >= 32;
-  });
+  const gameRoot = root.querySelector('.game-mode-root') as HTMLElement | null;
+  const searchRoot = gameRoot ?? root;
+  const rawCanvases: Array<{ canvas: HTMLCanvasElement; rect: DOMRect }> = [];
 
-  if (allCanvases.length === 0) return false;
+  for (const c of Array.from(searchRoot.querySelectorAll('canvas'))) {
+    if (c.width === 0 || c.height === 0) continue;
+    const style = window.getComputedStyle(c);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') continue;
+    const rect = c.getBoundingClientRect();
+    if (rect.width >= 32 && rect.height >= 32) {
+      rawCanvases.push({ canvas: c, rect });
+    }
+  }
+
+  // Support same-origin WebQuake iframe canvas when BSP 3D mode is active
+  if (rawCanvases.length === 0 && gameRoot) {
+    const iframe = gameRoot.querySelector('iframe');
+    try {
+      const doc = iframe?.contentDocument;
+      const iframeRect = iframe?.getBoundingClientRect();
+      if (doc && iframeRect) {
+        for (const c of Array.from(doc.querySelectorAll('canvas'))) {
+          if (c.width === 0 || c.height === 0) continue;
+          rawCanvases.push({ canvas: c, rect: iframeRect });
+        }
+      }
+    } catch {
+      // Cross-origin iframe
+    }
+  }
+
+  if (rawCanvases.length === 0) return false;
 
   const rootRect = root.getBoundingClientRect();
   const scaleX = destW / Math.max(1, rootRect.width);
   const scaleY = destH / Math.max(1, rootRect.height);
 
-  for (const canvas of allCanvases) {
+  for (const { canvas, rect } of rawCanvases) {
     if (canvas.classList.contains('sc2k-minimap-canvas')) continue;
-    const rect = canvas.getBoundingClientRect();
     const dx = destX + Math.round((rect.left - rootRect.left) * scaleX);
     const dy = destY + Math.round((rect.top - rootRect.top) * scaleY);
     const dw = Math.round(rect.width * scaleX);
@@ -79,7 +128,9 @@ export function exportViewportPng(
   // Stamp clean attribution watermark in bottom-right corner
   ctx.save();
   ctx.font = `${Math.round(11 * dpr)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-  const tag = `bitmaps.app · © OpenStreetMap contributors`;
+  const tag = preset.startsWith('usgs')
+    ? 'bitmaps.app · USGS National Map · © OpenStreetMap contributors'
+    : 'bitmaps.app · © OpenStreetMap contributors';
   const pad = Math.round(8 * dpr);
   const tw = ctx.measureText(tag).width;
   const bh = Math.round(20 * dpr);
@@ -93,13 +144,7 @@ export function exportViewportPng(
   ctx.restore();
 
   const filename = `bitmaps-${preset}-${lat.toFixed(4)}_${lng.toFixed(4)}.png`;
-  const link = document.createElement('a');
-  link.download = filename;
-  link.href = out.toDataURL('image/png');
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  return true;
+  return downloadCanvasPng(out, filename);
 }
 
 function formatDmsShort(val: number, pos: string, neg: string): string {
@@ -120,6 +165,7 @@ export function exportPosterPng(opts: {
   lat: number;
   lng: number;
   zoom: number;
+  bearing?: number;
 }): boolean {
   const root = document.querySelector('.app-shell') as HTMLElement | null;
   if (!root) return false;
@@ -128,10 +174,12 @@ export function exportPosterPng(opts: {
   const vh = Math.max(240, Math.round(root.clientHeight || window.innerHeight));
   const aspect = vh / vw;
 
-  const mapW = 2240;
-  const mapH = Math.round(mapW * aspect);
-  const margin = 80;
-  const footerH = 190;
+  // Cap longest edge at 2240px so mobile portrait viewports stay within Safari GPU limits
+  const mapW = aspect > 1 ? Math.max(1200, Math.round(2240 / aspect)) : 2240;
+  const mapH = aspect > 1 ? 2240 : Math.round(2240 * aspect);
+  const scaleK = Math.min(1, mapW / 1800);
+  const margin = Math.round(80 * scaleK);
+  const footerH = Math.round(190 * scaleK);
   const totalW = mapW + margin * 2;
   const totalH = mapH + margin * 2 + footerH;
 
@@ -147,10 +195,10 @@ export function exportPosterPng(opts: {
 
   // Outer double cartographic neatline
   ctx.strokeStyle = '#1d241f';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(28, 28, totalW - 56, totalH - 56);
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(38, 38, totalW - 76, totalH - 76);
+  ctx.lineWidth = Math.max(2, 4 * scaleK);
+  ctx.strokeRect(24 * scaleK, 24 * scaleK, totalW - 48 * scaleK, totalH - 48 * scaleK);
+  ctx.lineWidth = Math.max(1, 1.5 * scaleK);
+  ctx.strokeRect(34 * scaleK, 34 * scaleK, totalW - 68 * scaleK, totalH - 68 * scaleK);
 
   // Map frame area
   ctx.save();
@@ -165,87 +213,102 @@ export function exportPosterPng(opts: {
 
   // Crisp neatline directly around the map window
   ctx.strokeStyle = '#1d241f';
-  ctx.lineWidth = 3;
+  ctx.lineWidth = Math.max(2, 3 * scaleK);
   ctx.strokeRect(margin - 1.5, margin - 1.5, mapW + 3, mapH + 3);
 
-  // Compute scale bar & denominator
+  // Compute mathematically accurate graphic scale bar & denominator
   const mPerCssPx = (156543.03392 * Math.cos((opts.lat * Math.PI) / 180)) / Math.pow(2, opts.zoom);
   const mPerPosterPx = mPerCssPx * (vw / mapW);
   const scaleDenom = Math.max(500, Math.round(mPerCssPx / 0.000264583));
-  const targetBarM = mPerPosterPx * 300;
-  const niceSteps = [100, 200, 500, 1000, 2000, 5000, 10000, 25000, 50000, 100000, 250000];
+  const targetPx = Math.round(280 * scaleK);
+  const maxBarPx = Math.round(400 * scaleK);
+  const niceSteps = [
+    10, 20, 25, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 25000, 50000, 100000, 250000, 500000,
+    1000000, 2000000,
+  ];
   let barM = niceSteps[0];
+  let bestDiff = Infinity;
   for (const s of niceSteps) {
-    if (s <= targetBarM * 1.4) barM = s;
+    const px = s / mPerPosterPx;
+    if (px <= maxBarPx) {
+      const diff = Math.abs(px - targetPx);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        barM = s;
+      }
+    }
   }
-  const barPx = Math.max(120, Math.min(440, Math.round(barM / mPerPosterPx)));
+  const barPx = Math.max(40, Math.round(barM / mPerPosterPx));
   const barLabel = barM >= 1000 ? `${barM / 1000} km` : `${barM} m`;
 
+  // Graphic scale bar (right side of footer)
+  const fy = margin + mapH + Math.round(42 * scaleK);
+  const sx = totalW - margin - barPx - Math.round(104 * scaleK);
+  const sy = fy + Math.round(24 * scaleK);
+  const textMaxW = Math.max(240, sx - margin - Math.round(32 * scaleK));
+
   // Colophon footer
-  const fy = margin + mapH + 46;
   const titleText = (opts.title || PRESET_SHORT_LABELS[opts.preset]).toUpperCase();
   ctx.fillStyle = '#18201b';
-  ctx.font = '700 44px Georgia, "Times New Roman", serif';
+  ctx.font = `700 ${Math.round(42 * scaleK)}px Georgia, "Times New Roman", serif`;
   ctx.textBaseline = 'top';
-  ctx.fillText(titleText, margin, fy);
+  ctx.fillText(titleText, margin, fy, textMaxW);
 
   ctx.fillStyle = '#455048';
-  ctx.font = '500 22px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font = `500 ${Math.round(21 * scaleK)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
   ctx.fillText(
     `${formatDmsShort(opts.lat, 'N', 'S')} · ${formatDmsShort(opts.lng, 'E', 'W')} · SCALE 1:${scaleDenom.toLocaleString()} · ${PRESET_SHORT_LABELS[opts.preset]}`,
     margin,
-    fy + 58
+    fy + Math.round(56 * scaleK),
+    textMaxW
   );
 
   ctx.fillStyle = '#606b63';
-  ctx.font = '400 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font = `400 ${Math.round(17 * scaleK)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
   ctx.fillText(
     'bitmaps.app · © OpenStreetMap contributors · OpenMapTiles · USGS National Map / AWS Terrain',
     margin,
-    fy + 96
+    fy + Math.round(94 * scaleK),
+    textMaxW
   );
 
-  // Graphic scale bar (right side of footer)
-  const sx = totalW - margin - barPx - 110;
-  const sy = fy + 26;
   ctx.fillStyle = '#18201b';
-  ctx.fillRect(sx, sy, barPx / 2, 12);
+  ctx.fillRect(sx, sy, barPx / 2, Math.round(12 * scaleK));
   ctx.strokeStyle = '#18201b';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(sx, sy, barPx, 12);
-  ctx.font = '600 18px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText('0', sx, sy + 20);
+  ctx.lineWidth = Math.max(1.5, 2 * scaleK);
+  ctx.strokeRect(sx, sy, barPx, Math.round(12 * scaleK));
+  ctx.font = `600 ${Math.round(17 * scaleK)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.fillText('0', sx, sy + Math.round(18 * scaleK));
   ctx.textAlign = 'right';
-  ctx.fillText(barLabel, sx + barPx, sy + 20);
+  ctx.fillText(barLabel, sx + barPx, sy + Math.round(18 * scaleK));
   ctx.textAlign = 'left';
 
-  // Crisp North Arrow right next to scale bar
-  const nx = totalW - margin - 38;
-  const ny = fy + 48;
+  // Crisp North Arrow rotated accurately to current map bearing
+  const nx = totalW - margin - Math.round(36 * scaleK);
+  const ny = fy + Math.round(44 * scaleK);
+  const bearRad = (-(opts.bearing ?? 0) * Math.PI) / 180;
+  ctx.save();
+  ctx.translate(nx, ny);
+  ctx.rotate(bearRad);
   ctx.beginPath();
-  ctx.moveTo(nx, ny - 34);
-  ctx.lineTo(nx + 14, ny + 10);
-  ctx.lineTo(nx, ny);
-  ctx.lineTo(nx - 14, ny + 10);
+  ctx.moveTo(0, -32 * scaleK);
+  ctx.lineTo(13 * scaleK, 10 * scaleK);
+  ctx.lineTo(0, 0);
+  ctx.lineTo(-13 * scaleK, 10 * scaleK);
   ctx.closePath();
   ctx.fillStyle = '#2d6a4f';
   ctx.fill();
   ctx.strokeStyle = '#18201b';
-  ctx.lineWidth = 2;
+  ctx.lineWidth = Math.max(1.5, 2 * scaleK);
   ctx.stroke();
+  ctx.restore();
   ctx.fillStyle = '#18201b';
-  ctx.font = '700 22px Georgia, serif';
+  ctx.font = `700 ${Math.round(20 * scaleK)}px Georgia, serif`;
   ctx.textAlign = 'center';
-  ctx.fillText('N', nx, ny + 16);
+  ctx.fillText('N', nx, ny + Math.round(16 * scaleK));
 
   const filename = `bitmaps-poster-${opts.preset}-${opts.lat.toFixed(4)}_${opts.lng.toFixed(4)}.png`;
-  const link = document.createElement('a');
-  link.download = filename;
-  link.href = out.toDataURL('image/png');
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  return true;
+  return downloadCanvasPng(out, filename);
 }
 
 export async function copyCurrentShareUrl(): Promise<boolean> {

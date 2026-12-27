@@ -60,8 +60,14 @@ public struct ContentView: View {
 
     private var mapStage: some View {
         ZStack(alignment: .bottom) {
-            MapContainerView()
-                .ignoresSafeArea()
+            MapContainerView(
+                styleURL: URL(string: scheme == .dark
+                    ? "https://tiles.openfreemap.org/styles/dark"
+                    : "https://tiles.openfreemap.org/styles/liberty")!,
+                center: selectedPlace?.coordinate ?? navManager.currentLocation ?? CLLocationCoordinate2D(latitude: 42.3601, longitude: -71.0589),
+                zoom: selectedPlace != nil ? 14 : 12
+            )
+            .ignoresSafeArea()
             if showGrid {
                 Canvas { ctx, size in
                     let step: CGFloat = 64
@@ -146,7 +152,10 @@ public struct ContentView: View {
                 .frame(width: 48, height: 44)
                 .background(VGATheme.accent(scheme))
                 .foregroundStyle(VGATheme.onAccent(scheme))
+            Button("") { searchFocused = true }
                 .keyboardShortcut("f", modifiers: .command)
+                .frame(width: 0, height: 0)
+                .hidden()
         }
         .padding(4)
         .vgaWindow()
@@ -163,9 +172,11 @@ public struct ContentView: View {
             Button(navManager.voiceEnabled ? "SFX:ON" : "MUTE") {
                 navManager.voiceEnabled.toggle()
             }
+            .foregroundStyle(VGATheme.text(scheme))
             .frame(minWidth: 44, minHeight: 44)
             .vgaWindow()
             Button("END") { navManager.stopNavigation() }
+                .foregroundStyle(VGATheme.text(scheme))
                 .frame(minWidth: 48, minHeight: 44)
                 .vgaWindow()
         }
@@ -201,6 +212,7 @@ public struct ContentView: View {
                 Text(place.name.uppercased()).bold()
                 Spacer()
                 Button("X") { selectedPlace = nil }
+                    .foregroundStyle(VGATheme.text(scheme))
                     .frame(width: 44, height: 44)
                     .vgaWindow()
             }
@@ -270,9 +282,14 @@ public struct ContentView: View {
         routeLoading = true
         Task {
             defer { routeLoading = false }
-            let startCoord = navManager.currentLocation
-                ?? (await BitmapsAPI.shared.fetchIpGeolocation())
-                ?? CLLocationCoordinate2D(latitude: 42.3601, longitude: -71.0589)
+            let startCoord: CLLocationCoordinate2D
+            if let loc = navManager.currentLocation {
+                startCoord = loc
+            } else if let ip = await BitmapsAPI.shared.fetchIpGeolocation() {
+                startCoord = ip
+            } else {
+                startCoord = CLLocationCoordinate2D(latitude: 42.3601, longitude: -71.0589)
+            }
             let origin = Place(id: "origin", name: "Current Location", subtitle: "", lat: startCoord.latitude, lng: startCoord.longitude)
             if let route = try? await BitmapsAPI.shared.route(from: origin, to: destination, mode: travelMode) {
                 navManager.startNavigation(route: route)

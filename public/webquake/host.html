@@ -772,21 +772,39 @@ void main(void)
         lastX = e.clientX;
         lastY = e.clientY;
       });
+      var lookTouchId = null;
       VID.mainwindow.addEventListener('touchstart', function(e) {
-        if (e.touches.length !== 1) return;
+        if (lookTouchId !== null || e.changedTouches.length === 0) return;
         notifyParentInteract();
-        dragging = true;
-        lastX = e.touches[0].clientX;
-        lastY = e.touches[0].clientY;
+        var t = e.changedTouches[0];
+        lookTouchId = t.identifier;
+        lastX = t.clientX;
+        lastY = t.clientY;
       }, { passive: true });
       window.addEventListener('touchmove', function(e) {
-        if (!dragging || e.touches.length !== 1) return;
-        IN.mouse_x += (e.touches[0].clientX - lastX) * 2.1;
-        IN.mouse_y += (e.touches[0].clientY - lastY) * 2.1;
-        lastX = e.touches[0].clientX;
-        lastY = e.touches[0].clientY;
+        if (lookTouchId === null) return;
+        for (var i = 0; i < e.changedTouches.length; i++) {
+          var t = e.changedTouches[i];
+          if (t.identifier === lookTouchId) {
+            IN.mouse_x += (t.clientX - lastX) * 2.1;
+            IN.mouse_y += (t.clientY - lastY) * 2.1;
+            lastX = t.clientX;
+            lastY = t.clientY;
+            break;
+          }
+        }
       }, { passive: true });
-      window.addEventListener('touchend', function() { dragging = false; });
+      var endLookTouch = function(e) {
+        if (lookTouchId === null) return;
+        for (var i = 0; i < e.changedTouches.length; i++) {
+          if (e.changedTouches[i].identifier === lookTouchId) {
+            lookTouchId = null;
+            break;
+          }
+        }
+      };
+      window.addEventListener('touchend', endLookTouch);
+      window.addEventListener('touchcancel', endLookTouch);
 
       function rafTick() {
         frameRafId = requestAnimationFrame(rafTick);
@@ -846,7 +864,7 @@ void main(void)
       }
     } else if (d.type === 'webquake:key' && typeof d.code === 'string') {
       if (typeof Key !== 'undefined' && typeof Key.Event === 'function') {
-        var keyMap = { KeyW: 119, KeyS: 115, KeyA: 97, KeyD: 100, Space: 32, ControlLeft: 133 };
+        var keyMap = { KeyW: 119, KeyS: 115, KeyA: 97, KeyD: 100, Space: 32, ControlLeft: 200 };
         var kCode = keyMap[d.code];
         if (kCode) Key.Event(kCode, Boolean(d.down));
       }

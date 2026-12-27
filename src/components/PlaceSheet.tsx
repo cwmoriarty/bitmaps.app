@@ -39,7 +39,7 @@ export function PlaceSheet({
   return (
     <section className="floating-panel" aria-label="Place details">
       <div className="panel-header">
-        <div>
+        <div style={{ minWidth: 0, flex: 1 }}>
           <h2 className="panel-title">{place.name}</h2>
           <p className="panel-sub">{place.subtitle}</p>
         </div>
@@ -54,7 +54,7 @@ export function PlaceSheet({
         <div className="action-row">
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-primary btn-sm"
             onClick={() => onDirections(place)}
           >
             <PixelIcon name="directions" size={16} />
@@ -63,7 +63,7 @@ export function PlaceSheet({
 
           <button
             type="button"
-            className="btn"
+            className="btn btn-sm"
             onClick={() => onSave(place, 'favorite')}
           >
             <PixelIcon name="bookmark" size={16} />

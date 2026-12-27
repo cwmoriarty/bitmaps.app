@@ -36,7 +36,7 @@ const LAYER_GROUPS: ReadonlyArray<{ id: LayerGroupId; label: string; match: RegE
   { id: 'water', label: 'Water', match: /(water|enc-shallows)/i },
   { id: 'parks', label: 'Landcover', match: /(park|land|green|wood)/i },
   { id: 'buildings', label: 'Buildings', match: /building/i },
-  { id: 'rail', label: 'Rail & Boundary', match: /(rail|boundary|vfr-airspace)/i },
+  { id: 'rail', label: 'Rail & Boundary', match: /(rail|boundar|vfr-airspace)/i },
 ];
 
 function computeScaleDenominator(lat: number, zoom: number): number {
@@ -96,8 +96,11 @@ export function ViewportWorkstationHUD({
   const [layoutView, setLayoutView] = useState(false);
   const [cadGrid, setCadGrid] = useState(true);
   const [cadCmd, setCadCmd] = useState('');
-  const [cadLog, setCadLog] = useState<string>('Command: ZOOM, PAN, NORTH, GRID, EXPORT, or <place>');
+  const [cadLog, setCadLog] = useState<string>('Command: ZOOM [n], PAN N/S/E/W, NORTH, GRID, PLOT, or <place>');
   const [pointerCoords, setPointerCoords] = useState<LngLat | null>(null);
+  const pointerThrottleRef = useRef<number>(0);
+  const pendingCoordsRef = useRef<LngLat | null>(null);
+  const [cadHasPointer, setCadHasPointer] = useState(false);
   const [layerVis, setLayerVis] = useState<Record<LayerGroupId, boolean>>({
     roads: true,
     water: true,
@@ -111,26 +114,43 @@ export function ViewportWorkstationHUD({
 
   const scaleDenom = useMemo(() => computeScaleDenominator(center.lat, zoom), [center.lat, zoom]);
 
-  // Reset per-viewport transient flags on preset switch
+  // Reset per-viewport transient flags on preset or theme switch
   useEffect(() => {
     setLayoutView(false);
     setLayerVis({ roads: true, water: true, parks: true, buildings: true, rail: true });
-    // Globe 3D 04 automatically tilts into a 50° 3D perspective
-    if (preset === 'earth3d') {
-      const m = mapRef.current;
-      if (m && m.getPitch() < 30) {
-        m.easeTo({ pitch: 50, duration: 350 });
-      }
+  }, [preset, colorScheme]);
+
+  // Globe 3D 04 automatically tilts into 50° perspective and resets cleanly to 0° birds-eye on exit
+  useEffect(() => {
+    if (preset !== 'earth3d') return;
+    const m = mapRef.current;
+    if (m && m.getPitch() < 30) {
+      m.easeTo({ pitch: 50, duration: 350 });
     }
+    return () => {
+      const map = mapRef.current;
+      if (map && map.getPitch() > 0) {
+        map.easeTo({ pitch: 0, duration: 250 });
+      }
+    };
   }, [preset, mapRef]);
 
-  // Track pointer coordinates (for GIS/CAD status bars) & CAD full-viewport hairline crosshairs
+  // Track pointer coordinates (throttled ~80ms to avoid 60fps React re-renders) & CAD full-viewport hairline crosshairs
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     const onMove = (e: { lngLat: LngLat; point: { x: number; y: number } }) => {
-      setPointerCoords({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+      pendingCoordsRef.current = { lat: e.lngLat.lat, lng: e.lngLat.lng };
+      if (!pointerThrottleRef.current) {
+        pointerThrottleRef.current = window.setTimeout(() => {
+          pointerThrottleRef.current = 0;
+          if (pendingCoordsRef.current) {
+            setPointerCoords(pendingCoordsRef.current);
+          }
+        }, 80);
+      }
       if (preset === 'cad98') {
+        setCadHasPointer(true);
         if (crossHRef.current) {
           crossHRef.current.style.transform = `translate3d(0, ${Math.round(e.point.y)}px, 0)`;
         }
@@ -142,35 +162,47 @@ export function ViewportWorkstationHUD({
     map.on('mousemove', onMove);
     return () => {
       map.off('mousemove', onMove);
+      if (pointerThrottleRef.current) {
+        window.clearTimeout(pointerThrottleRef.current);
+        pointerThrottleRef.current = 0;
+      }
     };
   }, [mapRef, preset]);
 
-  const toggleLayerGroup = useCallback(
-    (groupId: LayerGroupId) => {
-      const map = mapRef.current;
-      setLayerVis((prev) => {
-        const nextVal = !prev[groupId];
-        if (map) {
-          const group = LAYER_GROUPS.find((g) => g.id === groupId);
-          const styleLayers = map.getStyle()?.layers ?? [];
-          if (group) {
-            for (const layer of styleLayers) {
-              if (layer.id.startsWith('decode-') || layer.id === 'background') continue;
-              if (group.match.test(layer.id)) {
-                try {
-                  map.setLayoutProperty(layer.id, 'visibility', nextVal ? 'visible' : 'none');
-                } catch {
-                  // Ignore non-toggleable layers
-                }
-              }
+  // Apply GIS layer visibility cleanly outside state updaters and re-sync on style.load
+  useEffect(() => {
+    if (preset !== 'progis' && preset !== 'desktopgis' && preset !== 'opengis') return;
+    const map = mapRef.current;
+    if (!map) return;
+
+    const applyVis = () => {
+      const styleLayers = map.getStyle()?.layers ?? [];
+      if (styleLayers.length === 0) return;
+      for (const group of LAYER_GROUPS) {
+        const visible = layerVis[group.id];
+        for (const layer of styleLayers) {
+          if (layer.id.startsWith('decode-') || layer.id === 'background') continue;
+          if (group.match.test(layer.id)) {
+            try {
+              map.setLayoutProperty(layer.id, 'visibility', visible ? 'visible' : 'none');
+            } catch {
+              // Ignore non-toggleable layers
             }
           }
         }
-        return { ...prev, [groupId]: nextVal };
-      });
-    },
-    [mapRef]
-  );
+      }
+    };
+
+    applyVis();
+    map.on('style.load', applyVis);
+    return () => {
+      map.off('style.load', applyVis);
+    };
+  }, [layerVis, preset, colorScheme, mapRef]);
+
+  const toggleLayerGroup = useCallback((groupId: LayerGroupId) => {
+    setLayerVis((prev) => ({ ...prev, [groupId]: !prev[groupId] }));
+  }, []);
 
   const panBy = useCallback(
     (dx: number, dy: number) => {
@@ -197,7 +229,7 @@ export function ViewportWorkstationHUD({
     setCadCmd('');
     const cmd = raw.toUpperCase();
     const m = mapRef.current;
-    if (cmd === 'ZOOM IN' || cmd === 'Z+' || cmd === '+') {
+    if (cmd === 'ZOOM IN' || cmd === 'ZOOM' || cmd === 'Z+' || cmd === '+') {
       m?.zoomIn({ duration: 150 });
       setCadLog('ZOOM: +1 level');
       return;
@@ -207,14 +239,49 @@ export function ViewportWorkstationHUD({
       setCadLog('ZOOM: -1 level');
       return;
     }
+    const zoomNumMatch = /^ZOOM\s+(\d+(?:\.\d+)?)$/.exec(cmd);
+    if (zoomNumMatch) {
+      const targetZ = Math.max(2, Math.min(19, Number.parseFloat(zoomNumMatch[1])));
+      m?.easeTo({ zoom: targetZ, duration: 180 });
+      setCadLog(`ZOOM: level ${targetZ}`);
+      return;
+    }
+    if (cmd === 'PAN' || cmd.startsWith('PAN ')) {
+      const dir = cmd.slice(3).trim();
+      if (dir === 'N' || dir === 'NORTH' || dir === 'UP') {
+        panBy(0, -180);
+        setCadLog('PAN: North');
+        return;
+      }
+      if (dir === 'S' || dir === 'SOUTH' || dir === 'DOWN') {
+        panBy(0, 180);
+        setCadLog('PAN: South');
+        return;
+      }
+      if (dir === 'W' || dir === 'WEST' || dir === 'LEFT') {
+        panBy(-180, 0);
+        setCadLog('PAN: West');
+        return;
+      }
+      if (dir === 'E' || dir === 'EAST' || dir === 'RIGHT') {
+        panBy(180, 0);
+        setCadLog('PAN: East');
+        return;
+      }
+      setCadLog('PAN usage: PAN N | PAN S | PAN E | PAN W');
+      return;
+    }
     if (cmd === 'NORTH' || cmd === 'PLAN') {
       m?.easeTo({ bearing: 0, pitch: 0, duration: 200 });
       setCadLog('PLAN: Bearing 0°, Pitch 0°');
       return;
     }
     if (cmd === 'GRID') {
-      setCadGrid((g) => !g);
-      setCadLog(`GRID: ${!cadGrid ? 'ON' : 'OFF'}`);
+      setCadGrid((g) => {
+        const next = !g;
+        setCadLog(`GRID: ${next ? 'ON' : 'OFF'}`);
+        return next;
+      });
       return;
     }
     if (cmd === 'EXPORT' || cmd === 'PLOT') {
@@ -223,7 +290,7 @@ export function ViewportWorkstationHUD({
       return;
     }
     if (cmd === 'HELP') {
-      setCadLog('Commands: ZOOM IN, ZOOM OUT, NORTH, GRID, PLOT, or <place name>');
+      setCadLog('Commands: ZOOM [n], PAN N/S/E/W, NORTH, GRID, PLOT, or <place>');
       return;
     }
     setCadLog(`LOCATE "${raw}"...`);
@@ -241,6 +308,8 @@ export function ViewportWorkstationHUD({
   };
 
   const displayCoords = pointerCoords ?? center;
+  const normBearing = ((Math.round(bearing) % 360) + 360) % 360;
+  void onOpenDrawer;
 
   // 1. Pro GIS / Desktop GIS 9 / Open GIS 3 Workstation Chrome
   if (preset === 'progis' || preset === 'desktopgis' || preset === 'opengis') {
@@ -288,9 +357,6 @@ export function ViewportWorkstationHUD({
               {colorScheme === 'dark' ? 'Light' : 'Dark'}
             </button>
           )}
-          <button type="button" className="ws-btn" onClick={onOpenDrawer}>
-            Modes
-          </button>
         </div>
 
         {/* Collapsible Contents / Layers tree */}
@@ -354,7 +420,7 @@ export function ViewportWorkstationHUD({
             {displayCoords.lat.toFixed(5)}°, {displayCoords.lng.toFixed(5)}°
           </span>
           <span>1:{scaleDenom.toLocaleString()}</span>
-          {isOpen && <span>Rotation {Math.round(bearing)}°</span>}
+          {isOpen && <span>Rotation {normBearing}°</span>}
           <span className="vga-status-hide-sm">EPSG:3857</span>
         </div>
       </div>
@@ -365,8 +431,8 @@ export function ViewportWorkstationHUD({
   if (preset === 'cad98') {
     return (
       <div className={`ws-hud ws-cad98${cadGrid ? ' cad-grid-on' : ''}`}>
-        <div ref={crossHRef} className="cad-cross-h" aria-hidden="true" />
-        <div ref={crossVRef} className="cad-cross-v" aria-hidden="true" />
+        <div ref={crossHRef} className="cad-cross-h" style={{ opacity: cadHasPointer ? 1 : 0 }} aria-hidden="true" />
+        <div ref={crossVRef} className="cad-cross-v" style={{ opacity: cadHasPointer ? 1 : 0 }} aria-hidden="true" />
 
         <div className="cad-cmd-dock">
           <div className="cad-cmd-log">{cadLog}</div>
@@ -441,7 +507,6 @@ export function ViewportWorkstationHUD({
 
   // 4. Globe 3D 04 (Circular Pan/Tilt/Rotate Ring + Eye Alt Bar)
   if (preset === 'earth3d') {
-    const m = mapRef.current;
     return (
       <div className="ws-hud ws-earth3d">
         <div className="e3d-nav-ring" aria-label="3D navigation controls">
@@ -449,7 +514,7 @@ export function ViewportWorkstationHUD({
             <button
               type="button"
               className="e3d-ring-n"
-              onClick={() => m?.easeTo({ bearing: 0, duration: 220 })}
+              onClick={() => mapRef.current?.easeTo({ bearing: 0, duration: 220 })}
               title="Reset North"
             >
               N
@@ -457,7 +522,10 @@ export function ViewportWorkstationHUD({
             <button
               type="button"
               className="e3d-ring-btn e3d-up"
-              onClick={() => m?.easeTo({ pitch: Math.min(72, pitch + 12), duration: 180 })}
+              onClick={() => {
+                const m = mapRef.current;
+                if (m) m.easeTo({ pitch: Math.min(72, m.getPitch() + 12), duration: 180 });
+              }}
               title="Tilt up"
             >
               ▲
@@ -465,7 +533,10 @@ export function ViewportWorkstationHUD({
             <button
               type="button"
               className="e3d-ring-btn e3d-down"
-              onClick={() => m?.easeTo({ pitch: Math.max(0, pitch - 12), duration: 180 })}
+              onClick={() => {
+                const m = mapRef.current;
+                if (m) m.easeTo({ pitch: Math.max(0, m.getPitch() - 12), duration: 180 });
+              }}
               title="Tilt down"
             >
               ▼
@@ -473,7 +544,10 @@ export function ViewportWorkstationHUD({
             <button
               type="button"
               className="e3d-ring-btn e3d-left"
-              onClick={() => m?.easeTo({ bearing: bearing - 22, duration: 180 })}
+              onClick={() => {
+                const m = mapRef.current;
+                if (m) m.easeTo({ bearing: m.getBearing() - 22, duration: 180 });
+              }}
               title="Rotate left"
             >
               ◀
@@ -481,17 +555,36 @@ export function ViewportWorkstationHUD({
             <button
               type="button"
               className="e3d-ring-btn e3d-right"
-              onClick={() => m?.easeTo({ bearing: bearing + 22, duration: 180 })}
+              onClick={() => {
+                const m = mapRef.current;
+                if (m) m.easeTo({ bearing: m.getBearing() + 22, duration: 180 });
+              }}
               title="Rotate right"
             >
               ▶
             </button>
           </div>
           <div className="e3d-zoom-col">
-            <button type="button" className="e3d-zbtn" onClick={() => zoomTo(zoom + 1)} aria-label="Zoom in">
+            <button
+              type="button"
+              className="e3d-zbtn"
+              onClick={() => {
+                const m = mapRef.current;
+                if (m) zoomTo(m.getZoom() + 1);
+              }}
+              aria-label="Zoom in"
+            >
               +
             </button>
-            <button type="button" className="e3d-zbtn" onClick={() => zoomTo(zoom - 1)} aria-label="Zoom out">
+            <button
+              type="button"
+              className="e3d-zbtn"
+              onClick={() => {
+                const m = mapRef.current;
+                if (m) zoomTo(m.getZoom() - 1);
+              }}
+              aria-label="Zoom out"
+            >
               −
             </button>
           </div>
@@ -509,15 +602,18 @@ export function ViewportWorkstationHUD({
 
   // 5. Handheld GPS / VFR Sectional / Marine ENC / Topo Quad 7.5'
   if (preset === 'handheldgps') {
+    // 250px viewport span in km = metersPerPixel * 250 / 1000
     const spanKm = ((156543 * Math.cos((center.lat * Math.PI) / 180)) / Math.pow(2, zoom)) * 0.25;
     return (
       <div className="ws-hud ws-handheldgps">
         <div className="gps-lcd-bar">
-          <span>TRK {String(Math.round(bearing)).padStart(3, '0')}°</span>
+          <span>TRK {String(normBearing).padStart(3, '0')}°</span>
           <span>
             {formatDms(center.lat, 'N', 'S')} {formatDms(center.lng, 'E', 'W')}
           </span>
-          <span>RNG {spanKm >= 1 ? `${spanKm.toFixed(1)}km` : `${Math.round(spanKm * 1000)}m`}</span>
+          <span className="vga-status-hide-sm">
+            RNG {spanKm >= 1 ? `${spanKm.toFixed(1)}km` : `${Math.round(spanKm * 1000)}m`}
+          </span>
         </div>
       </div>
     );
@@ -528,15 +624,15 @@ export function ViewportWorkstationHUD({
     const mPerPx = (156543 * Math.cos((center.lat * Math.PI) / 180)) / Math.pow(2, zoom);
     const nm = (mPerPx * 100) / 1852;
     return (
-      <div className={`ws-hud ws-${preset}`}>
+      <div className={`ws-hud ws-${preset}`} data-theme={isMarine ? colorScheme : 'light'}>
         <div className="chart-bar">
           <strong>{isMarine ? 'MARINE ENC · S-52' : 'VFR SECTIONAL'}</strong>
           <span>
             {formatDms(displayCoords.lat, 'N', 'S')} · {formatDms(displayCoords.lng, 'E', 'W')}
           </span>
-          <span>1:{scaleDenom.toLocaleString()}</span>
+          <span className="vga-status-hide-sm">1:{scaleDenom.toLocaleString()}</span>
           <span className="vga-status-hide-sm">
-            {isMarine ? `${nm.toFixed(nm < 1 ? 2 : 1)} NM / 100px` : `HDG ${String(Math.round(bearing)).padStart(3, '0')}° MAG`}
+            {isMarine ? `${nm.toFixed(nm < 1 ? 2 : 1)} NM / 100px` : `HDG ${String(normBearing).padStart(3, '0')}° MAG`}
           </span>
         </div>
       </div>
@@ -606,7 +702,7 @@ export function ViewportWorkstationHUD({
           <span>
             {formatDms(displayCoords.lat, 'N', 'S')} · {formatDms(displayCoords.lng, 'E', 'W')}
           </span>
-          <span>1:{scaleDenom.toLocaleString()}</span>
+          <span className="vga-status-hide-sm">1:{scaleDenom.toLocaleString()}</span>
         </div>
       </div>
     );

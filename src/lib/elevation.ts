@@ -858,8 +858,8 @@ export async function renderCalTopoTerrainOverlay(
     const swW = 30;
     const barW = bands.length * swW + 12;
     const barH = 26;
-    const bx = Math.max(14, w - barW - 62);
-    const by = h - barH - 28;
+    const bx = Math.max(14, w - barW - 68);
+    const by = h - barH - 40;
     ctx.save();
     ctx.fillStyle = isDark ? 'rgba(18, 22, 19, 0.86)' : 'rgba(246, 243, 234, 0.9)';
     ctx.fillRect(bx, by, barW, barH);

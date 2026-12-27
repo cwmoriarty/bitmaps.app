@@ -158,72 +158,97 @@ export function createRetroGpuPipeline(canvas: HTMLCanvasElement): RetroGpuPipel
   if (!gl) return null;
 
   let contextLost = false;
+  let vs: WebGLShader | null = null;
+  let fs: WebGLShader | null = null;
+  let prog: WebGLProgram | null = null;
+  let quadBuf: WebGLBuffer | null = null;
+  let mapTex: WebGLTexture | null = null;
+  let lutTex: WebGLTexture | null = null;
+  let aPos = -1;
+  let uMap: WebGLUniformLocation | null = null;
+  let uLut: WebGLUniformLocation | null = null;
+  let uSize: WebGLUniformLocation | null = null;
+  let uMode: WebGLUniformLocation | null = null;
+  let uTickStep: WebGLUniformLocation | null = null;
+  let uTickColor: WebGLUniformLocation | null = null;
+  let uScanlines: WebGLUniformLocation | null = null;
+  let uBeamY: WebGLUniformLocation | null = null;
+  let uBeamColor: WebGLUniformLocation | null = null;
+  let uploadedLutRef: Uint32Array | null = null;
+  let lastSrcW = 0;
+  let lastSrcH = 0;
+
+  const initResources = (): boolean => {
+    vs = compile(gl, gl.VERTEX_SHADER, VS_SRC);
+    fs = compile(gl, gl.FRAGMENT_SHADER, FS_SRC);
+    if (!vs || !fs) return false;
+
+    prog = gl.createProgram();
+    if (!prog) return false;
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      gl.deleteProgram(prog);
+      prog = null;
+      return false;
+    }
+
+    quadBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+      gl.STATIC_DRAW
+    );
+
+    aPos = gl.getAttribLocation(prog, 'a_pos');
+    uMap = gl.getUniformLocation(prog, 'u_map');
+    uLut = gl.getUniformLocation(prog, 'u_lut');
+    uSize = gl.getUniformLocation(prog, 'u_size');
+    uMode = gl.getUniformLocation(prog, 'u_mode');
+    uTickStep = gl.getUniformLocation(prog, 'u_tickStep');
+    uTickColor = gl.getUniformLocation(prog, 'u_tickColor');
+    uScanlines = gl.getUniformLocation(prog, 'u_scanlines');
+    uBeamY = gl.getUniformLocation(prog, 'u_beamY');
+    uBeamColor = gl.getUniformLocation(prog, 'u_beamColor');
+
+    mapTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, mapTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    lutTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, lutTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+
+    uploadedLutRef = null;
+    lastSrcW = 0;
+    lastSrcH = 0;
+    return true;
+  };
+
+  if (!initResources()) return null;
+
   const onContextLost = (e: Event) => {
     e.preventDefault();
     contextLost = true;
   };
   const onContextRestored = () => {
-    contextLost = false;
+    contextLost = !initResources();
   };
   canvas.addEventListener('webglcontextlost', onContextLost, false);
   canvas.addEventListener('webglcontextrestored', onContextRestored, false);
 
-  const vs = compile(gl, gl.VERTEX_SHADER, VS_SRC);
-  const fs = compile(gl, gl.FRAGMENT_SHADER, FS_SRC);
-  if (!vs || !fs) return null;
-
-  const prog = gl.createProgram();
-  if (!prog) return null;
-  gl.attachShader(prog, vs);
-  gl.attachShader(prog, fs);
-  gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-    gl.deleteProgram(prog);
-    return null;
-  }
-
-  const quadBuf = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
-  gl.bufferData(
-    gl.ARRAY_BUFFER,
-    new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
-    gl.STATIC_DRAW
-  );
-
-  const aPos = gl.getAttribLocation(prog, 'a_pos');
-  const uMap = gl.getUniformLocation(prog, 'u_map');
-  const uLut = gl.getUniformLocation(prog, 'u_lut');
-  const uSize = gl.getUniformLocation(prog, 'u_size');
-  const uMode = gl.getUniformLocation(prog, 'u_mode');
-  const uTickStep = gl.getUniformLocation(prog, 'u_tickStep');
-  const uTickColor = gl.getUniformLocation(prog, 'u_tickColor');
-  const uScanlines = gl.getUniformLocation(prog, 'u_scanlines');
-  const uBeamY = gl.getUniformLocation(prog, 'u_beamY');
-  const uBeamColor = gl.getUniformLocation(prog, 'u_beamColor');
-
-  const mapTex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, mapTex);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-
-  const lutTex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, lutTex);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  // Seed 1x1 dummy LUT so sampler is always complete
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
-
-  let uploadedLutRef: Uint32Array | null = null;
-  let lastSrcW = 0;
-  let lastSrcH = 0;
-
   return {
     render(srcCanvas, cols, rows, displayMode, lut, opts) {
-      if (contextLost || gl.isContextLost()) return;
+      if (contextLost || gl.isContextLost() || !prog || !quadBuf || !mapTex || !lutTex) return;
       if (canvas.width !== cols || canvas.height !== rows) {
         canvas.width = cols;
         canvas.height = rows;
@@ -292,12 +317,12 @@ export function createRetroGpuPipeline(canvas: HTMLCanvasElement): RetroGpuPipel
     dispose() {
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
-      gl.deleteTexture(mapTex);
-      gl.deleteTexture(lutTex);
-      gl.deleteBuffer(quadBuf);
-      gl.deleteProgram(prog);
-      gl.deleteShader(vs);
-      gl.deleteShader(fs);
+      if (mapTex) gl.deleteTexture(mapTex);
+      if (lutTex) gl.deleteTexture(lutTex);
+      if (quadBuf) gl.deleteBuffer(quadBuf);
+      if (prog) gl.deleteProgram(prog);
+      if (vs) gl.deleteShader(vs);
+      if (fs) gl.deleteShader(fs);
     },
   };
 }

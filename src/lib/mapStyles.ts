@@ -222,6 +222,7 @@ export function getEmulatorPalette(
       preset === 'webmaps2005' ||
       preset === 'streetatlas' ||
       preset === 'parchment' ||
+      preset === 'realmatlas' ||
       preset === 'watercolor' ||
       preset === 'woodcut';
     return lightPaper
@@ -311,6 +312,7 @@ export function getEmulatorPalette(
       preset === 'webmaps2005' ||
       preset === 'streetatlas' ||
       preset === 'parchment' ||
+      preset === 'realmatlas' ||
       preset === 'watercolor' ||
       preset === 'woodcut'
     ) {
@@ -550,6 +552,30 @@ export function getEmulatorPalette(
           routeLine: '#e01a8c',
           routeCasing: '#1a1c18',
         };
+  }
+
+  // Drafting #1b: Fantasy Hand-Inked Vellum Realm Atlas (aged ochre parchment, sepia ink, rubricated red)
+  if (preset === 'realmatlas') {
+    return {
+      bg: '#f2e3bf',
+      water: '#dfd3b2',
+      waterLine: '#3a2412',
+      park: '#dad2ab',
+      boundary: '#8f2218',
+      rail: '#4a311a',
+      transit: '#9e2318',
+      roadMinor: '#f5e8c8',
+      roadMinorCasing: '#8c6d4a',
+      roadMajor: '#dbb57b',
+      roadMajorCasing: '#3e2512',
+      highway: '#a32319',
+      highwayCasing: '#2e160a',
+      label: '#2a180b',
+      subLabel: '#5a3a22',
+      labelHalo: '#f2e3bf',
+      routeLine: '#a32319',
+      routeCasing: '#f2e3bf',
+    };
   }
 
   // Drafting #1: 17th-Century Quill Pen, Iron-Gall Ink & Antiquarian Parchment (always warm calfskin vellum)
@@ -1335,7 +1361,7 @@ export function resolveMapStyle(
     }
 
     // Hand-drawn concentric copperplate/quill coastal water-lining ripples for Quill & Parchment
-    if (preset === 'parchment' && !isHardwareIndexed) {
+    if ((preset === 'parchment' || preset === 'realmatlas') && !isHardwareIndexed) {
       layers.push(
         {
           id: 'water-lining-outer-2',
@@ -1526,13 +1552,14 @@ export function resolveMapStyle(
     if (
       isNativeSmooth ||
       preset === 'parchment' ||
+      preset === 'realmatlas' ||
       preset === 'watercolor' ||
       preset === 'blueprint' ||
       preset === 'woodcut' ||
       preset === 'topo'
     ) {
       const bldgFill =
-        preset === 'parchment'
+        preset === 'parchment' || preset === 'realmatlas'
           ? scheme === 'dark'
             ? '#33281c'
             : '#e6d6b3'
@@ -1558,7 +1585,7 @@ export function resolveMapStyle(
             : '#7ec0f5'
           : preset === 'woodcut'
             ? p.waterLine
-            : preset === 'parchment'
+            : preset === 'parchment' || preset === 'realmatlas'
               ? scheme === 'dark'
                 ? '#5c4832'
                 : '#b59d78'
@@ -1581,6 +1608,7 @@ export function resolveMapStyle(
     }
     if (
       (preset === 'parchment' ||
+        preset === 'realmatlas' ||
         preset === 'watercolor' ||
         preset === 'blueprint' ||
         preset === 'woodcut') &&
@@ -1609,7 +1637,7 @@ export function resolveMapStyle(
         layout: sharpLineLayout,
         paint: {
           'line-color':
-            preset === 'parchment'
+            preset === 'parchment' || preset === 'realmatlas'
               ? scheme === 'dark'
                 ? '#6e6547'
                 : '#5e563b'
@@ -1686,6 +1714,7 @@ export function resolveMapStyle(
     preset === 'indash99' ||
     preset === 'topo' ||
     preset === 'parchment' ||
+    preset === 'realmatlas' ||
     preset === 'watercolor' ||
     preset === 'blueprint' ||
     preset === 'woodcut';

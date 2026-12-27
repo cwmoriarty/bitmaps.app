@@ -22,6 +22,7 @@ interface BackcountryMeasurePanelProps {
 }
 
 const SOURCE_ID = 'bitmaps-measure-source';
+const HOVER_SOURCE_ID = 'bitmaps-measure-hover-source';
 const LAYER_POLY_ID = 'bitmaps-measure-poly';
 const LAYER_LINE_ID = 'bitmaps-measure-line';
 const LAYER_PTS_ID = 'bitmaps-measure-pts';
@@ -41,6 +42,39 @@ export function BackcountryMeasurePanel({
   const [hoverSample, setHoverSample] = useState<ProfileSample | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const removeMeasureLayers = (map: MapLibreMap | null) => {
+    if (!map) return;
+    try {
+      for (const id of [LAYER_HOVER_ID, LAYER_PTS_ID, LAYER_LINE_ID, LAYER_POLY_ID]) {
+        if (map.getLayer(id)) map.removeLayer(id);
+      }
+      if (map.getSource(HOVER_SOURCE_ID)) map.removeSource(HOVER_SOURCE_ID);
+      if (map.getSource(SOURCE_ID)) map.removeSource(SOURCE_ID);
+    } catch {
+      // Map may already be destroyed during teardown
+    }
+  };
+
+  // Ensure layers/source are always cleaned up when BackcountryMeasurePanel unmounts
+  useEffect(() => {
+    return () => {
+      removeMeasureLayers(mapRef.current);
+    };
+  }, [mapRef]);
+
+  // Dismiss Measure tool on Escape when drawer is not open
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('.drawer')) {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   // Sample DEM elevation profile whenever points change
   useEffect(() => {
     if (!open || points.length === 0) {
@@ -54,6 +88,9 @@ export function BackcountryMeasurePanel({
       .then((res) => {
         if (!cancelled) setProfile(res);
       })
+      .catch(() => {
+        if (!cancelled) setProfile(null);
+      })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
@@ -62,14 +99,15 @@ export function BackcountryMeasurePanel({
     };
   }, [open, points]);
 
-  // Draw live measure polyline, area polygon, vertex dots, and chart-hover marker directly on MapLibre
+  // Draw live measure polyline, optional area polygon, and vertex dots (decoupled from hover scrub)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    const buildGeoJson = (): GeoJSON.FeatureCollection => {
+    const buildTrackGeoJson = (): GeoJSON.FeatureCollection => {
       const features: GeoJSON.Feature[] = [];
-      if (points.length >= 3) {
+      // Only show enclosed area fill for compact manually-clicked polygons (<= 60 vertices)
+      if (points.length >= 3 && points.length <= 60) {
         features.push({
           type: 'Feature',
           properties: { kind: 'poly' },
@@ -89,92 +127,126 @@ export function BackcountryMeasurePanel({
           },
         });
       }
-      for (let i = 0; i < points.length; i++) {
-        features.push({
-          type: 'Feature',
-          properties: { kind: 'pt', idx: i + 1 },
-          geometry: { type: 'Point', coordinates: [points[i].lng, points[i].lat] },
-        });
-      }
-      if (hoverSample) {
-        features.push({
-          type: 'Feature',
-          properties: { kind: 'hover' },
-          geometry: { type: 'Point', coordinates: [hoverSample.lng, hoverSample.lat] },
-        });
+      // Emit individual vertex markers only for compact paths so large GPX imports stay 60fps
+      if (points.length <= 200) {
+        for (let i = 0; i < points.length; i++) {
+          features.push({
+            type: 'Feature',
+            properties: { kind: 'pt', idx: i + 1 },
+            geometry: { type: 'Point', coordinates: [points[i].lng, points[i].lat] },
+          });
+        }
       }
       return { type: 'FeatureCollection', features };
     };
 
     const syncLayers = () => {
-      if (!map.isStyleLoaded()) return;
-      const fc = buildGeoJson();
-      const existing = map.getSource(SOURCE_ID) as GeoJSONSource | undefined;
-      if (existing) {
-        existing.setData(fc);
-        return;
+      try {
+        if (!map.getStyle()?.layers?.length) return;
+        const fc = buildTrackGeoJson();
+        const existing = map.getSource(SOURCE_ID) as GeoJSONSource | undefined;
+        if (existing) {
+          existing.setData(fc);
+          return;
+        }
+        map.addSource(SOURCE_ID, { type: 'geojson', data: fc });
+        map.addLayer({
+          id: LAYER_POLY_ID,
+          type: 'fill',
+          source: SOURCE_ID,
+          filter: ['==', ['get', 'kind'], 'poly'],
+          paint: { 'fill-color': '#2d6a4f', 'fill-opacity': 0.14 },
+        });
+        map.addLayer({
+          id: LAYER_LINE_ID,
+          type: 'line',
+          source: SOURCE_ID,
+          filter: ['==', ['get', 'kind'], 'line'],
+          paint: {
+            'line-color': '#ff4f2b',
+            'line-width': 3,
+            'line-dasharray': [2, 1],
+          },
+        });
+        map.addLayer({
+          id: LAYER_PTS_ID,
+          type: 'circle',
+          source: SOURCE_ID,
+          filter: ['==', ['get', 'kind'], 'pt'],
+          paint: {
+            'circle-radius': 5,
+            'circle-color': '#ffffff',
+            'circle-stroke-color': '#ff4f2b',
+            'circle-stroke-width': 2,
+          },
+        });
+      } catch {
+        // Style still initializing; styledata / style.load listener will retry
       }
-      map.addSource(SOURCE_ID, { type: 'geojson', data: fc });
-      map.addLayer({
-        id: LAYER_POLY_ID,
-        type: 'fill',
-        source: SOURCE_ID,
-        filter: ['==', ['get', 'kind'], 'poly'],
-        paint: { 'fill-color': '#2d6a4f', 'fill-opacity': 0.14 },
-      });
-      map.addLayer({
-        id: LAYER_LINE_ID,
-        type: 'line',
-        source: SOURCE_ID,
-        filter: ['==', ['get', 'kind'], 'line'],
-        paint: {
-          'line-color': '#ff4f2b',
-          'line-width': 3,
-          'line-dasharray': [2, 1],
-        },
-      });
-      map.addLayer({
-        id: LAYER_PTS_ID,
-        type: 'circle',
-        source: SOURCE_ID,
-        filter: ['==', ['get', 'kind'], 'pt'],
-        paint: {
-          'circle-radius': 5,
-          'circle-color': '#ffffff',
-          'circle-stroke-color': '#ff4f2b',
-          'circle-stroke-width': 2,
-        },
-      });
-      map.addLayer({
-        id: LAYER_HOVER_ID,
-        type: 'circle',
-        source: SOURCE_ID,
-        filter: ['==', ['get', 'kind'], 'hover'],
-        paint: {
-          'circle-radius': 6,
-          'circle-color': '#ffd43b',
-          'circle-stroke-color': '#000000',
-          'circle-stroke-width': 2,
-        },
-      });
     };
 
     if (!open) {
-      if (map.isStyleLoaded()) {
-        for (const id of [LAYER_HOVER_ID, LAYER_PTS_ID, LAYER_LINE_ID, LAYER_POLY_ID]) {
-          if (map.getLayer(id)) map.removeLayer(id);
-        }
-        if (map.getSource(SOURCE_ID)) map.removeSource(SOURCE_ID);
-      }
+      removeMeasureLayers(map);
       return;
     }
 
     syncLayers();
     map.on('style.load', syncLayers);
+    map.on('styledata', syncLayers);
     return () => {
       map.off('style.load', syncLayers);
+      map.off('styledata', syncLayers);
     };
-  }, [open, mapRef, points, hoverSample]);
+  }, [open, mapRef, points]);
+
+  // Separate lightweight GeoJSON source for elevation chart hover dot (zero full-track re-uploads!)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !open) return;
+
+    const syncHover = () => {
+      try {
+        if (!map.getStyle()?.layers?.length) return;
+        const fc: GeoJSON.FeatureCollection = {
+          type: 'FeatureCollection',
+          features: hoverSample
+            ? [
+                {
+                  type: 'Feature',
+                  properties: {},
+                  geometry: { type: 'Point', coordinates: [hoverSample.lng, hoverSample.lat] },
+                },
+              ]
+            : [],
+        };
+        const existing = map.getSource(HOVER_SOURCE_ID) as GeoJSONSource | undefined;
+        if (existing) {
+          existing.setData(fc);
+          return;
+        }
+        map.addSource(HOVER_SOURCE_ID, { type: 'geojson', data: fc });
+        map.addLayer({
+          id: LAYER_HOVER_ID,
+          type: 'circle',
+          source: HOVER_SOURCE_ID,
+          paint: {
+            'circle-radius': 6,
+            'circle-color': '#ffd43b',
+            'circle-stroke-color': '#000000',
+            'circle-stroke-width': 2,
+          },
+        });
+      } catch {
+        // Ignore while style is transitioning
+      }
+    };
+
+    syncHover();
+    map.on('style.load', syncHover);
+    return () => {
+      map.off('style.load', syncHover);
+    };
+  }, [open, mapRef, hoverSample]);
 
   if (!open) return null;
 
@@ -211,11 +283,13 @@ export function BackcountryMeasurePanel({
 
   const handleExportGpx = () => {
     if (points.length === 0) return;
-    const ptsWithElev =
-      profile && profile.samples.length >= 2
+    // Preserve full vertex fidelity (annotate elevations only if all original vertices lack elevM and count is small)
+    const hasOriginalElev = points.some((p) => typeof p.elevM === 'number' && Number.isFinite(p.elevM));
+    const exportPts =
+      !hasOriginalElev && points.length <= 20 && profile && profile.samples.length >= 2
         ? profile.samples.map((s) => ({ lng: s.lng, lat: s.lat, elevM: s.elevM }))
         : points;
-    downloadGpxFile(trackName || 'Measure Track', ptsWithElev);
+    downloadGpxFile(trackName || 'Measure Track', exportPts);
     onNotify('Exported GPX');
   };
 
@@ -305,19 +379,24 @@ export function BackcountryMeasurePanel({
 
       <div className="measure-stats">
         {points.length === 0 ? (
-          <span>Click map to measure distance, elevation profile, or drop a .gpx file.</span>
+          <span>Tap map to add points, or drop .gpx.</span>
         ) : (
           <>
             <span>Dist: {formatDistance(profile?.totalDistM ?? 0)}</span>
+            {points.length >= 2 && (
+              <span>
+                +{Math.round(profile?.gainM ?? 0)}m / -{Math.round(profile?.lossM ?? 0)}m
+              </span>
+            )}
             <span>
-              +{Math.round(profile?.gainM ?? 0)}m / -{Math.round(profile?.lossM ?? 0)}m
+              Elev:{' '}
+              {points.length === 1 || Math.round(minE) === Math.round(maxE)
+                ? `${Math.round(minE)}m`
+                : `${Math.round(minE)}–${Math.round(maxE)}m`}
             </span>
-            <span>
-              Elev: {Math.round(minE)}–{Math.round(maxE)}m
-            </span>
-            <span>Max: {Math.round(profile?.maxSlopeDeg ?? 0)}°</span>
+            {points.length >= 2 && <span>Max: {Math.round(profile?.maxSlopeDeg ?? 0)}°</span>}
             {profile && profile.areaSqM > 0 && <span>Area: {formatArea(profile.areaSqM)}</span>}
-            {loading && <span>Sampling DEM...</span>}
+            {loading && <span>Sampling...</span>}
           </>
         )}
       </div>
@@ -327,13 +406,15 @@ export function BackcountryMeasurePanel({
           <svg
             viewBox={`0 0 ${svgW} ${svgH}`}
             className="measure-chart-svg"
-            onMouseMove={(e) => {
+            style={{ touchAction: 'none' }}
+            onPointerMove={(e) => {
               const rect = e.currentTarget.getBoundingClientRect();
               const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
               const idx = Math.min(samples.length - 1, Math.round(frac * (samples.length - 1)));
               setHoverSample(samples[idx]);
             }}
-            onMouseLeave={() => setHoverSample(null)}
+            onPointerLeave={() => setHoverSample(null)}
+            onPointerCancel={() => setHoverSample(null)}
           >
             <polygon points={fillPoints} fill="var(--accent-tint)" />
             <polyline

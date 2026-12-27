@@ -24,9 +24,14 @@ public actor BitmapsAPI {
         }
         components.queryItems = items
 
-        let (data, _) = try await URLSession.shared.data(from: components.url!)
+        guard let url = components.url else { throw URLError(.badURL) }
+        let (data, response) = try await URLSession.shared.data(from: url)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
         let decoded = try JSONDecoder().decode(PhotonResponse.self, from: data)
-        return decoded.features.enumerated().map { idx, f in
+        return decoded.features.enumerated().compactMap { idx, f in
+            guard f.geometry.coordinates.count >= 2 else { return nil }
             let lng = f.geometry.coordinates[0]
             let lat = f.geometry.coordinates[1]
             let p = f.properties
@@ -42,7 +47,11 @@ public actor BitmapsAPI {
             URLQueryItem(name: "lat", value: String(format: "%.5f", lat)),
             URLQueryItem(name: "lon", value: String(format: "%.5f", lng))
         ]
-        let (data, _) = try await URLSession.shared.data(from: components.url!)
+        guard let url = components.url else { throw URLError(.badURL) }
+        let (data, response) = try await URLSession.shared.data(from: url)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
         let decoded = try JSONDecoder().decode(PhotonResponse.self, from: data)
         if let f = decoded.features.first {
             let p = f.properties
@@ -61,15 +70,23 @@ public actor BitmapsAPI {
             URLQueryItem(name: "coords", value: coords)
         ]
 
-        let (data, _) = try await URLSession.shared.data(from: components.url!)
+        guard let url = components.url else { throw URLError(.badURL) }
+        let (data, response) = try await URLSession.shared.data(from: url)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
         let decoded = try JSONDecoder().decode(OSRMResponse.self, from: data)
         guard let first = decoded.routes.first else {
             throw URLError(.cannotParseResponse)
         }
 
-        let polyline = first.geometry.coordinates.map { CLLocationCoordinate2D(latitude: $0[1], longitude: $0[0]) }
+        let polyline = first.geometry.coordinates.compactMap { pair -> CLLocationCoordinate2D? in
+            guard pair.count >= 2 else { return nil }
+            return CLLocationCoordinate2D(latitude: pair[1], longitude: pair[0])
+        }
         let maneuvers = first.legs.flatMap { leg in
-            leg.steps.map { step in
+            leg.steps.compactMap { step -> RouteManeuver? in
+                guard step.maneuver.location.count >= 2 else { return nil }
                 let text = step.name.isEmpty ? step.maneuver.type.uppercased() : "\(step.maneuver.type.uppercased()) ON \(step.name)"
                 return RouteManeuver(
                     instruction: text,

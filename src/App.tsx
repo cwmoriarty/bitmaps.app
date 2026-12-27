@@ -392,9 +392,10 @@ export function App() {
       lat: mapCenter.lat,
       lng: mapCenter.lng,
       zoom: mapZoom,
+      bearing: mapBearing,
     });
     showToast(ok ? 'Saved Poster PNG' : 'Export unavailable');
-  }, [stylePreset, selectedPlace?.name, mapCenter.lat, mapCenter.lng, mapZoom, showToast]);
+  }, [stylePreset, selectedPlace?.name, mapCenter.lat, mapCenter.lng, mapZoom, mapBearing, showToast]);
 
   // Global drag-and-drop .gpx file import anywhere on the map window
   useEffect(() => {
@@ -406,11 +407,17 @@ export function App() {
     const onDrop = async (e: DragEvent) => {
       const file = e.dataTransfer?.files?.[0];
       if (!file || !file.name.toLowerCase().endsWith('.gpx')) return;
+      if (isFlightSimPreset(prevPresetRef.current) || isInteractiveWorldPreset(prevPresetRef.current)) {
+        return;
+      }
       e.preventDefault();
       try {
         const [{ parseGpxXml }, text] = await Promise.all([import('./lib/gpx'), file.text()]);
         const parsed = parseGpxXml(text);
         setHasInteracted(true);
+        setSelectedPlace(null);
+        setDirectionsOpen(false);
+        setIsNavigating(false);
         setMeasurePoints(parsed.points);
         setMeasureTrackName(parsed.name);
         setMeasureOpen(true);
@@ -620,6 +627,7 @@ export function App() {
         });
         if (gpsCoords) {
           applyStartingCenter(gpsCoords, 14, true);
+          if (!cancelled) setUrlSyncReady(true);
           return;
         }
       }
@@ -859,6 +867,7 @@ export function App() {
       setMapCenter(resolved.coords);
       setMapZoom((z) => Math.max(z, 14));
       setDirectionsOpen(false);
+      setMeasureOpen(false);
       setIsNavigating(false);
 
       if (searchQuery) {
@@ -959,6 +968,7 @@ export function App() {
     async (dest?: Place) => {
       setDirectionsOpen(true);
       setSelectedPlace(null);
+      setMeasureOpen(false);
       if (dest) setDestination(dest);
 
       if (!origin) {
@@ -978,7 +988,7 @@ export function App() {
 
   const handleLocateAndRecenter = useCallback(() => {
     if (!navigator.geolocation) {
-      setGpsError('Geolocation is not supported by this browser.');
+      setGpsError('GPS unavailable.');
       window.setTimeout(() => setGpsError(null), 4000);
       return;
     }
@@ -1003,7 +1013,7 @@ export function App() {
       },
       () => {
         setLocatingGps(false);
-        setGpsError('Unable to get GPS position. Check browser location permissions.');
+        setGpsError('GPS blocked. Check location permission.');
         window.setTimeout(() => setGpsError(null), 4000);
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
@@ -1059,9 +1069,11 @@ export function App() {
         selectedPlace={selectedPlace}
         savedPlaces={savedPlaces}
         route={route}
+        measurePoints={measureOpen ? measurePoints : undefined}
         userLocation={userLocation}
         userHeading={userHeading}
         isNavigating={isNavigating}
+        measureOpen={measureOpen}
         onMapClick={handleMapClick}
         onMapViewChange={handleMapViewChange}
         onUserInteract={markInteracted}
@@ -1194,7 +1206,11 @@ export function App() {
 
       {/* Pro GIS / Desktop GIS / Open GIS / CAD / Web Atlas / Globe 3D / GPS / Charts Workstation HUD */}
       {isWorkstationHudPreset(stylePreset) && !isFlightSimActive && !isWorldSimActive && (
-        <ErrorBoundary fallbackTitle="Workstation HUD Error">
+        <ErrorBoundary
+          key={stylePreset}
+          fallbackTitle="Workstation HUD Error"
+          onReset={() => handleSelectStylePreset('tiger')}
+        >
           <Suspense fallback={null}>
             <ViewportWorkstationHUD
               preset={stylePreset}
@@ -1213,7 +1229,17 @@ export function App() {
               onToggleColorScheme={toggleColorScheme}
               onExportPng={handleExportPng}
               onExportPoster={handleExportPoster}
-              onToggleMeasure={() => setMeasureOpen((v) => !v)}
+              onToggleMeasure={() =>
+                setMeasureOpen((v) => {
+                  const next = !v;
+                  if (next) {
+                    setSelectedPlace(null);
+                    setDirectionsOpen(false);
+                    setIsNavigating(false);
+                  }
+                  return next;
+                })
+              }
               measureOpen={measureOpen}
               onCopyLink={handleCopyLink}
               onSelectPlace={(place, q) => {
@@ -1379,7 +1405,17 @@ export function App() {
         onRestoreSnapshot={handleRestoreSnapshot}
         onExportPng={handleExportPng}
         onExportPoster={handleExportPoster}
-        onToggleMeasure={() => setMeasureOpen((v) => !v)}
+        onToggleMeasure={() =>
+          setMeasureOpen((v) => {
+            const next = !v;
+            if (next) {
+              setSelectedPlace(null);
+              setDirectionsOpen(false);
+              setIsNavigating(false);
+            }
+            return next;
+          })
+        }
         onCopyLink={handleCopyLink}
         onSignIn={() => signInWithAccount().catch(() => {})}
         onSignInGuest={() => signInAsGuest().catch(() => {})}

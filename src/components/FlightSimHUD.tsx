@@ -160,11 +160,16 @@ export function FlightSimHUD({ mapRef, variant, onOpenMenu, onExit }: FlightSimH
     const onKeyUp = (e: KeyboardEvent) => {
       keysRef.current.delete(e.code);
     };
+    const onBlur = () => {
+      keysRef.current.clear();
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
     };
   }, [onExit]);
 

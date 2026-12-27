@@ -196,10 +196,25 @@ async function handleR2Tile(
   const cacheKeyUrl = `https://api.bitmaps.app/__cache/tiles/${encodeURIComponent(key)}?r=${encodeURIComponent(rangeHeader)}`;
   const cacheKey = new Request(cacheKeyUrl, { method: 'GET' });
 
-  if (request.method === 'GET') {
+  if (request.method === 'HEAD') {
+    const headObj = await env.TILES_BUCKET.head(key);
+    if (!headObj) {
+      return jsonError(404, 'Not found', corsHeaders);
+    }
+    const headers = new Headers();
+    headObj.writeHttpMetadata(headers);
+    headers.set('ETag', headObj.httpEtag);
+    headers.set('Accept-Ranges', 'bytes');
+    headers.set('Content-Length', String(headObj.size));
+    headers.set('Cache-Control', 'public, max-age=86400');
+    return withCors(new Response(null, { status: 200, headers }), corsHeaders, 'BYPASS');
+  }
+
+  if (request.method === 'GET' && rangeHeader) {
     const cached = await cache.match(cacheKey);
     if (cached) {
-      return withCors(cached, corsHeaders, 'HIT');
+      const hitHeaders = new Headers(cached.headers);
+      return withCors(new Response(cached.body, { status: 206, headers: hitHeaders }), corsHeaders, 'HIT');
     }
   }
 
@@ -223,6 +238,7 @@ async function handleR2Tile(
   headers.set('Cache-Control', 'public, max-age=86400');
 
   let status = 200;
+  let chunkBytes = object.size;
   if (rangeHeader && object.range) {
     status = 206;
     const r = object.range as { offset?: number; length?: number; suffix?: number };
@@ -234,22 +250,22 @@ async function handleR2Tile(
           : 0;
     const len = typeof r.length === 'number' ? r.length : object.size - start;
     const end = Math.max(start, start + len - 1);
+    chunkBytes = Math.max(0, end - start + 1);
     headers.set('Content-Range', `bytes ${start}-${end}/${object.size}`);
-    headers.set('Content-Length', String(Math.max(0, end - start + 1)));
+    headers.set('Content-Length', String(chunkBytes));
   } else {
     headers.set('Content-Length', String(object.size));
   }
 
-  if (request.method === 'HEAD') {
-    return withCors(new Response(null, { status, headers }), corsHeaders, 'BYPASS');
+  // Stream full-object or large responses directly to avoid Worker RAM OOM on multi-GB PMTiles
+  if (status !== 206 || chunkBytes > 4 * 1024 * 1024) {
+    return withCors(new Response(object.body, { status, headers }), corsHeaders, 'BYPASS');
   }
 
+  // caches.default.put rejects status 206; cache the range chunk as 200 under range-scoped key and serve 206
   const bodyBytes = await object.arrayBuffer();
-  const cacheable = new Response(bodyBytes, { status, headers });
-  if (status === 200 || status === 206) {
-    ctx.waitUntil(cache.put(cacheKey, cacheable.clone()));
-  }
-  return withCors(cacheable, corsHeaders, 'MISS');
+  ctx.waitUntil(cache.put(cacheKey, new Response(bodyBytes, { status: 200, headers })));
+  return withCors(new Response(bodyBytes, { status: 206, headers }), corsHeaders, 'MISS');
 }
 
 export default {

@@ -42,7 +42,7 @@ export function parseGpxXml(xmlText: string): ParsedGpx {
   const name = (nameNode?.textContent || 'Imported Track').trim();
 
   let nodes = Array.from(doc.querySelectorAll('trkpt'));
-  if (nodes.length < 2) nodes = Array.from(doc.querySelectorAll('rtept'));
+  if (nodes.length === 0) nodes = Array.from(doc.querySelectorAll('rtept'));
   if (nodes.length === 0) nodes = Array.from(doc.querySelectorAll('wpt'));
 
   const points: Array<LngLat & { elevM?: number }> = [];
@@ -230,18 +230,21 @@ export async function samplePathElevationProfile(
   }
   await Promise.all(fetches);
 
-  // Sample heights + compute gain/loss/slope
+  // Sample heights + compute gain/loss/slope (carry forward last known elevation if a distant tile missed cache)
   const samples: ProfileSample[] = [];
   let minElevM = Infinity;
   let maxElevM = -Infinity;
   let gainM = 0;
   let lossM = 0;
   let maxSlopeDeg = 0;
+  let lastValidElev: number | null = null;
 
   for (let i = 0; i < rawPts.length; i++) {
     const pt = rawPts[i];
     const demElev = sampleCachedElevationMeters(pt.lng, pt.lat, demZ);
-    const elevM = demElev ?? pt.fallbackEle ?? 0;
+    const resolved: number | null = demElev ?? pt.fallbackEle ?? lastValidElev;
+    const elevM = resolved ?? 0;
+    if (resolved !== null) lastValidElev = resolved;
     if (elevM < minElevM) minElevM = elevM;
     if (elevM > maxElevM) maxElevM = elevM;
 

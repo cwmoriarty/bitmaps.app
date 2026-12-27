@@ -235,7 +235,7 @@ export function DoomMode({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key === 'Tab') {
+      if (e.key === 'Tab' || e.code === 'Tab') {
         e.preventDefault();
         e.stopPropagation();
         automapRef.current = !automapRef.current;
@@ -289,7 +289,13 @@ export function DoomMode({
     };
 
     let dragging = false;
+    let lookTouchId: number | null = null;
     let lastX = 0;
+    const onWindowBlur = () => {
+      keysRef.current = {};
+      dragging = false;
+      lookTouchId = null;
+    };
     const canvasEl = canvasRef.current;
     const onMouseDown = (e: MouseEvent) => {
       dragging = true;
@@ -323,31 +329,47 @@ export function DoomMode({
     };
 
     const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1) return;
-      dragging = true;
-      lastX = e.touches[0].clientX;
-    };
-    const onTouchMove = (e: TouchEvent) => {
-      if (!dragging || e.touches.length !== 1) return;
-      const t = e.touches[0];
-      playerRef.current.yaw -= (t.clientX - lastX) * 0.0065;
+      if (lookTouchId !== null || e.changedTouches.length === 0) return;
+      const t = e.changedTouches[0];
+      lookTouchId = t.identifier;
       lastX = t.clientX;
     };
-    const onTouchEnd = () => {
-      dragging = false;
+    const onTouchMove = (e: TouchEvent) => {
+      if (lookTouchId === null) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier === lookTouchId) {
+          playerRef.current.yaw -= (t.clientX - lastX) * 0.0065;
+          lastX = t.clientX;
+          break;
+        }
+      }
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      if (lookTouchId === null) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === lookTouchId) {
+          lookTouchId = null;
+          break;
+        }
+      }
     };
 
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('blur', onWindowBlur);
     canvasEl?.addEventListener('mousedown', onMouseDown);
     canvasEl?.addEventListener('touchstart', onTouchStart, { passive: true });
     canvasEl?.addEventListener('touchmove', onTouchMove, { passive: true });
     canvasEl?.addEventListener('touchend', onTouchEnd);
+    canvasEl?.addEventListener('touchcancel', onTouchEnd);
     window.addEventListener('mouseup', onMouseUp);
     window.addEventListener('mousemove', onMouseMove);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('blur', onWindowBlur);
+      canvasEl?.removeEventListener('touchcancel', onTouchEnd);
       canvasEl?.removeEventListener('mousedown', onMouseDown);
       canvasEl?.removeEventListener('touchstart', onTouchStart);
       canvasEl?.removeEventListener('touchmove', onTouchMove);
