@@ -9,6 +9,8 @@ import {
 } from '../lib/bitmapFont';
 import {
   buildAnsiPaletteQuantizer,
+  buildRgb444AnsiQuantizer,
+  buildTruecolorAnsiQuantizer,
   convertRgbaToCp437Grid,
   encodeCp437String,
   quantizeRgbToAnsiAbgr,
@@ -321,7 +323,7 @@ function buildVga256Lut(): Uint32Array {
   return lut;
 }
 
-// Analytical exact nearest + distinct second-nearest builder for the 248-color VGA/SVGA ANSI quantizer
+// 248-color VGA / xterm-style ANSI quantizer using perceptual Oklab nearest + optical shade blending
 function buildVga256AnsiQuantizer(): AnsiPaletteQuantizer {
   const palette: Array<readonly [number, number, number]> = [
     ...EGA_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const),
@@ -334,68 +336,7 @@ function buildVga256AnsiQuantizer(): AnsiPaletteQuantizer {
       }
     }
   }
-  const n = palette.length;
-  const abgr = new Uint32Array(n);
-  for (let i = 0; i < n; i++) {
-    const [r, g, b] = palette[i];
-    abgr[i] = ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
-  }
-
-  const primaryLut = new Uint16Array(32768);
-  const secondaryLut = new Uint16Array(32768);
-  const baseCount = EGA_PALETTE_RGB.length + VGA_GRAY_STEPS.length;
-
-  for (let r5 = 0; r5 < 32; r5++) {
-    const r = (r5 << 3) | (r5 >> 2);
-    const [r0, r1] = nearestTwoCubeIndices(r);
-    for (let g5 = 0; g5 < 32; g5++) {
-      const g = (g5 << 3) | (g5 >> 2);
-      const [g0, g1] = nearestTwoCubeIndices(g);
-      for (let b5 = 0; b5 < 32; b5++) {
-        const b = (b5 << 3) | (b5 >> 2);
-        const [b0, b1] = nearestTwoCubeIndices(b);
-
-        let best1 = 0;
-        let best2 = 1;
-        let d1 = Infinity;
-        let d2 = Infinity;
-
-        const testCandidate = (idx: number) => {
-          const [pr, pg, pb] = palette[idx];
-          const dr = r - pr;
-          const dg = g - pg;
-          const db = b - pb;
-          const dist = dr * dr + dg * dg + db * db;
-          if (dist < d1) {
-            if (abgr[idx] !== abgr[best1]) {
-              d2 = d1;
-              best2 = best1;
-            }
-            d1 = dist;
-            best1 = idx;
-          } else if (dist < d2 && abgr[idx] !== abgr[best1]) {
-            d2 = dist;
-            best2 = idx;
-          }
-        };
-
-        for (let i = 0; i < baseCount; i++) {
-          testCandidate(i);
-        }
-        // Only the nearest 6x6x6 cube vertex and its 3 single-axis neighbors can be 1st or 2nd nearest in the cube
-        testCandidate(baseCount + r0 * 36 + g0 * 6 + b0);
-        testCandidate(baseCount + r1 * 36 + g0 * 6 + b0);
-        testCandidate(baseCount + r0 * 36 + g1 * 6 + b0);
-        testCandidate(baseCount + r0 * 36 + g0 * 6 + b1);
-
-        const key = (r5 << 10) | (g5 << 5) | b5;
-        primaryLut[key] = best1;
-        secondaryLut[key] = best2;
-      }
-    }
-  }
-
-  return { abgr, primaryLut, secondaryLut };
+  return buildAnsiPaletteQuantizer(palette);
 }
 
 // Lazy cached display LUTs (zero synchronous module-load startup cost)
@@ -468,17 +409,21 @@ function getDisplayLut(mode: DisplayMode): Uint32Array | null {
 const ansiQuantizerCache = new Map<string, AnsiPaletteQuantizer>();
 
 function getAnsiQuantizer(mode: DisplayMode): AnsiPaletteQuantizer {
-  const key =
-    mode === 'svga' || mode === 'native' || mode === 'ocs12'
-      ? 'svga'
-      : mode === 'vga' || mode === 'ega'
-        ? 'ega'
-        : mode;
+  const key = mode === 'svga' || mode === 'native' ? 'truecolor' : mode;
   const cached = ansiQuantizerCache.get(key);
   if (cached) return cached;
 
   let built: AnsiPaletteQuantizer;
   switch (key) {
+    case 'truecolor':
+      built = buildTruecolorAnsiQuantizer();
+      break;
+    case 'ocs12':
+      built = buildRgb444AnsiQuantizer();
+      break;
+    case 'vga':
+      built = buildVga256AnsiQuantizer();
+      break;
     case 'mono':
       built = buildAnsiPaletteQuantizer([
         [0, 0, 0],
@@ -526,9 +471,6 @@ function getAnsiQuantizer(mode: DisplayMode): AnsiPaletteQuantizer {
       break;
     case 'xyvector':
       built = buildAnsiPaletteQuantizer(XYVECTOR_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const));
-      break;
-    case 'svga':
-      built = buildVga256AnsiQuantizer();
       break;
     default:
       built = buildAnsiPaletteQuantizer(EGA_PALETTE_RGB.map(([r, g, b]) => [r, g, b] as const));
@@ -1434,7 +1376,8 @@ export function MapView({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    setHardPixelShadersEnabled(map, !isNativeSmooth);
+    // Keep WebGL anti-aliasing ON in ANSI mode so thin roads/coastlines provide continuous sub-pixel energy
+    setHardPixelShadersEnabled(map, !isNativeSmooth && !ansiMode);
 
     if (isNativeSmooth && !isFlightSimPreset) {
       map.dragPan.enable();
@@ -1475,7 +1418,7 @@ export function MapView({
       map.touchZoomRotate.disable();
       map.keyboard.disable();
     }
-  }, [displayMode, isNativeSmooth, isFlightSimPreset]);
+  }, [displayMode, isNativeSmooth, isFlightSimPreset, ansiMode]);
 
   // Vintage Computer Input Controller (retro hardware modes only — native mode uses smooth 60fps MapLibre controls):
   // 1. VRAM BitBlt integer-grid drag (zero subpixel shimmer, zero inertial coasting)
@@ -2687,6 +2630,8 @@ export function MapView({
 
     const sampleCanvas = document.createElement('canvas');
     const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true, alpha: false });
+    const mipCanvas = document.createElement('canvas');
+    const mipCtx = mipCanvas.getContext('2d', { alpha: false });
     const outCtx = outCanvas.getContext('2d', { alpha: false });
     if (!sampleCtx || !outCtx) return;
 
@@ -2738,21 +2683,34 @@ export function MapView({
       const h = host?.clientHeight ?? outCanvas.clientHeight;
       if (!w || !h || !src.width || !src.height) return null;
 
-      const isHighResAnsi =
-        resolutionMode === '800x600' ||
-        resolutionMode === '1024x768' ||
-        resolutionMode === '1280x720' ||
-        resolutionMode === '1920x1080' ||
-        resolutionMode === 'native';
-      const scaleX = resolutionMode === '320x200' ? 4 : isHighResAnsi ? 1 : 2;
-      const scaleY = isHighResAnsi ? 1 : 2;
-      // Cap CP437 grid to <= 120x68 cells so ANSI rendering stays <12ms even on 4K/1080p displays
-      const rawCellW = 8 * scaleX;
-      const rawCellH = 16 * scaleY;
-      const cols = Math.max(20, Math.min(120, Math.ceil(w / rawCellW)));
-      const rows = Math.max(12, Math.min(68, Math.ceil(h / rawCellH)));
-      const cellCssW = w / cols;
-      const cellCssH = h / rows;
+      // Preserve exact 1:2 (8x16) IBM VGA character cell aspect ratio with zero horizontal stretching!
+      let cols: number;
+      let cellCssW: number;
+      if (resolutionMode === 'native' || resolutionMode === '1920x1080') {
+        if (w <= 1600) {
+          // Exact 1:1 native integer CSS pixels (8x16) -> zero fractional scaling shimmer
+          cellCssW = 8;
+          cols = Math.max(32, Math.ceil(w / 8));
+        } else {
+          cols = 200;
+          cellCssW = w / cols;
+        }
+      } else {
+        const resCols: Record<string, number> = {
+          '320x200': 40,
+          '640x350': 80,
+          '640x480': 80,
+          '800x600': 100,
+          '1024x768': 128,
+          '1280x720': 150,
+        };
+        const targetCols = resCols[resolutionMode] ?? 80;
+        const maxLegibleCols = Math.max(36, Math.floor(w / 6));
+        cols = Math.min(targetCols, maxLegibleCols);
+        cellCssW = w / cols;
+      }
+      const cellCssH = cellCssW * 2;
+      const rows = Math.max(12, Math.ceil(h / cellCssH));
       const pw = cols * 8;
       const ph = rows * 16;
 
@@ -2768,12 +2726,27 @@ export function MapView({
         sampleCanvas.height = ph;
       }
 
-      sampleCtx.imageSmoothingEnabled = false;
+      // Area-averaged multi-step downsampling preserves thin 1px streets, rivers, and contours cleanly
       sampleCtx.fillStyle = activePal.bg;
       sampleCtx.fillRect(0, 0, pw, ph);
-      const drawW = Math.round((w / (cols * cellCssW)) * pw);
-      const drawH = Math.round((h / (rows * cellCssH)) * ph);
-      sampleCtx.drawImage(src, 0, 0, src.width, src.height, 0, 0, drawW, drawH);
+      const drawW = Math.max(1, Math.round((w / (cols * cellCssW)) * pw));
+      const drawH = Math.max(1, Math.round((h / (rows * cellCssH)) * ph));
+      sampleCtx.imageSmoothingEnabled = true;
+      sampleCtx.imageSmoothingQuality = 'high';
+      if (mipCtx && src.width > drawW * 2.2 && src.height > drawH * 2.2) {
+        const midW = Math.max(drawW * 2, Math.round(src.width * 0.5));
+        const midH = Math.max(drawH * 2, Math.round(src.height * 0.5));
+        if (mipCanvas.width !== midW || mipCanvas.height !== midH) {
+          mipCanvas.width = midW;
+          mipCanvas.height = midH;
+        }
+        mipCtx.imageSmoothingEnabled = true;
+        mipCtx.imageSmoothingQuality = 'high';
+        mipCtx.drawImage(src, 0, 0, src.width, src.height, 0, 0, midW, midH);
+        sampleCtx.drawImage(mipCanvas, 0, 0, midW, midH, 0, 0, drawW, drawH);
+      } else {
+        sampleCtx.drawImage(src, 0, 0, src.width, src.height, 0, 0, drawW, drawH);
+      }
       const { data } = sampleCtx.getImageData(0, 0, pw, ph);
 
       const cellCount = cols * rows;
@@ -2853,10 +2826,17 @@ export function MapView({
 
       if (map.isStyleLoaded() && map.getSource('openmaptiles')) {
         const isModernMixedCase =
-          displayMode === 'svga' &&
+          (displayMode === 'svga' || displayMode === 'native') &&
           (stylePreset === 'webmaps2005' ||
             stylePreset === 'encarta98' ||
             stylePreset === 'streetatlas' ||
+            stylePreset === 'progis' ||
+            stylePreset === 'desktopgis' ||
+            stylePreset === 'opengis' ||
+            stylePreset === 'topoquad' ||
+            stylePreset === 'usgstopo' ||
+            stylePreset === 'usgsshaded' ||
+            stylePreset === 'usgsimagery' ||
             stylePreset === 'parchment' ||
             stylePreset === 'realmatlas' ||
             stylePreset === 'watercolor' ||
@@ -2891,7 +2871,7 @@ export function MapView({
           } else if (item.kind === 'airport') {
             seq = [0x1e, 0x20, ...nameBytes]; // ▲ AIRPORT
           } else if (item.kind === 'primary' && cols >= 64) {
-            seq = [0xab, 0x20, ...nameBytes, 0x20, 0xbb]; // « CITY »
+            seq = [0xae, 0x20, ...nameBytes, 0x20, 0xaf]; // « CITY »
           }
 
           const fg =
