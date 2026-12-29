@@ -2,21 +2,20 @@
 
 > Vintage cartography, historic CRT display adapters, hand-drawn drafting atlases, flight simulators, and 3D FPS viewports rendered live from OpenStreetMap vector tiles and DEM terrain.
 
-## Key Capabilities
+## Viewports
 
-- 53 selectable map viewports: vintage GIS & atlas modes, hand-drawn drafting styles, retro game overworlds, 3D flight simulators, raycast/WebGL FPS engines, and a sandboxed WebQuake (GPLv2) BSP 3D viewport.
-- 15 hardware display adapters (Mono P39, Amber P3, Plasma, 1-Bit DTP, STN LCD, CGA, ZX Clash, EGA 16, 12-Bit OCS, VFD Dual, VGA 256, XY Vector, SVGA 24B, Native) with period-authentic IBM/OEM bitmap fonts.
-- 8 CRT & native resolutions, ANSI art & dot-matrix BASIC plot modes, terrain contours & slope shading, single-page and multi-page tiled PDF/PNG Poster Studio, GPX track & distance measurement, and shareable URLs.
+- [TIGER VGA Atlas](https://bitmaps.app/?mode=tiger): Default 1990s TIGER/Line vector cartography with VGA 256 palette and IBM VGA 8x16 bitmap typography.
+- [World Map 90](https://bitmaps.app/?mode=dinoisle90): 16-bit overworld map mode with stage dots, castles, and dotted map paths.
+- [Realm Atlas](https://bitmaps.app/?mode=realmatlas): Hand-drawn parchment fantasy cartography with contour hachures and calligraphic labels.
+- [Pro GIS Workstation](https://bitmaps.app/?mode=progis): Desktop GIS viewport with CAD, topo, and elevation tools.
+- [90s 3D FPS](https://bitmaps.app/?mode=fps3d): Textured first-person 3D street explorer built from live OSM building footprints.
+- [BSP 3D Engine](https://bitmaps.app/?mode=bsp3d): Sandboxed WebQuake (GPLv2) BSP compiler and WebGL engine running directly over real OSM cities.
+- [Iso City 94](https://bitmaps.app/?mode=isocity94): Isometric city builder viewport rendered from real buildings, roads, water, and terrain.
+- [USGS Topo & Terrain](https://bitmaps.app/?mode=usgstopo): Topographic quad maps with elevation contours and slope shading.
 
-## URL Parameters
+## Source & Data Licenses
 
-- `mode`: Viewport preset slug (e.g. `tiger`, `worldmap90`, `realmatlas`, `fps3d`, `bsp3d`, `progis`, `pencil`, `watercolor`, `ansi`).
-- `adapter`: Hardware adapter (`mono`, `amber`, `plasma`, `dtp1bit`, `stnlcd`, `cga`, `cgarg`, `zx`, `ega`, `ocs12`, `vfd`, `vga`, `xy`, `svga`, `native`).
-- `res`: Resolution (`320x200`, `640x350`, `640x480`, `800x600`, `1024x768`, `1280x720`, `1920x1080`, `native`).
-- `lat`, `lon`, `z`, `b`, `p`: Camera latitude, longitude, zoom, bearing, and pitch.
-
-## Data & Licenses
-
-- Map Data: OpenStreetMap contributors (ODbL), OpenMapTiles, OpenFreeMap.
-- Terrain Elevation: Mapzen / Tilezen Joerd (AWS Open Data / USGS).
-- Source Code: https://github.com/cwmoriarty/bitmaps.app
+- [GitHub Repository](https://github.com/cwmoriarty/bitmaps.app): Source code and build workflow.
+- [OpenStreetMap Copyright](https://www.openstreetmap.org/copyright): Base vector map data (ODbL).
+- [OpenFreeMap](https://openfreemap.org/): Open vector tile hosting.
+- [WebQuake GPLv2 License](https://bitmaps.app/webquake/GNU.md): GPLv2 license for the sandboxed BSP 3D engine.
