@@ -5,6 +5,8 @@
  * and 1993 Doom 1 (STARTAN, STONE2, BRICK7, METAL1, STEP2, mountain SKY1).
  */
 
+import { buildFallbackBacktileRgba, buildFallbackSbarRgba } from './quakeHudArt';
+
 function hash2d(x: number, y: number, seed: number): number {
   let h = (x * 374761393 + y * 668265263 + seed * 1442695041) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -198,6 +200,8 @@ export interface QuakeTexturePack {
   water: ProceduralTexture;
   lavaGrate: ProceduralTexture;
   axeSkin: ProceduralTexture;
+  sbarBg: ProceduralTexture;
+  sbarBacktile: ProceduralTexture;
   sky: ProceduralTexture;
   buildingWalls: readonly ProceduralTexture[];
 }
@@ -534,6 +538,19 @@ export function getQuakeTexturePack(): QuakeTexturePack {
     return [148 + g * 0.5, 108 + g * 0.4, 82 + g * 0.4];
   });
 
+  const sbarBg: ProceduralTexture = {
+    name: 'sbar_bg',
+    width: 320,
+    height: 24,
+    rgba: buildFallbackSbarRgba(),
+  };
+  const sbarBacktile: ProceduralTexture = {
+    name: 'sbar_backtile',
+    width: 64,
+    height: 64,
+    rgba: buildFallbackBacktileRgba(),
+  };
+
   cachedQuakePack = {
     palette,
     isRealPhotoPack: false,
@@ -551,6 +568,8 @@ export function getQuakeTexturePack(): QuakeTexturePack {
     water,
     lavaGrate: rustWall,
     axeSkin,
+    sbarBg,
+    sbarBacktile,
     sky,
     buildingWalls: [stoneBrick, techMetal, gothicWin, rustWall],
   };
@@ -619,6 +638,8 @@ export function loadQuakeRealTexturePack(): Promise<QuakeTexturePack> {
       water,
       lavaGrate,
       axeSkin,
+      sbarBg,
+      sbarBacktile,
       sky,
     ] = await Promise.all([
       fetchPngTexture('mossy_stone', 'mossy_stone.png', 128, 128),
@@ -634,6 +655,8 @@ export function loadQuakeRealTexturePack(): Promise<QuakeTexturePack> {
       fetchPngTexture('*water', 'water_slime.png', 128, 128),
       fetchPngTexture('*lava', 'lava_grate.png', 128, 128),
       fetchPngTexture('axe_skin', 'axe_skin.png', 256, 256),
+      fetchPngTexture('sbar_bg', 'sbar_bg.png', 320, 24),
+      fetchPngTexture('sbar_backtile', 'sbar_backtile.png', 64, 64),
       fetchPngTexture('sky1', 'sky_storm.png', 256, 128),
     ]);
 
@@ -650,6 +673,8 @@ export function loadQuakeRealTexturePack(): Promise<QuakeTexturePack> {
     const realWater = water ?? fallback.water;
     const realLava = lavaGrate ?? fallback.lavaGrate;
     const realAxe = axeSkin ?? fallback.axeSkin;
+    const realSbarBg = sbarBg ?? fallback.sbarBg;
+    const realSbarBacktile = sbarBacktile ?? fallback.sbarBacktile;
     const realSky = sky ?? fallback.sky;
 
     return {
@@ -669,6 +694,8 @@ export function loadQuakeRealTexturePack(): Promise<QuakeTexturePack> {
       water: realWater,
       lavaGrate: realLava,
       axeSkin: realAxe,
+      sbarBg: realSbarBg,
+      sbarBacktile: realSbarBacktile,
       sky: realSky,
       buildingWalls: [realMoss, realBrick, realGothic, realRust],
     };

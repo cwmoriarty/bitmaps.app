@@ -22,6 +22,12 @@ import {
   type QuakeTexturePack,
 } from './quakeTextures';
 import { buildQuakeAxeLocalMesh, QUAKE_AXE_IDLE_POSE } from './quakeAxeMesh';
+import {
+  renderQuakeArmorIconRgba,
+  renderQuakeAxeIconRgba,
+  renderQuakeBigCharRgba,
+  renderQuakeRangerFaceRgba,
+} from './quakeHudArt';
 import { buildCleanRoomProgsDat } from './quakeProgsBuilder';
 
 // Compact 5x7 uppercase/ASCII bitmap glyphs packed as 7 rows of 5-bit masks
@@ -215,413 +221,64 @@ function buildConchars(): ArrayBuffer {
   return buf;
 }
 
-// Bold 18x20 chunky id-style beveled bitmap glyphs for SBAR/ANUM digits
-const QUAKE_NUM_FONT: Record<string, string[]> = {
-  '0': [
-    '.################.',
-    '##################',
-    '#####........#####',
-    '####..........####',
-    '####..........####',
-    '####..........####',
-    '####..........####',
-    '####..........####',
-    '####..........####',
-    '####..........####',
-    '####..........####',
-    '####..........####',
-    '####..........####',
-    '####..........####',
-    '####..........####',
-    '#####........#####',
-    '##################',
-    '.################.',
-  ],
-  '1': [
-    '......######......',
-    '....########......',
-    '..##########......',
-    '.###########......',
-    '......######......',
-    '......######......',
-    '......######......',
-    '......######......',
-    '......######......',
-    '......######......',
-    '......######......',
-    '......######......',
-    '......######......',
-    '......######......',
-    '......######......',
-    '..##############..',
-    '##################',
-    '##################',
-  ],
-  '2': [
-    '.################.',
-    '##################',
-    '#####........#####',
-    '..............####',
-    '..............####',
-    '.............#####',
-    '..........#######.',
-    '.......#########..',
-    '....##########....',
-    '..#########.......',
-    '.#######..........',
-    '#####.............',
-    '####..............',
-    '####..............',
-    '####..............',
-    '##################',
-    '##################',
-    '##################',
-  ],
-  '3': [
-    '.################.',
-    '##################',
-    '####.........#####',
-    '..............####',
-    '..............####',
-    '.............#####',
-    '.......###########',
-    '.......##########.',
-    '.......###########',
-    '.............#####',
-    '..............####',
-    '..............####',
-    '..............####',
-    '####.........#####',
-    '##################',
-    '.################.',
-    '..##############..',
-    '..................',
-  ],
-  '4': [
-    '..........######..',
-    '........########..',
-    '.......#########..',
-    '.....#####..####..',
-    '....#####...####..',
-    '...####.....####..',
-    '..####......####..',
-    '.####.......####..',
-    '####........####..',
-    '##################',
-    '##################',
-    '##################',
-    '............####..',
-    '............####..',
-    '............####..',
-    '............####..',
-    '............####..',
-    '............####..',
-  ],
-  '5': [
-    '##################',
-    '##################',
-    '####..............',
-    '####..............',
-    '####..............',
-    '################..',
-    '##################',
-    '.............#####',
-    '..............####',
-    '..............####',
-    '..............####',
-    '..............####',
-    '..............####',
-    '####..........####',
-    '#####........#####',
-    '##################',
-    '.################.',
-    '..................',
-  ],
-  '6': [
-    '..##############..',
-    '.################.',
-    '####..........####',
-    '####..............',
-    '####..............',
-    '####..............',
-    '################..',
-    '##################',
-    '#####........#####',
-    '####..........####',
-    '####..........####',
-    '####..........####',
-    '####..........####',
-    '####..........####',
-    '#####........#####',
-    '##################',
-    '.################.',
-    '..................',
-  ],
-  '7': [
-    '##################',
-    '##################',
-    '####.........#####',
-    '.............####.',
-    '............####..',
-    '...........####...',
-    '..........####....',
-    '.........####.....',
-    '........####......',
-    '........####......',
-    '.......####.......',
-    '.......####.......',
-    '......####........',
-    '......####........',
-    '......####........',
-    '......####........',
-    '......####........',
-    '......####........',
-  ],
-  '8': [
-    '.################.',
-    '##################',
-    '#####........#####',
-    '####..........####',
-    '####..........####',
-    '#####........#####',
-    '.################.',
-    '..##############..',
-    '.################.',
-    '#####........#####',
-    '####..........####',
-    '####..........####',
-    '####..........####',
-    '####..........####',
-    '#####........#####',
-    '##################',
-    '.################.',
-    '..................',
-  ],
-  '9': [
-    '.################.',
-    '##################',
-    '#####........#####',
-    '####..........####',
-    '####..........####',
-    '####..........####',
-    '####..........####',
-    '#####........#####',
-    '##################',
-    '.#################',
-    '..............####',
-    '..............####',
-    '..............####',
-    '####..........####',
-    '#####........#####',
-    '##################',
-    '.################.',
-    '..................',
-  ],
-  '-': [
-    '..................',
-    '..................',
-    '..................',
-    '..................',
-    '..................',
-    '..................',
-    '..................',
-    '..##############..',
-    '..##############..',
-    '..##############..',
-    '..................',
-    '..................',
-    '..................',
-    '..................',
-    '..................',
-    '..................',
-    '..................',
-    '..................',
-  ],
-  ':': [
-    '..................',
-    '..................',
-    '......######......',
-    '......######......',
-    '......######......',
-    '..................',
-    '..................',
-    '..................',
-    '..................',
-    '..................',
-    '......######......',
-    '......######......',
-    '......######......',
-    '..................',
-    '..................',
-    '..................',
-    '..................',
-    '..................',
-  ],
-  '/': [
-    '.............####.',
-    '............#####.',
-    '...........#####..',
-    '..........#####...',
-    '.........#####....',
-    '........#####.....',
-    '.......#####......',
-    '......#####.......',
-    '.....#####........',
-    '....#####.........',
-    '...#####..........',
-    '..#####...........',
-    '.#####............',
-    '.####.............',
-    '..................',
-    '..................',
-    '..................',
-    '..................',
-  ],
-};
-
-function buildNumPic(char: string, altRed: boolean): ArrayBuffer {
-  const rows = QUAKE_NUM_FONT[char] ?? QUAKE_NUM_FONT['0'];
-  const buf = makeQpic(24, 24, () => 255);
+function rgbaToQpic(
+  width: number,
+  height: number,
+  rgba: Uint8Array,
+  palette: Uint8Array
+): ArrayBuffer {
+  const buf = new ArrayBuffer(8 + width * height);
+  const view = new DataView(buf);
+  view.setUint32(0, width, true);
+  view.setUint32(4, height, true);
   const pix = new Uint8Array(buf, 8);
-  const ox = 3;
-  const oy = 3;
-
-  const isOn = (r: number, c: number) =>
-    r >= 0 && r < rows.length && c >= 0 && c < 18 && rows[r][c] === '#';
-
-  // Drop shadow pass (+2, +2) and deep dark bevel outline
-  for (let r = 0; r < rows.length; r++) {
-    for (let c = 0; c < 18; c++) {
-      if (!isOn(r, c)) continue;
-      if (ox + c + 2 < 24 && oy + r + 2 < 24) pix[(oy + r + 2) * 24 + ox + c + 2] = 0;
-      if (ox + c + 1 < 24 && oy + r + 1 < 24) pix[(oy + r + 1) * 24 + ox + c + 1] = 16;
-    }
-  }
-  // Sculpted copper/ivory Quake digits (top-left bevel crest -> bronze body -> shadowed bottom rim)
-  for (let r = 0; r < rows.length; r++) {
-    for (let c = 0; c < 18; c++) {
-      if (!isOn(r, c)) continue;
-      const topEdge = !isOn(r - 1, c) || !isOn(r, c - 1);
-      const bottomEdge = !isOn(r + 1, c) || !isOn(r, c + 1);
-      let col: number;
-      if (altRed) {
-        col = topEdge ? 239 : bottomEdge ? 71 : r < 8 ? 237 : 235;
-      } else {
-        col = topEdge ? 204 : bottomEdge ? 87 : r < 8 ? 123 : 91 + (((r ^ c) & 1) === 0 ? 1 : 0);
-      }
-      pix[(oy + r) * 24 + ox + c] = col;
-    }
+  const indexed = quantizeRgbaToPalette(rgba, palette, false);
+  const count = width * height;
+  for (let i = 0; i < count; i++) {
+    pix[i] = rgba[(i << 2) + 3] < 128 ? 255 : indexed[i];
   }
   return buf;
 }
 
-function buildFacePic(faceNum: number, pain: boolean, lookDir: -1 | 0 | 1 = 0, grimace = false): ArrayBuffer {
-  // Note: Sbar.Init loads FACE(5 - i), so faceNum=1 is 100 HP healthy Ranger, faceNum=5 is <20 HP battered!
-  const damage = faceNum - 1; // 0 = 100HP healthy, 4 = critical
-  return makeQpic(24, 24, (x, y) => {
-    if (x === 0 || y === 0 || x === 23 || y === 23) return 16;
-    if (x === 1 || y === 1) return 105; // Bronze beveled portrait frame highlight
-    if (x === 22 || y === 22) return 17;
-    const dx = x - 12;
-    const dy = y - 12;
-
-    // Dark recessed steel frame corners with tiny corner rivets
-    if (Math.abs(dx) >= 10 && Math.abs(dy) >= 10) return 18;
-
-    // Olive-steel Ranger combat helmet dome & cheek guards
-    const inHead = dx * dx * 1.15 + dy * dy <= 96;
-    if (!inHead) return 18 + (((x * 13) ^ (y * 23)) & 1);
-
-    // Metallic dome + center helmet crest (y = 2..8)
-    if (y <= 8) {
-      if (y === 8 && Math.abs(dx) <= 7) return 110; // Brass/steel brow visor rim
-      if (Math.abs(dx) <= 1 && y >= 3) return 11;    // Center ridge highlight
-      const shade = Math.max(0, 8 - Math.abs(dx));
-      return pain ? 75 : 53 + (shade >> 1) + ((y < 5) ? 2 : 0);
-    }
-
-    // Cheek helmet earpieces
-    if (Math.abs(dx) >= 7 && y <= 17) return 52 + ((x + y) & 1);
-
-    // Shadowed brow & animated glancing Ranger eyes (y = 9..13)
-    if (y === 9 && Math.abs(dx) <= 6) return 17;
-    if (y >= 10 && y <= 12 && Math.abs(dx) >= 2 && Math.abs(dx) <= 5) {
-      const leftEyeX = -3 + lookDir;
-      const rightEyeX = 3 + lookDir;
-      if (y === 11 && (dx === leftEyeX || dx === rightEyeX)) {
-        return pain ? 236 : grimace ? 238 : 231; // Glancing eye pupil gleam
-      }
-      if (grimace && y === 10) return 18; // Determined squint brow
-      return 16;
-    }
-
-    // Nose bridge & nostrils
-    if (Math.abs(dx) <= 1 && y >= 10 && y <= 15) {
-      return y === 15 ? 24 : 122;
-    }
-
-    // Stern grimace / battle grin on swing / progressive damage cuts when injured
-    if (y === 17 && Math.abs(dx) <= (grimace ? 4 : 3)) {
-      if (pain) return 235;
-      if (grimace) return (dx & 1) === 0 ? 204 : 18; // Gritted teeth during chop!
-      return 18;
-    }
-    if (y === 18 && Math.abs(dx) <= 2) return damage >= 3 ? 75 : 119;
-    if (damage >= 2 && ((x === 8 && y >= 13 && y <= 16) || (damage >= 3 && x === 15 && y >= 14 && y <= 18))) {
-      return 74;
-    }
-
-    return pain ? 76 : y >= 18 ? 118 : 122;
-  });
+function buildNumPic(char: string, altRed: boolean, palette: Uint8Array): ArrayBuffer {
+  return rgbaToQpic(24, 24, renderQuakeBigCharRgba(char, altRed), palette);
 }
 
-function buildStatusBar(): ArrayBuffer {
-  // Exact Sbar.js panel map (320x24):
-  // [0..23 Armor Icon] [24..95 Armor Num] |112..135 Face| [136..207 Health Num] |224..247 Axe Icon| [248..319 Bay]
-  const isDigitWell = (x: number) =>
-    (x >= 25 && x <= 94) || (x >= 137 && x <= 206) || (x >= 249 && x <= 318);
+function buildFacePic(
+  faceNum: number,
+  pain: boolean,
+  palette: Uint8Array,
+  lookDir: -1 | 0 | 1 = 0,
+  grimace = false
+): ArrayBuffer {
+  // Sbar.Init loads FACE(5 - i): faceNum=1 is 100 HP healthy Ranger, faceNum=5 is <20 HP battered
+  const damage = Math.max(0, Math.min(4, faceNum - 1));
+  return rgbaToQpic(
+    24,
+    24,
+    renderQuakeRangerFaceRgba({ lookDir, grimace, pain, damage }),
+    palette
+  );
+}
 
-  return makeQpic(320, 24, (x, y) => {
-    if (y === 0) return 109; // Warm bronze top rim
-    if (y === 1) return 89;
-    if (y === 22) return 20;
-    if (y === 23) return 16;
-
-    // Divider seams separating the three main Quake HUD bays
-    if (x === 0 || x === 96 || x === 111 || x === 136 || x === 208 || x === 223 || x === 319) {
-      return 16;
+function buildStatusBar(palette: Uint8Array, sbarBg: ProceduralTexture): ArrayBuffer {
+  // Stamp the single-bit bloody Quake Axe emblem into the rightmost icon well (224..247)
+  const w = 320;
+  const h = 24;
+  const composite = new Uint8Array(sbarBg.rgba);
+  const axe = renderQuakeAxeIconRgba();
+  for (let y = 0; y < 24; y++) {
+    for (let x = 0; x < 24; x++) {
+      const si = (y * 24 + x) << 2;
+      if (axe[si + 3] < 128) continue;
+      const di = (y * w + (224 + x)) << 2;
+      composite[di] = axe[si];
+      composite[di + 1] = axe[si + 1];
+      composite[di + 2] = axe[si + 2];
+      composite[di + 3] = 255;
     }
-    if (x === 1 || x === 97 || x === 112 || x === 137 || x === 209 || x === 224) {
-      return 92; // Beveled bronze strut highlight
-    }
-
-    // Corner bronze rivets on metal struts
-    if ((y === 4 || y === 19) && (x === 103 || x === 104 || x === 215 || x === 216)) {
-      return y === 4 ? 111 : 106;
-    }
-
-    // Recessed dark charcoal/iron digit wells matching classic Quake SBAR
-    if (isDigitWell(x) && y >= 3 && y <= 21) {
-      if (y === 3 || x === 25 || x === 137 || x === 249) return 16;
-      if (y === 21 || x === 94 || x === 206 || x === 318) return 86;
-      return 17 + (((x * 13) ^ (y * 29)) & 1);
-    }
-
-    // Rightmost icon slot (224..247): forged iron battle axe emblem (no gun ammo!)
-    if (x >= 225 && x <= 246 && y >= 3 && y <= 21) {
-      const lx = x - 225;
-      const ly = y - 3;
-      const onHaft = Math.abs(lx - (17 - ly * 0.72)) <= 1.2 && ly >= 2 && ly <= 17;
-      const onBlade = lx >= 4 && lx <= 12 && ly >= 2 && ly <= 10 && Math.hypot(lx - 11, ly - 6) >= 2.2 && Math.hypot(lx - 11, ly - 6) <= 7.5;
-      if (onBlade) return lx <= 6 ? 13 : 9;
-      if (onHaft) return 27;
-      return 17 + ((x ^ y) & 1);
-    }
-
-    // Hammered dark riveted bronze/brown metallic chassis
-    const grain = (((x * 37) ^ (y * 91)) & 7) - 3;
-    return Math.max(82, Math.min(91, 86 + (grain >> 1)));
-  });
+  }
+  return rgbaToQpic(w, h, composite, palette);
 }
 
 function buildInventoryBar(): ArrayBuffer {
@@ -1103,22 +760,25 @@ export function buildQuakeBaseVfs(texPack?: QuakeTexturePack): Record<string, Ar
   const hasRealSkin = Boolean(texPack?.isRealPhotoPack);
   if (cachedBaseVfs && (cachedBaseVfsRealSkin || !hasRealSkin)) return cachedBaseVfs;
 
+  const fallbackPack = getQuakeTexturePack();
   const palette = texPack?.palette ?? buildQuakeStylePalette();
-  const axeSkin = texPack?.axeSkin ?? getQuakeTexturePack().axeSkin;
+  const axeSkin = texPack?.axeSkin ?? fallbackPack.axeSkin;
+  const sbarBg = texPack?.sbarBg ?? fallbackPack.sbarBg;
+  const sbarBacktile = texPack?.sbarBacktile ?? fallbackPack.sbarBacktile;
   const colormap = buildQuakeColormap(palette);
 
   const wadEntries: Array<{ name: string; type: number; data: ArrayBuffer }> = [];
   wadEntries.push({ name: 'CONCHARS', type: 0x40, data: buildConchars() });
 
-  // Status bar numbers
+  // Status bar numbers (carved bone/bronze Quake 1 numerals)
   for (let i = 0; i < 10; i++) {
-    wadEntries.push({ name: `NUM_${i}`, type: 0x42, data: buildNumPic(String(i), false) });
-    wadEntries.push({ name: `ANUM_${i}`, type: 0x42, data: buildNumPic(String(i), true) });
+    wadEntries.push({ name: `NUM_${i}`, type: 0x42, data: buildNumPic(String(i), false, palette) });
+    wadEntries.push({ name: `ANUM_${i}`, type: 0x42, data: buildNumPic(String(i), true, palette) });
   }
-  wadEntries.push({ name: 'NUM_MINUS', type: 0x42, data: buildNumPic('-', false) });
-  wadEntries.push({ name: 'ANUM_MINUS', type: 0x42, data: buildNumPic('-', true) });
-  wadEntries.push({ name: 'NUM_COLON', type: 0x42, data: buildNumPic(':', false) });
-  wadEntries.push({ name: 'NUM_SLASH', type: 0x42, data: buildNumPic('/', false) });
+  wadEntries.push({ name: 'NUM_MINUS', type: 0x42, data: buildNumPic('-', false, palette) });
+  wadEntries.push({ name: 'ANUM_MINUS', type: 0x42, data: buildNumPic('-', true, palette) });
+  wadEntries.push({ name: 'NUM_COLON', type: 0x42, data: buildNumPic(':', false, palette) });
+  wadEntries.push({ name: 'NUM_SLASH', type: 0x42, data: buildNumPic('/', false, palette) });
 
   // Weapons (3 states: normal, selected, flash 1..5)
   const weaponNames = ['SHOTGUN', 'SSHOTGUN', 'NAILGUN', 'SNAILGUN', 'RLAUNCH', 'SRLAUNCH', 'LIGHTNG'];
@@ -1137,9 +797,9 @@ export function buildQuakeBaseVfs(texPack?: QuakeTexturePack): Record<string, Ar
   wadEntries.push({ name: 'SB_ROCKET', type: 0x42, data: buildStatusGlyphPic('ROCKET') });
   wadEntries.push({ name: 'SB_CELLS', type: 0x42, data: buildStatusGlyphPic('CELLS') });
 
-  wadEntries.push({ name: 'SB_ARMOR1', type: 0x42, data: buildStatusGlyphPic('ARMOR1') });
-  wadEntries.push({ name: 'SB_ARMOR2', type: 0x42, data: buildStatusGlyphPic('ARMOR2') });
-  wadEntries.push({ name: 'SB_ARMOR3', type: 0x42, data: buildStatusGlyphPic('ARMOR3') });
+  wadEntries.push({ name: 'SB_ARMOR1', type: 0x42, data: rgbaToQpic(24, 24, renderQuakeArmorIconRgba(0), palette) });
+  wadEntries.push({ name: 'SB_ARMOR2', type: 0x42, data: rgbaToQpic(24, 24, renderQuakeArmorIconRgba(1), palette) });
+  wadEntries.push({ name: 'SB_ARMOR3', type: 0x42, data: rgbaToQpic(24, 24, renderQuakeArmorIconRgba(2), palette) });
 
   for (const name of ['SB_KEY1', 'SB_KEY2', 'SB_INVIS', 'SB_INVULN', 'SB_SUIT', 'SB_QUAD']) {
     wadEntries.push({ name, type: 0x42, data: buildIconPic(16, 16, 104, 198, '') });
@@ -1148,37 +808,30 @@ export function buildQuakeBaseVfs(texPack?: QuakeTexturePack): Record<string, Ar
     wadEntries.push({ name: `SB_SIGIL${s}`, type: 0x42, data: buildIconPic(8, 16, 106, 200, '') });
   }
 
-  // Faces (standard + animated glancing left/right & axe-swing grimace variants)
+  // Faces (chiaroscuro Adrian Carmack-style Ranger portrait + glance & swing grimace)
   for (let i = 1; i <= 5; i++) {
-    wadEntries.push({ name: `FACE${i}`, type: 0x42, data: buildFacePic(i, false, 0, false) });
-    wadEntries.push({ name: `FACE_P${i}`, type: 0x42, data: buildFacePic(i, true, 0, true) });
+    wadEntries.push({ name: `FACE${i}`, type: 0x42, data: buildFacePic(i, false, palette, 0, false) });
+    wadEntries.push({ name: `FACE_P${i}`, type: 0x42, data: buildFacePic(i, true, palette, 0, true) });
   }
-  wadEntries.push({ name: 'FACE_L', type: 0x42, data: buildFacePic(1, false, -1, false) });
-  wadEntries.push({ name: 'FACE_R', type: 0x42, data: buildFacePic(1, false, 1, false) });
-  wadEntries.push({ name: 'FACE_S', type: 0x42, data: buildFacePic(1, false, 0, true) });
+  wadEntries.push({ name: 'FACE_L', type: 0x42, data: buildFacePic(1, false, palette, -1, false) });
+  wadEntries.push({ name: 'FACE_R', type: 0x42, data: buildFacePic(1, false, palette, 1, false) });
+  wadEntries.push({ name: 'FACE_S', type: 0x42, data: buildFacePic(1, false, palette, 0, true) });
   for (const fn of ['FACE_INVIS', 'FACE_INVUL2', 'FACE_INV2', 'FACE_QUAD']) {
-    wadEntries.push({ name: fn, type: 0x42, data: buildFacePic(1, false, 0, false) });
+    wadEntries.push({ name: fn, type: 0x42, data: buildFacePic(1, false, palette, 0, false) });
   }
 
-  // Bars & utility icons
-  wadEntries.push({ name: 'SBAR', type: 0x42, data: buildStatusBar() });
+  // Bars & utility icons (photo-derived hammered bronze SBAR + umber-stone BACKTILE)
+  const sbarQpic = buildStatusBar(palette, sbarBg);
+  wadEntries.push({ name: 'SBAR', type: 0x42, data: sbarQpic });
   wadEntries.push({ name: 'IBAR', type: 0x42, data: buildInventoryBar() });
-  wadEntries.push({ name: 'SCOREBAR', type: 0x42, data: buildStatusBar() });
+  wadEntries.push({ name: 'SCOREBAR', type: 0x42, data: sbarQpic });
   wadEntries.push({ name: 'DISC', type: 0x42, data: buildIconPic(24, 24, 104, 198, 'IO') });
   wadEntries.push({ name: 'NET', type: 0x42, data: buildIconPic(24, 24, 22, 114, 'NET') });
   wadEntries.push({ name: 'TURTLE', type: 0x42, data: buildIconPic(24, 24, 52, 60, 'FPS') });
   wadEntries.push({
     name: 'BACKTILE',
     type: 0x42,
-    data: makeQpic(64, 64, (x, y) => {
-      const bx = x & 31;
-      const by = y & 31;
-      if (bx === 0 || by === 0) return 16;
-      if (bx === 1 || by === 1) return 22;
-      const rivet = (bx === 4 || bx === 28) && (by === 4 || by === 28);
-      if (rivet) return 25;
-      return 17 + (((x * 13) ^ (y * 29)) & 1);
-    }),
+    data: rgbaToQpic(sbarBacktile.width, sbarBacktile.height, sbarBacktile.rgba, palette),
   });
 
   const wadBuf = buildWad2(wadEntries);

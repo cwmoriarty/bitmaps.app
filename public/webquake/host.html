@@ -781,10 +781,11 @@ void main(void)
         }
       };
 
-      // Animate Ranger status face & draw clean axe-only riveted bronze SBAR (no black gap, no gun ammo counter!)
+      // Animate Ranger status face & draw clean axe-only riveted bronze SBAR (with tiled BACKTILE side wings!)
       var faceLeft = Draw.PicFromWad('FACE_L');
       var faceRight = Draw.PicFromWad('FACE_R');
       var faceSwing = Draw.PicFromWad('FACE_S');
+      var backtilePic = Draw.PicFromWad('BACKTILE');
       Sbar.Draw = function() {
         if (SCR.con_current >= 200) return;
         if ((Sbar.showscores === true) || (CL.state.stats[Def.stat.health] <= 0)) {
@@ -793,6 +794,13 @@ void main(void)
           return;
         }
         if (Sbar.lines === 0) return;
+        // Fill full bottom 24px bar width with dark umber-stone BACKTILE so wide screens have zero black gaps
+        if (backtilePic && VID.width > 320) {
+          var tileW = backtilePic.width || 64;
+          for (var bx = 0; bx < VID.width; bx += tileW) {
+            Draw.Pic(bx, VID.height - 24, backtilePic);
+          }
+        }
         Sbar.DrawPic(0, 0, Sbar.sbar);
         // Armor bay
         Sbar.DrawNum(24, 0, CL.state.stats[Def.stat.armor], 3, CL.state.stats[Def.stat.armor] <= 25 ? 1 : 0);
@@ -802,8 +810,10 @@ void main(void)
         // Center animated Ranger face + Health bay
         Sbar.DrawFace();
         Sbar.DrawNum(136, 0, CL.state.stats[Def.stat.health], 3, CL.state.stats[Def.stat.health] <= 25 ? 1 : 0);
-        // Right bay: Axe-only indicator (displays crisp "AXE" in well instead of red 0 ammo!)
-        Sbar.DrawString(272, 8, 'AXE');
+        // Right bay: carved 24x24 compass heading or live movement speed beside the bloody axe emblem
+        var spdHud = Math.round(Math.hypot(CL.state.velocity[0], CL.state.velocity[1]));
+        var hdgHud = Math.round((((90 - CL.state.viewangles[1]) % 360) + 360) % 360);
+        Sbar.DrawNum(248, 0, spdHud >= 15 ? Math.min(999, spdHud) : hdgHud, 3, 0);
       };
       var origDrawFace = Sbar.DrawFace;
       Sbar.DrawFace = function() {

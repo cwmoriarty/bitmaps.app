@@ -15,6 +15,7 @@ import {
   type QuakeTexturePack,
 } from '../lib/quakeTextures';
 import { buildQuakeAxeLocalMesh, QUAKE_AXE_IDLE_POSE } from '../lib/quakeAxeMesh';
+import { renderQuakeStatusBarCanvas } from '../lib/quakeHudArt';
 import type { DisplayMode, LngLat, ResolutionMode } from '../types/map';
 
 interface QuakeFPSModeProps {
@@ -161,13 +162,13 @@ void main() {
   // Height-aware cast shadows & deep alley AO
   float shadowRoofM = lm.r * 80.0;
   float inMoon = smoothstep(shadowRoofM - 3.0, shadowRoofM + 4.5, v_relH);
-  float moonFactor = mix(0.22, 1.0, max(inMoon, lm.a));
+  float moonFactor = mix(0.36, 1.0, max(inMoon, lm.a));
   float heightAO = smoothstep(0.0, 4.2, v_relH);
-  float ao = mix(lm.b * 0.82, 1.0, heightAO * 0.78);
+  float ao = mix(lm.b * 0.85, 1.0, heightAO * 0.78);
 
-  // Low brooding Quake 1 ambient + dim cold stormy moonlight so alleys feel dark & tense
-  vec3 ambient = vec3(0.09, 0.085, 0.11);
-  vec3 moonLight = vec3(0.38, 0.37, 0.46) * (v_shade * moonFactor * 0.72);
+  // Moody brooding Quake 1 ambient + stormy purple-slate moonlight so tall masonry silhouettes stay readable
+  vec3 ambient = vec3(0.145, 0.125, 0.155);
+  vec3 moonLight = vec3(0.46, 0.43, 0.54) * (v_shade * moonFactor * 0.78);
 
   // Real-time flickering warm amber/orange PointLights (wall sconces, street torches, molten lava drains)
   vec3 N = normalize(v_norm);
@@ -203,7 +204,7 @@ void main() {
     : 0.0;
 
   vec3 lit = baseCol * ((ambient + moonLight) * ao + pointAccum + distantTorch);
-  lit = mix(lit, baseCol * vec3(1.18, 0.88, 0.54), isLitWin * 0.82);
+  lit = mix(lit, baseCol * vec3(1.38, 0.96, 0.56), isLitWin * 0.88);
   float lavaPulse = 0.88 + 0.12 * sin(u_time * 4.5 + v_worldPos.x * 0.8);
   lit = mix(lit, baseCol * vec3(1.55, 0.95, 0.52) * lavaPulse, isLava * 0.94);
 
@@ -1118,6 +1119,41 @@ function buildWorldMesh(world: OsmWorldData, lights: readonly WorldLight[]): Flo
     }
   }
 
+  const pushFlameSpire = (cx: number, cy: number, zBot: number, zTop: number, rBase: number, relH: number) => {
+    const zMid = zBot + (zTop - zBot) * 0.36;
+    const rMid = rBase * 1.18;
+    const pts: Array<[number, number]> = [
+      [cx - rBase, cy - rBase],
+      [cx + rBase, cy - rBase],
+      [cx + rBase, cy + rBase],
+      [cx - rBase, cy + rBase],
+    ];
+    const mid: Array<[number, number]> = [
+      [cx - rMid, cy - rMid],
+      [cx + rMid, cy - rMid],
+      [cx + rMid, cy + rMid],
+      [cx - rMid, cy + rMid],
+    ];
+    for (let i = 0; i < 4; i++) {
+      const ni = (i + 1) & 3;
+      const [bx0, by0] = pts[i];
+      const [bx1, by1] = pts[ni];
+      const [mx0, my0] = mid[i];
+      const [mx1, my1] = mid[ni];
+      // Lower burning ember skirt (deep orange -> hot gold)
+      pushVert(bx0, by0, zBot, 0, 0, 1, 0, 0, TEX_EMISSIVE_FLAME, 0.12, relH);
+      pushVert(bx1, by1, zBot, 0, 0, 1, 1, 0, TEX_EMISSIVE_FLAME, 0.12, relH);
+      pushVert(mx1, my1, zMid, 0, 0, 1, 1, 0.5, TEX_EMISSIVE_FLAME, 0.65, relH + 0.15);
+      pushVert(bx0, by0, zBot, 0, 0, 1, 0, 0, TEX_EMISSIVE_FLAME, 0.12, relH);
+      pushVert(mx1, my1, zMid, 0, 0, 1, 1, 0.5, TEX_EMISSIVE_FLAME, 0.65, relH + 0.15);
+      pushVert(mx0, my0, zMid, 0, 0, 1, 0, 0.5, TEX_EMISSIVE_FLAME, 0.65, relH + 0.15);
+      // Tapered upper flame tongue converging to glowing tip
+      pushVert(mx0, my0, zMid, 0, 0, 1, 0, 0.5, TEX_EMISSIVE_FLAME, 0.68, relH + 0.15);
+      pushVert(mx1, my1, zMid, 0, 0, 1, 1, 0.5, TEX_EMISSIVE_FLAME, 0.68, relH + 0.15);
+      pushVert(cx, cy, zTop, 0, 0, 1, 0.5, 1, TEX_EMISSIVE_FLAME, 1.0, relH + 0.4);
+    }
+  };
+
   // 4. Wall-Mounted Iron Torches / Sconces, Street Braziers & Glowing Lava Drains
   for (const l of lights) {
     if (l.kind === 'lava') {
@@ -1137,16 +1173,16 @@ function buildWorldMesh(world: OsmWorldData, lights: readonly WorldLight[]): Flo
       // Forged iron wall mount backplate & bracket arm projecting from facade
       pushBox(l.x - nx * 0.52, l.y - ny * 0.52, l.z - 0.55, l.z + 0.15, 0.14, 0.14, TEX_DARK_IRON, 0.9, 3.0);
       pushBox(l.x - nx * 0.26, l.y - ny * 0.26, l.z - 0.42, l.z - 0.28, 0.12 + Math.abs(nx) * 0.26, 0.12 + Math.abs(ny) * 0.26, TEX_DARK_IRON, 0.9, 2.9);
-      // Forged iron sconce cup & flickering amber flame core
+      // Forged iron sconce cup & tapered flickering flame tongue
       pushBox(l.x, l.y, l.z - 0.34, l.z - 0.08, 0.18, 0.18, TEX_DARK_IRON, 0.95, 3.0);
-      pushBox(l.x, l.y, l.z - 0.08, l.z + 0.36, 0.13, 0.13, TEX_EMISSIVE_FLAME, 0.92, 3.2);
+      pushFlameSpire(l.x, l.y, l.z - 0.08, l.z + 0.44, 0.13, 3.2);
       continue;
     }
     const gz = l.z - 4.2;
     pushBox(l.x, l.y, gz - 0.4, gz + 0.65, 0.40, 0.40, TEX_CASTLE_BRICK, 0.86, 0.4);
     pushBox(l.x, l.y, gz + 0.65, gz + 3.85, 0.12, 0.12, TEX_DARK_IRON, 0.85, 2.4);
     pushBox(l.x, l.y, gz + 3.8, gz + 4.02, 0.34, 0.34, TEX_DARK_IRON, 0.9, 3.9);
-    pushBox(l.x, l.y, gz + 4.02, gz + 4.62, 0.22, 0.22, TEX_EMISSIVE_FLAME, 0.92, 4.3);
+    pushFlameSpire(l.x, l.y, gz + 4.02, gz + 4.78, 0.20, 4.3);
   }
 
   return new Float32Array(floats);
@@ -1208,86 +1244,6 @@ function writeWeaponModelMatrix(
   return out;
 }
 
-/** Draws crisp 24x24 pixel-art Quake 1 Ranger status face reacting to glance, strafe & swing/impact. */
-function drawRangerFace(
-  ctx: CanvasRenderingContext2D,
-  lookDir: -1 | 0 | 1,
-  grimace: boolean,
-  pain: boolean
-) {
-  const w = 24;
-  const h = 24;
-  const img = ctx.createImageData(w, h);
-  const d = img.data;
-  const setPx = (x: number, y: number, r: number, g: number, b: number) => {
-    const o = (y * w + x) << 2;
-    d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
-  };
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      if (x === 0 || y === 0 || x === 23 || y === 23) {
-        setPx(x, y, 22, 16, 12);
-        continue;
-      }
-      if (x === 1 || y === 1) {
-        setPx(x, y, 138, 98, 56);
-        continue;
-      }
-      const dx = x - 12;
-      const dy = y - 12;
-      const inHead = dx * dx * 1.15 + dy * dy <= 94;
-      if (!inHead) {
-        const g = ((x * 13) ^ (y * 23)) & 1 ? 30 : 24;
-        setPx(x, y, g + 8, g + 2, g - 2);
-        continue;
-      }
-      if (y <= 8) {
-        if (y === 8 && Math.abs(dx) <= 7) { setPx(x, y, 186, 146, 78); continue; }
-        if (Math.abs(dx) <= 1 && y >= 3) { setPx(x, y, 152, 148, 124); continue; }
-        const shade = Math.max(0, 8 - Math.abs(dx));
-        if (pain) setPx(x, y, 145 + shade * 6, 48, 36);
-        else setPx(x, y, 74 + shade * 5, 84 + shade * 5, 52 + shade * 3);
-        continue;
-      }
-      if (Math.abs(dx) >= 7 && y <= 17) {
-        setPx(x, y, 68, 76, 48);
-        continue;
-      }
-      if (y === 9 && Math.abs(dx) <= 6) {
-        setPx(x, y, 36, 26, 20);
-        continue;
-      }
-      if (y >= 10 && y <= 12 && Math.abs(dx) >= 2 && Math.abs(dx) <= 5) {
-        const lEye = -3 + lookDir;
-        const rEye = 3 + lookDir;
-        if (y === 11 && (dx === lEye || dx === rEye)) {
-          if (pain) setPx(x, y, 255, 110, 40);
-          else if (grimace) setPx(x, y, 255, 215, 95);
-          else setPx(x, y, 232, 216, 188);
-        } else {
-          setPx(x, y, 20, 15, 12);
-        }
-        continue;
-      }
-      if (Math.abs(dx) <= 1 && y >= 10 && y <= 15) {
-        if (y === 15) setPx(x, y, 118, 86, 62);
-        else setPx(x, y, 184, 142, 108);
-        continue;
-      }
-      if (y === 17 && Math.abs(dx) <= (grimace ? 4 : 3)) {
-        if (pain) setPx(x, y, 215, 58, 36);
-        else if (grimace) setPx(x, y, (dx & 1) === 0 ? 228 : 42, (dx & 1) === 0 ? 206 : 30, (dx & 1) === 0 ? 156 : 22);
-        else setPx(x, y, 42, 28, 22);
-        continue;
-      }
-      if (pain) setPx(x, y, 178, 78, 56);
-      else if (y >= 18) setPx(x, y, 142, 104, 78);
-      else setPx(x, y, 174, 134, 102);
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-}
-
 function getAdapterTint(displayMode: DisplayMode): [number, number, number] {
   switch (displayMode) {
     case 'mono':
@@ -1330,7 +1286,9 @@ export function QuakeFPSMode({
 }: QuakeFPSModeProps) {
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const hudCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const faceCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const sbarCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const sbarBgRef = useRef<ProceduralTexture | null>(null);
+  const sbarBgVersionRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [contextLost, setContextLost] = useState(false);
   const [flyMode, setFlyMode] = useState(false);
@@ -1451,12 +1409,17 @@ export function QuakeFPSMode({
     let lightMapTex: WebGLTexture | null = null;
     let worldLights: WorldLight[] = [];
 
+    sbarBgRef.current = fallbackPack.sbarBg;
+    sbarBgVersionRef.current += 1;
+
     let disposed = false;
     void loadQuakeRealTexturePack().then((realPack) => {
       if (disposed || !realPack.isRealPhotoPack) return;
       uploadAtlasTexture(gl, getAtlasTextures(realPack), atlasTex);
       uploadSkyTexture(gl, realPack.sky, skyTex);
       uploadAxeSkinTexture(gl, realPack.axeSkin, axeTex);
+      sbarBgRef.current = realPack.sbarBg;
+      sbarBgVersionRef.current += 1;
     });
 
     const skyBuf = gl.createBuffer()!;
@@ -2132,9 +2095,9 @@ export function QuakeFPSMode({
       if (weapLoc.a_spec >= 0) gl.vertexAttribPointer(weapLoc.a_spec, 1, gl.FLOAT, false, 36, 32);
       gl.drawArrays(gl.TRIANGLES, 0, axeVerts.length / 9);
 
-      // Update animated Ranger status face (subtle left/right glance, strafe lean, swing/impact reaction)
-      const faceCanvas = faceCanvasRef.current;
-      if (faceCanvas) {
+      // Render authentic 320x24 pixel-art Quake 1 SBAR (dirty-checked for zero per-frame overhead)
+      const sbarCanvas = sbarCanvasRef.current;
+      if (sbarCanvas) {
         const pain = player.painTimer > 0;
         const grimace = player.swingPhase > 0.18 && player.swingPhase < 0.72;
         let lookDir: -1 | 0 | 1 = 0;
@@ -2145,11 +2108,26 @@ export function QuakeFPSMode({
           if (gp === 2) lookDir = -1;
           else if (gp === 6) lookDir = 1;
         }
-        const fKey = `${lookDir}|${grimace ? 1 : 0}|${pain ? 1 : 0}`;
-        if (fKey !== lastFaceKey) {
-          lastFaceKey = fKey;
-          const fCtx = faceCanvas.getContext('2d');
-          if (fCtx) drawRangerFace(fCtx, lookDir, grimace, pain);
+        const curSpeed = Math.round(horizSpeed * 28);
+        const curElev = Math.round((world?.baseElev ?? 0) + player.z);
+        const curHdg = Math.round(((player.yaw * 180) / Math.PI + 360) % 360);
+        const displayThird = curSpeed >= 15 ? curSpeed : curHdg;
+        const sKey = `${sbarBgVersionRef.current}|100|${player.health}|${displayThird}|${lookDir}|${grimace ? 1 : 0}|${pain ? 1 : 0}`;
+        if (sKey !== lastFaceKey) {
+          lastFaceKey = sKey;
+          const sCtx = sbarCanvas.getContext('2d');
+          if (sCtx) {
+            renderQuakeStatusBarCanvas(sCtx, sbarBgRef.current, {
+              armor: 100,
+              health: player.health,
+              speedUps: curSpeed,
+              elevM: curElev,
+              heading: curHdg,
+              lookDir,
+              grimace,
+              pain,
+            });
+          }
         }
       }
 
@@ -2231,8 +2209,9 @@ export function QuakeFPSMode({
 
       <div className="game-top-bar">
         <div className="game-top-title">
-          90S 3D FPS // OSM+DEM
+          90S 3D FPS
           {hudStats.place ? ` · ${hudStats.place.toUpperCase()}` : ''}
+          {` · ${hudStats.elevM}M · HDG ${String(hudStats.heading).padStart(3, '0')}° · ${hudStats.lat.toFixed(4)}, ${hudStats.lng.toFixed(4)}`}
         </div>
         <div className="game-top-actions">
           <button
@@ -2269,59 +2248,14 @@ export function QuakeFPSMode({
         ]}
       />
 
-      <div className="quake-sbar" aria-label="3D FPS status bar">
-        <div className="quake-sbar-bay">
-          <div className="quake-sbar-well">
-            <span className="quake-sbar-num">{hudStats.armor}</span>
-          </div>
-          <span className="quake-sbar-lbl">ARMOR</span>
-        </div>
-
-        <div className="quake-sbar-rivet" aria-hidden="true" />
-
-        <div className="quake-sbar-face-wrap">
-          <canvas
-            ref={faceCanvasRef}
-            width={24}
-            height={24}
-            className="quake-sbar-face"
-            aria-label="Ranger status face"
-          />
-        </div>
-
-        <div className="quake-sbar-bay">
-          <div className="quake-sbar-well">
-            <span className="quake-sbar-num">{hudStats.health}</span>
-          </div>
-          <span className="quake-sbar-lbl">HEALTH</span>
-        </div>
-
-        <div className="quake-sbar-rivet" aria-hidden="true" />
-
-        <div className="quake-sbar-bay">
-          <div className="quake-sbar-well">
-            <span className="quake-sbar-num">{hudStats.speedUps}</span>
-          </div>
-          <span className="quake-sbar-lbl">UPS</span>
-        </div>
-
-        <div className="quake-sbar-bay">
-          <div className="quake-sbar-well">
-            <span className="quake-sbar-num">{hudStats.elevM}m</span>
-          </div>
-          <span className="quake-sbar-lbl">ELEV</span>
-        </div>
-
-        <div className="quake-sbar-bay">
-          <div className="quake-sbar-well">
-            <span className="quake-sbar-num">{String(hudStats.heading).padStart(3, '0')}°</span>
-          </div>
-          <span className="quake-sbar-lbl">HDG</span>
-        </div>
-
-        <div className="quake-sbar-coords">
-          AXE · {hudStats.lat.toFixed(4)}, {hudStats.lng.toFixed(4)} · {hudStats.buildings} BLDG
-        </div>
+      <div className="quake-sbar" aria-label="Quake 1 status bar">
+        <canvas
+          ref={sbarCanvasRef}
+          width={320}
+          height={24}
+          className="quake-sbar-canvas"
+          aria-label={`Armor ${hudStats.armor}, Health ${hudStats.health}, Heading ${hudStats.heading} degrees`}
+        />
       </div>
     </div>
   );
