@@ -130,9 +130,9 @@ body,
   --ui-line-height: 20px;
 }
 
-/* Disable synthetic faux-bolding on 1-bit BIOS bitmap fonts only (preserve proportional bold on Web Maps 05, Encarta 98, drafting & workstation HUDs) */
-.app-shell:not([data-display='svga']):not([data-display='native']):not([data-mode='webmaps2005']):not([data-mode='encarta98']) *:not(.ws-hud):not(.ws-hud *),
-.app-shell[data-display='svga']:not([data-mode='webmaps2005']):not([data-mode='encarta98']):not([data-mode='streetatlas']):not([data-mode='parchment']):not([data-mode='realmatlas']):not([data-mode='watercolor']):not([data-mode='blueprint']):not([data-mode='woodcut']) *:not(.ws-hud):not(.ws-hud *) {
+/* Disable synthetic faux-bolding on 1-bit BIOS bitmap fonts across the entire shell (including workstation HUDs) */
+.app-shell:not([data-display='svga']):not([data-display='native']):not([data-mode='webmaps2005']):not([data-mode='encarta98']) *,
+.app-shell[data-display='svga']:not([data-mode='webmaps2005']):not([data-mode='encarta98']):not([data-mode='streetatlas']):not([data-mode='parchment']):not([data-mode='realmatlas']):not([data-mode='watercolor']):not([data-mode='blueprint']):not([data-mode='woodcut']) * {
   font-weight: 400 !important;
   letter-spacing: 0px !important;
 }
@@ -4370,13 +4370,19 @@ input[type='search']::-webkit-search-results-decoration {
   top: max(10px, env(safe-area-inset-top));
   right: 10px;
   z-index: 4;
-  max-width: calc(var(--vp-w, 100vw) - 472px);
+  inline-size: fit-content;
+  max-inline-size: calc(var(--vp-w, 100%) - 472px);
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: center;
   justify-content: flex-end;
   gap: 4px;
   padding: 4px 6px;
   pointer-events: auto;
+  border-radius: 0;
+}
+
+.app-shell[data-display='native'] .ws-ribbon {
   border-radius: 3px;
 }
 
@@ -4555,15 +4561,23 @@ input[type='search']::-webkit-search-results-decoration {
 
 .ws-statusbar {
   position: absolute;
-  left: 10px;
-  bottom: max(8px, env(safe-area-inset-bottom));
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 4px 10px;
+  padding-inline-end: 240px;
+  border-left: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   pointer-events: auto;
+  white-space: nowrap;
+  overflow: clip;
 }
 
 .ws-statusbar-dark {
@@ -4913,25 +4927,91 @@ input[type='search']::-webkit-search-results-decoration {
   border-color: #74c69d;
 }
 
-/* Retro hardware adapter override: force workstation HUD chrome to match indexed CRT palette & font */
-.app-shell:not([data-display='native']):not([data-display='vga']):not([data-display='svga'])
-  .ws-hud {
+/* Retro hardware & non-native displays: unify ALL workstation HUD fonts, sizes, bevels, and square corners */
+.app-shell:not([data-display='native'])
+  :is(.ws-ribbon, .ws-sidebar, .ws-statusbar, .ws-btn, .gps-lcd-bar, .chart-bar, .cad-cmd-dock, .wa98-edge, .wa98-zoom-bar, .poster-modal, .measure-panel) {
+  border-radius: 0 !important;
+}
+
+.app-shell:not([data-display='native']):not([data-display='svga'])
+  :is(.ws-hud, .ws-statusbar, .gps-lcd-bar, .chart-bar, .ws-btn, .ws-sidebar) {
   font-family: inherit;
+  font-size: var(--ui-font-size);
+  line-height: var(--ui-line-height);
 }
 
 .app-shell:not([data-display='native']):not([data-display='vga']):not([data-display='svga'])
   :is(.ws-ribbon, .ws-sidebar, .ws-statusbar, .gps-lcd-bar, .chart-bar, .cad-cmd-dock, .wa98-edge, .wa98-zoom-bar) {
   background: var(--surface);
   color: var(--text);
-  border: var(--px) solid var(--border);
+  border-top: var(--px) solid var(--bevel-light);
+  border-left: var(--px) solid var(--bevel-light);
+  border-right: var(--px) solid var(--bevel-dark);
+  border-bottom: var(--px) solid var(--bevel-dark);
   box-shadow: var(--shadow);
+}
+
+.app-shell:not([data-display='native']):not([data-display='vga']):not([data-display='svga'])
+  .ws-btn {
+  padding: 2px 6px;
+  background: var(--surface);
+  color: var(--text);
+  border-top: var(--px) solid var(--bevel-light);
+  border-left: var(--px) solid var(--bevel-light);
+  border-right: var(--px) solid var(--bevel-dark);
+  border-bottom: var(--px) solid var(--bevel-dark);
+}
+
+.app-shell:not([data-display='native']):not([data-display='vga']):not([data-display='svga'])
+  .ws-btn:hover {
+  background: var(--accent-tint);
 }
 
 .app-shell:not([data-display='native']):not([data-display='vga']):not([data-display='svga'])
   .ws-btn.active {
   background: var(--accent);
   color: var(--on-accent);
-  border-color: var(--border);
+  border-top-color: var(--bevel-dark);
+  border-left-color: var(--bevel-dark);
+  border-right-color: var(--bevel-light);
+  border-bottom-color: var(--bevel-light);
+}
+
+/* Flush integration: hide overlapping floating toolbars/panels while the docked Settings drawer is open */
+.app-shell[data-drawer-open='1']
+  :is(.top-controls, .ws-ribbon, .ws-sidebar, .ws-statusbar, .gps-lcd-bar, .chart-bar, .cad-cmd-dock, .libleft) {
+  display: none;
+}
+
+/* Flush workstation bottom-bar alignment: keep attribution inside right end of status bar & lift compass/zoom cleanly above it */
+.app-shell:is(
+    [data-mode='progis'],
+    [data-mode='desktopgis'],
+    [data-mode='opengis'],
+    [data-mode='earth3d'],
+    [data-mode='usgstopo'],
+    [data-mode='usgsimagery'],
+    [data-mode='usgsshaded']
+  )[data-drawer-open='0']
+  .osm-attribution {
+  bottom: 3px;
+  right: 8px;
+  padding: 0;
+  z-index: 22;
+  text-shadow: none;
+}
+
+.app-shell:is(
+    [data-mode='progis'],
+    [data-mode='desktopgis'],
+    [data-mode='opengis'],
+    [data-mode='earth3d'],
+    [data-mode='usgstopo'],
+    [data-mode='usgsimagery'],
+    [data-mode='usgsshaded']
+  )[data-drawer-open='0']
+  .map-bottom-right-controls {
+  bottom: 32px;
 }
 
 /* Lift .libleft above workstation status bars, CAD command dock, and quad collars before first interaction */
@@ -5159,8 +5239,9 @@ input[type='search']::-webkit-search-results-decoration {
   .ws-ribbon {
     top: 56px;
     left: 10px;
-    right: 10px;
-    max-width: none;
+    right: auto;
+    inline-size: fit-content;
+    max-inline-size: calc(var(--vp-w, 100%) - 20px);
     justify-content: flex-start;
   }
   .ws-sidebar {
@@ -5205,10 +5286,12 @@ input[type='search']::-webkit-search-results-decoration {
     gap: 0;
   }
   .ws-ribbon {
-    top: 56px;
+    top: 52px;
     bottom: auto;
     left: 8px;
-    right: 8px;
+    right: auto;
+    inline-size: fit-content;
+    max-inline-size: calc(var(--vp-w, 100%) - 16px);
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
@@ -5216,12 +5299,15 @@ input[type='search']::-webkit-search-results-decoration {
   .ws-ribbon::-webkit-scrollbar {
     display: none;
   }
+  .app-shell[data-panel-open='1'] .ws-ribbon {
+    display: none;
+  }
   .ws-btn {
     flex-shrink: 0;
     white-space: nowrap;
   }
   .ws-sidebar {
-    top: 96px;
+    top: 90px;
     right: 8px;
   }
   .e3d-nav-ring {
@@ -5240,12 +5326,17 @@ input[type='search']::-webkit-search-results-decoration {
     right: 8px;
     white-space: nowrap;
   }
-  .ws-statusbar,
+  .ws-statusbar {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding-inline-end: 170px;
+  }
   .gps-lcd-bar,
   .chart-bar {
     bottom: 24px;
     left: 8px;
-    max-width: calc(var(--vp-w, 100vw) - 72px);
+    max-width: calc(var(--vp-w, 100%) - 72px);
     flex-wrap: nowrap;
     overflow: hidden;
     white-space: nowrap;
@@ -5550,8 +5641,21 @@ input[type='search']::-webkit-search-results-decoration {
 .app-shell[data-vp-tier='compact'] .top-controls {
   top: 6px;
   left: 6px;
-  width: min(340px, calc(var(--vp-w, 100vw) - 12px));
+  width: min(320px, calc(var(--vp-w, 100%) - 12px));
   gap: 4px;
+}
+
+/* On compact workstation screens (640x480 / 640x350), align SearchBar + Ribbon flush on ONE top row */
+.app-shell[data-vp-tier='compact']:is(
+    [data-mode='progis'],
+    [data-mode='desktopgis'],
+    [data-mode='opengis'],
+    [data-mode='usgstopo'],
+    [data-mode='usgsimagery'],
+    [data-mode='usgsshaded']
+  )
+  .top-controls {
+  width: min(268px, calc(var(--vp-w, 100%) - 12px));
 }
 
 .app-shell[data-vp-tier='compact'] .search-bar {
@@ -5586,21 +5690,21 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .app-shell[data-vp-tier='compact'] .drawer {
-  width: min(304px, calc(var(--vp-w, 100vw) - 8px));
-  max-width: calc(var(--vp-w, 100vw) - 8px);
+  width: min(304px, calc(var(--vp-w, 100%) - 8px));
+  max-width: calc(var(--vp-w, 100%) - 8px);
 }
 
 .app-shell[data-vp-tier='compact'] .drawer-header {
-  padding: 4px 6px;
+  padding: 3px 6px;
 }
 
 .app-shell[data-vp-tier='compact'] .props-tab-strip {
-  padding: 5px 6px 0;
+  padding: 4px 6px 0;
   gap: 2px;
 }
 
 .app-shell[data-vp-tier='compact'] .props-tab {
-  padding: 3px 8px 4px;
+  padding: 2px 8px 3px;
 }
 
 .app-shell[data-vp-tier='compact'] .props-sheet-frame {
@@ -5609,26 +5713,33 @@ input[type='search']::-webkit-search-results-decoration {
 
 .app-shell[data-vp-tier='compact'] .props-sheet-body,
 .app-shell[data-vp-tier='compact'] .drawer-body.props-sheet-body {
-  padding: 6px;
-  gap: 6px;
+  padding: 5px;
+  gap: 5px;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
 }
 
 .app-shell[data-vp-tier='compact'] .props-group {
-  padding: 6px 6px 6px;
+  padding: 4px 5px 5px;
 }
 
 .app-shell[data-vp-tier='compact'] .props-legend {
   margin-left: 5px;
-  padding: 1px 4px;
+  padding: 0 4px;
+}
+
+.app-shell[data-vp-tier='compact'] .adapter-tabs,
+.app-shell[data-vp-tier='compact'] .pill-group {
+  gap: 3px;
 }
 
 .app-shell[data-vp-tier='compact'] .mode-tab {
-  min-height: 22px;
-  padding: 3px 4px;
+  min-height: 19px;
+  padding: 1px 4px;
 }
 
 .app-shell[data-vp-tier='compact'] .props-checks {
-  gap: 5px;
+  gap: 4px;
 }
 
 .app-shell[data-vp-tier='compact'] .vintage-check {
@@ -5641,7 +5752,7 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .app-shell[data-vp-tier='compact'] .props-footer {
-  padding: 5px 6px 6px;
+  padding: 4px 6px 5px;
   gap: 4px;
 }
 
@@ -5665,8 +5776,21 @@ input[type='search']::-webkit-search-results-decoration {
 
 .app-shell[data-vp-tier='compact'] .map-bottom-right-controls {
   right: 6px;
-  bottom: 20px;
+  bottom: 24px;
   gap: 4px;
+}
+
+.app-shell[data-vp-tier='compact']:is(
+    [data-mode='progis'],
+    [data-mode='desktopgis'],
+    [data-mode='opengis'],
+    [data-mode='earth3d'],
+    [data-mode='usgstopo'],
+    [data-mode='usgsimagery'],
+    [data-mode='usgsshaded']
+  )[data-drawer-open='0']
+  .map-bottom-right-controls {
+  bottom: 28px;
 }
 
 .app-shell[data-vp-tier='compact'] .compass-rose-btn,
@@ -5676,11 +5800,14 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .app-shell[data-vp-tier='compact'] .ws-ribbon {
-  top: 38px;
-  left: 6px;
+  top: 6px;
+  left: auto;
   right: 6px;
-  max-width: none;
-  justify-content: flex-start;
+  inline-size: fit-content;
+  max-inline-size: calc(var(--vp-w, 100%) - 284px);
+  padding: 2px;
+  gap: 2px;
+  justify-content: flex-end;
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: none;
@@ -5691,29 +5818,37 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .app-shell[data-vp-tier='compact'] .ws-btn {
+  height: 24px;
+  padding: 0 5px;
   flex-shrink: 0;
   white-space: nowrap;
 }
 
 .app-shell[data-vp-tier='compact'] .ws-sidebar {
-  top: 72px;
+  top: 38px;
   right: 6px;
+}
+
+.app-shell[data-vp-tier='compact'] .ws-statusbar {
+  padding: 2px 6px;
+  padding-inline-end: 215px;
+  gap: 8px;
 }
 
 .app-shell[data-vp-tier='compact'] .osm-attribution {
   font-size: var(--ui-font-size);
-  bottom: 3px;
+  bottom: 2px;
   right: 6px;
 }
 
 .app-shell[data-vp-tier='compact'] .libleft {
   left: 6px;
-  bottom: 6px;
+  bottom: 26px;
   gap: 2px;
 }
 
 .app-shell[data-vp-tier='compact'] .poster-modal {
-  width: min(380px, calc(var(--vp-w, 100vw) - 12px));
+  width: min(380px, calc(var(--vp-w, 100%) - 12px));
   max-height: calc(var(--vp-h, 100dvh) - 12px);
 }
 
@@ -5736,35 +5871,29 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .app-shell[data-vp-tier='tiny'] .search-input {
-  height: 16px;
+  height: 18px;
   padding: 1px 3px;
 }
 
 .app-shell[data-vp-tier='tiny'] .icon-btn {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
 }
 
 .app-shell[data-vp-tier='tiny'] .win95-caption-btn {
-  width: 13px;
-  height: 13px;
+  width: 18px;
+  height: 18px;
 }
 
-.app-shell[data-vp-tier='tiny'] .icon-btn svg,
-.app-shell[data-vp-tier='tiny'] .brand-mark svg,
-.app-shell[data-vp-tier='tiny'] .btn svg {
-  width: 10px;
-  height: 10px;
-}
-
+/* Keep 16x16 pixel-art icons at exact 1:1 virtual pixels on 320x200 (zero fractional scaling!) */
 .app-shell[data-vp-tier='tiny'] .btn {
-  height: 16px;
+  height: 18px;
   padding: 0 4px;
   gap: 3px;
 }
 
 .app-shell[data-vp-tier='tiny'] .btn-sm {
-  height: 15px;
+  height: 18px;
   padding: 0 4px;
 }
 
@@ -5875,29 +6004,38 @@ input[type='search']::-webkit-search-results-decoration {
   gap: 3px;
 }
 
-.app-shell[data-vp-tier='tiny'] .compass-rose-btn,
-.app-shell[data-vp-tier='tiny'] .pixel-zoom-btn {
-  min-inline-size: 20px;
-  min-block-size: 20px;
+.app-shell[data-vp-tier='tiny'] .compass-rose-btn {
+  min-inline-size: 26px;
+  min-block-size: 26px;
 }
 
-.app-shell[data-vp-tier='tiny'] .compass-rose-btn svg,
-.app-shell[data-vp-tier='tiny'] .pixel-zoom-btn svg {
-  width: 16px;
-  height: 16px;
+.app-shell[data-vp-tier='tiny'] .pixel-zoom-btn {
+  min-inline-size: 26px;
+  min-block-size: 20px;
 }
 
 .app-shell[data-vp-tier='tiny'] .ws-ribbon {
   top: 24px;
   left: 4px;
-  right: 4px;
-  max-width: none;
+  right: auto;
+  inline-size: fit-content;
+  max-inline-size: calc(var(--vp-w, 100%) - 8px);
   padding: 2px;
   gap: 2px;
   justify-content: flex-start;
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+.app-shell[data-vp-tier='tiny'][data-panel-open='1'] .ws-ribbon {
+  display: none;
+}
+
+.app-shell[data-vp-tier='tiny'] .ws-statusbar {
+  padding: 1px 4px;
+  padding-inline-end: 130px;
+  gap: 6px;
 }
 
 .app-shell[data-vp-tier='tiny'] .ws-btn {
@@ -5910,7 +6048,7 @@ input[type='search']::-webkit-search-results-decoration {
 .app-shell[data-vp-tier='tiny'] .osm-attribution {
   font-size: 7px;
   bottom: 1px;
-  right: 3px;
+  right: 4px;
 }
 
 .app-shell[data-vp-tier='tiny'] .libleft {

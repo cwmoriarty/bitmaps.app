@@ -2051,15 +2051,13 @@ export function getVirtualScreenMetrics(
     return { width: w, height: h, scaleX: 1, scaleY: 1, isVirtual: false };
   }
 
-  const dpr = getNativePixelRatio();
   const spec = CRT_RESOLUTIONS.find((r) => r.id === resolutionMode);
   const targetArea = spec && spec.width > 0 && spec.height > 0 ? spec.width * spec.height : 640 * 480;
   const rawScale = Math.sqrt(targetArea / (w * h));
-  // Keep touch targets usable on narrow phones (never shrink below 1:1 CSS px),
-  // while letting desktop Retina displays render crisp high-res 1920x1080 modes.
-  const maxScale = w < 520 ? 1 : dpr;
+  // Never shrink the HTML UI below 1:1 CSS pixels (e.g. 1920x1080 on a 1280x800 laptop);
+  // high-resolution framebuffers render crisply via getFramebufferMetrics pixelRatio instead.
   const minScale = Math.max(320 / w, 200 / h);
-  const clampedScale = Math.max(minScale, Math.min(maxScale, rawScale));
+  const clampedScale = Math.max(minScale, Math.min(1, rawScale));
   const width = Math.max(320, Math.round(w * clampedScale));
   const height = Math.max(200, Math.round(h * clampedScale));
 
@@ -2099,7 +2097,23 @@ export function getFramebufferMetrics(
     };
   }
 
-  // Non-native resolutions already size .app-shell to exact virtual (width x height) CSS pixels,
+  // When a high-res mode (e.g. 1920x1080) exceeds the CSS viewport area on a HiDPI display,
+  // raise pixelRatio up to native DPR so the map matches crisp Retina UI without shrinking the UI.
+  const spec = CRT_RESOLUTIONS.find((r) => r.id === resolutionMode);
+  const targetArea = spec && spec.width > 0 && spec.height > 0 ? spec.width * spec.height : 640 * 480;
+  const areaRatio = Math.sqrt(targetArea / Math.max(1, w * h));
+  if (areaRatio > 1.05 && dpr > 1) {
+    const ratio = Math.min(dpr, areaRatio);
+    return {
+      cols: Math.max(64, Math.round(w * ratio)),
+      rows: Math.max(64, Math.round(h * ratio)),
+      pixelRatio: ratio,
+      cellPx: 1 / ratio,
+      isNative: false,
+    };
+  }
+
+  // Non-native virtual screens size .app-shell to exact virtual (width x height) CSS pixels,
   // so 1 canvas pixel === 1 virtual DOM pixel === 1 map pixel (pixelRatio = 1, cellPx = 1).
   return {
     cols: w,

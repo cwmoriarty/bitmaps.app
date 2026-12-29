@@ -42,34 +42,34 @@ export interface PixelIconProps {
   color?: string;
 }
 
-// Retro mode: every icon is constructed strictly from 2x2 pixel blocks on even coordinates (0,2,4,6,8,10,12,14)
-// inside a 16x16 viewBox so every stroke aligns 100% with both the 2x2 SCALED grid and 1x1 HD grid.
+// Retro mode: authentic 1:1 virtual-pixel icons inside a 16x16 viewBox so every stroke matches
+// the exact 1px hardware pixel grid of the map canvas, 1px UI bevels, and 8x14 / 8x16 BIOS fonts.
 const PIXEL_PATHS: Record<PixelIconProps['name'], string> = {
-  logo: 'M0 0h16v2H0zM0 14h16v2H0zM0 2h2v12H0zM14 2h2v12h-2zM4 4h2v8H4zM6 4h4v2H6zM6 8h4v2H6zM10 6h2v2h-2zM10 10h2v2h-2z',
-  plus: 'M6 2h4v12H6zM2 6h12v4H2z',
-  minus: 'M2 6h12v4H2z',
-  menu: 'M2 2h12v2H2zM2 6h12v2H2zM2 10h12v2H2z',
-  search: 'M4 2h6v2H4zM2 4h2v6H2zM10 4h2v6h-2zM4 10h6v2H4zM10 10h2v2h-2zM12 12h2v2h-2z',
-  close: 'M2 2h2v2H2zM12 2h2v2h-2zM4 4h2v2H4zM10 4h2v2h-2zM6 6h4v4H6zM4 10h2v2H4zM10 10h2v2h-2zM2 12h2v2H2zM12 12h2v2h-2z',
-  directions: 'M8 2h2v2H8zM10 4h2v2h-2zM4 6h10v2H4zM10 8h2v2h-2zM8 10h2v2H8zM4 8h2v6H4z',
-  gpsArrow: 'M12 2h2v2h-2zM8 4h6v2H8zM4 6h10v2H4zM2 8h10v2H2zM6 10h6v2H6zM8 12h2v2H8z',
-  pin: 'M6 0h4v2H6zM4 2h2v6H4zM10 2h2v6h-2zM6 4h4v2H6zM6 8h4v2H6zM6 10h4v4H6z',
-  bookmark: 'M2 0h12v16h-2v-2h-2v-2H6v2H4v2H2zM4 2v8h8V2z',
-  home: 'M6 2h4v2H6zM4 4h8v2H4zM2 6h12v2H2zM4 8h8v6h-2v-4H6v4H4z',
-  work: 'M6 2h4v2H6zM2 4h12v10H2zM4 6v2h8V6zM6 8h4v2H6z',
-  swap: 'M4 2h2v2H4zM2 4h6v2H2zM4 6h2v6H4zM10 4h2v6h-2zM8 10h6v2H8zM10 12h2v2h-2z',
-  locate: 'M6 0h4v2H6zM6 14h4v2H6zM0 6h2v4H0zM14 6h2v4h-2zM4 2h8v2H4zM4 12h8v2H4zM2 4h2v8H2zM12 4h2v8h-2zM6 6h4v4H6z',
-  car: 'M4 2h8v2H4zM2 4h12v4H2zM2 8h12v4H2zM4 8h2v2H4zM10 8h2v2h-2zM2 12h2v2H2zM12 12h2v2h-2z',
-  bike: 'M4 2h4v2H4zM10 2h4v2h-4zM6 4h4v4H6zM2 8h4v6H2zM10 8h4v6h-4z',
-  walk: 'M6 0h4v4H6zM6 4h4v4H6zM4 6h2v2H4zM10 6h2v2h-2zM4 8h2v6H4zM10 8h2v6h-2z',
-  stop: 'M2 2h12v12H2z',
-  sun: 'M6 0h4v2H6zM6 14h4v2H6zM0 6h2v4H0zM14 6h2v4h-2zM2 2h2v2H2zM12 2h2v2h-2zM2 12h2v2H2zM12 12h2v2h-2zM4 4h8v8H4z',
-  moon: 'M6 2h4v2H8v2H6v4h2v2h2v2H6v-2H4v-2H2V6h2V4h2zM10 10h2v2h-2z',
-  trash: 'M4 0h8v2H4zM2 2h12v2H2zM4 4h8v12H4zM6 6h2v8H6z',
-  clock: 'M4 2h8v2H4zM2 4h2v8H2zM12 4h2v8h-2zM4 12h8v2H4zM6 4h2v6H6zM8 8h2v2H8z',
-  user: 'M6 2h4v4H6zM4 8h8v2H4zM2 10h12v4H2z',
-  login: 'M6 2h8v12H6v-2h6V4H6zM2 6h6V4h2v2h2v4h-2v2H8v-2H2z',
-  logout: 'M2 2h8v2H4v8h6v2H2zM6 6h4V4h2v2h2v4h-2v2h-2v-2H6z',
+  logo: 'M1 1h14v1H1zM1 14h14v1H1zM1 2h1v12H1zM14 2h1v12h-1zM4 4h2v8H4zM6 4h4v1H6zM6 7h4v2H6zM6 11h4v1H6zM10 5h1v2h-1zM10 9h1v2h-1z',
+  plus: 'M7 3h2v10H7zM3 7h10v2H3z',
+  minus: 'M3 7h10v2H3z',
+  menu: 'M2 3h12v2H2zM2 7h12v2H2zM2 11h12v2H2z',
+  search: 'M5 2h4v1H5zM3 3h2v1H3zM9 3h2v1H9zM2 4h1v5H2zM11 4h1v5h-1zM3 9h2v1H3zM9 9h2v1H9zM5 10h4v1H5zM10 10h2v1h-2zM11 11h2v1h-2zM12 12h2v2h-2z',
+  close: 'M3 3h2v1H3zM11 3h2v1h-2zM4 4h2v1H4zM10 4h2v1h-2zM5 5h2v1H5zM9 5h2v1H9zM6 6h4v1H6zM7 7h2v2H7zM6 9h4v1H6zM5 10h2v1H5zM9 10h2v1H9zM4 11h2v1H4zM10 11h2v1h-2zM3 12h2v1H3zM11 12h2v1h-2z',
+  directions: 'M9 3h1v1H9zM10 4h1v1h-1zM11 5h1v1h-1zM5 6h8v2H5zM11 8h1v1h-1zM10 9h1v1h-1zM9 10h1v1H9zM4 7h2v6H4z',
+  gpsArrow: 'M12 2h2v2h-2zM10 3h2v2h-2zM8 4h4v2H8zM6 5h6v2H6zM4 6h7v2H4zM2 7h8v1H2zM7 8h4v2H7zM8 10h2v2H8zM9 12h1v2H9z',
+  pin: 'M6 1h4v1H6zM4 2h2v1H4zM10 2h2v1h-2zM3 3h2v4H3zM11 3h2v4h-2zM6 4h4v2H6zM4 7h2v2H4zM10 7h2v2h-2zM5 9h6v1H5zM6 10h4v2H6zM7 12h2v3H7z',
+  bookmark: 'M4 2h8v12h-1v-1h-1v-1H9v-1H7v1H6v1H5v1H4zM5 3v8h1v-1h1V9h2v1h1v1h1V3z',
+  home: 'M7 2h2v1H7zM6 3h4v1H6zM5 4h6v1H5zM4 5h8v1H4zM3 6h10v1H3zM2 7h12v1H2zM4 8h8v6h-2v-4H6v4H4z',
+  work: 'M6 3h4v1H6zM5 4h1v1H5zM10 4h1v1h-1zM2 5h12v8H2zM3 6v2h10V6zM7 8h2v2H7zM3 9v3h10V9H9v1H7V9z',
+  swap: 'M5 2h1v1H5zM4 3h3v1H4zM3 4h5v1H3zM5 5h1v6H5zM10 5h1v6h-1zM8 11h5v1H8zM9 12h3v1H9zM10 13h1v1h-1z',
+  locate: 'M7 1h2v2H7zM7 13h2v2H7zM1 7h2v2H1zM13 7h2v2h-2zM5 3h6v1H5zM5 12h6v1H5zM3 5h1v6H3zM12 5h1v6h-1zM4 4h1v1H4zM11 4h1v1h-1zM4 11h1v1H4zM11 11h1v1h-1zM7 7h2v2H7z',
+  car: 'M5 4h6v1H5zM4 5h8v2H4zM2 7h12v4H2zM4 8h2v1H4zM10 8h2v1h-2zM3 11h2v2H3zM11 11h2v2h-2z',
+  bike: 'M4 4h3v1H4zM10 4h2v1h-2zM6 5h1v3H6zM9 5h2v1H9zM7 6h3v1H7zM3 9h3v1H3zM2 10h1v2H2zM6 10h1v2H6zM3 12h3v1H3zM10 9h3v1h-3zM9 10h1v2H9zM13 10h1v2h-1zM10 12h3v1h-3z',
+  walk: 'M7 2h2v2H7zM6 5h4v4H6zM5 6h1v2H5zM10 6h1v2h-1zM6 9h2v5H6zM8 9h2v5H8z',
+  stop: 'M3 3h10v10H3z',
+  sun: 'M7 1h2v2H7zM7 13h2v2H7zM1 7h2v2H1zM13 7h2v2h-2zM3 3h1v1H3zM12 3h1v1h-1zM3 12h1v1H3zM12 12h1v1h-1zM6 5h4v1H6zM5 6h6v4H5zM6 10h4v1H6z',
+  moon: 'M7 2h3v1H7zM5 3h3v1H5zM4 4h2v2H4zM3 6h2v4H3zM4 10h2v2H4zM5 12h6v1H5zM7 13h5v1H7zM11 11h2v1h-2z',
+  trash: 'M6 2h4v1H6zM3 3h10v2H3zM4 5h8v9H4zM6 6h1v6H6zM9 6h1v6H9z',
+  clock: 'M5 2h6v1H5zM3 3h2v1H3zM11 3h2v1h-2zM2 5h1v6H2zM13 5h1v6h-1zM3 12h2v1H3zM11 12h2v1h-2zM5 13h6v1H5zM7 4h1v4H7zM8 8h3v1H8z',
+  user: 'M6 2h4v4H6zM5 7h6v1H5zM3 8h10v5H3z',
+  login: 'M7 2h6v12H7v-1h5V3H7zM2 7h6V5h1v1h1v1h1v2h-1v1H9v1H8V9H2z',
+  logout: 'M3 2h6v1H4v10h5v1H3zM7 7h4V5h1v1h1v1h1v2h-1v1h-1v1h-1V9H7z',
 };
 
 // High-resolution crisp vector glyphs (24x24 viewBox, anti-aliased geometricPrecision)

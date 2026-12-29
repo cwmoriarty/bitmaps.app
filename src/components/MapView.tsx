@@ -1449,6 +1449,7 @@ export function MapView({
       host?.clientWidth || window.innerWidth,
       host?.clientHeight || window.innerHeight
     );
+    map.resize();
     map.setPixelRatio(metrics.pixelRatio);
     map.setStyle(
       resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl, resolutionMode, metrics.pixelRatio)
@@ -2109,13 +2110,14 @@ export function MapView({
         const y0 = band * bandRows;
         const y1 = Math.min(rows, y0 + bandRows);
         const showBeam = band + 1 < totalBands && y1 < rows && stylePreset !== 'webmaps2005';
+        // Extend top of scissor by 1px so each band cleanly erases the previous band's 1px raster beam line
         gpu.render(src, cols, rows, displayMode, lut, {
           tickStep,
           tickRgb,
           scanlines: false,
           beamY: showBeam ? y1 - 1 : -1,
           beamRgb,
-          clipY0: y0,
+          clipY0: Math.max(0, y0 - 1),
           clipY1: y1,
         });
         band += 1;
@@ -2298,7 +2300,10 @@ export function MapView({
 
     const isSmoothAntialiasedLabels = displayMode === 'native' && resolutionMode === 'native';
 
-    // Exact 1:1 native ROM bitmap sizes in retro modes; hand-drafted cartographic typography in NATIVE mode
+    const isCompactRomRes =
+      resolutionMode === '640x350' || resolutionMode === '640x480';
+
+    // Exact 1:1 native ROM bitmap sizes in retro modes matching the UI font; hand-drafted typography in NATIVE
     const fontSpec =
       displayMode === 'native'
         ? stylePreset === 'parchment' || stylePreset === 'realmatlas'
@@ -2312,27 +2317,29 @@ export function MapView({
                 : stylePreset === 'encarta98'
                   ? '600 14px Georgia, "Palatino Linotype", "Times New Roman", serif'
                   : '600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
-        : displayMode === 'mono' ||
-            displayMode === 'amber' ||
-            displayMode === 'cga' ||
-            displayMode === 'cgarg' ||
-            displayMode === 'zxclash'
-          ? '16px "IBM QBasic 9x16", monospace'
-          : displayMode === 'ega' || displayMode === 'stnlcd'
-            ? '14px "IBM EGA 8x14", monospace'
-            : displayMode === 'svga' && (stylePreset === 'webmaps2005' || stylePreset === 'streetatlas')
-              ? '700 16px Arial, Helvetica, sans-serif'
-              : displayMode === 'svga' &&
-                  (stylePreset === 'encarta98' ||
-                    stylePreset === 'parchment' ||
-                    stylePreset === 'realmatlas' ||
-                    stylePreset === 'woodcut')
-                ? '700 16px Georgia, "Palatino Linotype", "Times New Roman", serif'
-                : displayMode === 'svga' && stylePreset === 'watercolor'
-                  ? '700 16px "Trebuchet MS", Georgia, serif'
-                  : displayMode === 'svga' && stylePreset === 'blueprint'
-                    ? '700 15px "Courier New", Consolas, monospace'
-                    : '16px "IBM VGA 8x16", monospace';
+        : isCompactRomRes && displayMode !== 'svga'
+          ? '14px "IBM EGA 8x14", monospace'
+          : displayMode === 'mono' ||
+              displayMode === 'amber' ||
+              displayMode === 'cga' ||
+              displayMode === 'cgarg' ||
+              displayMode === 'zxclash'
+            ? '16px "IBM QBasic 9x16", monospace'
+            : displayMode === 'ega' || displayMode === 'stnlcd'
+              ? '14px "IBM EGA 8x14", monospace'
+              : displayMode === 'svga' && (stylePreset === 'webmaps2005' || stylePreset === 'streetatlas')
+                ? '700 16px Arial, Helvetica, sans-serif'
+                : displayMode === 'svga' &&
+                    (stylePreset === 'encarta98' ||
+                      stylePreset === 'parchment' ||
+                      stylePreset === 'realmatlas' ||
+                      stylePreset === 'woodcut')
+                  ? '700 16px Georgia, "Palatino Linotype", "Times New Roman", serif'
+                  : displayMode === 'svga' && stylePreset === 'watercolor'
+                    ? '700 16px "Trebuchet MS", Georgia, serif'
+                    : displayMode === 'svga' && stylePreset === 'blueprint'
+                      ? '700 15px "Courier New", Consolas, monospace'
+                      : '16px "IBM VGA 8x16", monospace';
 
     // Persistent 1-bit glyph stamp & text-width cache so clicks/GPS never wipe stamps or re-measure text
     const stampCache = stampCacheRef.current;
@@ -2448,10 +2455,10 @@ export function MapView({
 
       const metrics = getFramebufferMetrics(resolutionMode, w, h);
       const isNativeRes = metrics.isNative;
-      // In any virtual CRT resolution, stamp 1-bit bitmap labels directly onto the exact 1:1
-      // virtual screen pixel lattice (identical pixel grid to both the map and the HTML HUD).
-      const isLowResGrid = !isNativeRes && !isSmoothAntialiasedLabels;
-      const stampScale = isNativeRes ? getNativePixelRatio() : 1;
+      // Use compact 5x7 pixel font only on 320x200 (matching its 8px tiny UI);
+      // all other retro resolutions stamp exact 1-bit ROM BIOS glyphs matching the UI font 1:1.
+      const isLowResGrid = resolutionMode === '320x200' && !isSmoothAntialiasedLabels;
+      const stampScale = isNativeRes ? getNativePixelRatio() : metrics.pixelRatio;
       const cols = isLowResGrid
         ? metrics.cols
         : Math.max(32, Math.round(w * stampScale));

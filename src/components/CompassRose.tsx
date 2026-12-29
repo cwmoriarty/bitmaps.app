@@ -100,6 +100,44 @@ function RoseDialSvg({ size, hiRes }: { size: 32 | 64; hiRes: boolean }) {
     );
   }
 
+  if (size === 32) {
+    return (
+      <svg
+        width={24}
+        height={24}
+        viewBox="0 0 24 24"
+        shapeRendering="crispEdges"
+        aria-hidden="true"
+        style={{ display: 'block' }}
+      >
+        {/* Crisp 1:1 virtual-pixel 24x24 octagonal bezel ring (never fractionally scaled at any CRT res) */}
+        <path
+          d="M8 1h8v1H8zM6 2h2v1H6zM16 2h2v1h-2zM4 3h2v1H4zM18 3h2v1h-2zM3 4h1v2H3zM20 4h1v2h-1zM2 6h1v2H2zM21 6h1v2h-1zM1 8h1v8H1zM22 8h1v8h-1zM2 16h1v2H2zM21 16h1v2h-1zM3 18h1v2H3zM20 18h1v2h-1zM4 20h2v1H4zM18 20h2v1h-2zM6 21h2v1H6zM16 21h2v1h-2zM8 22h8v1H8z"
+          fill="currentColor"
+          opacity="0.72"
+        />
+        {/* 1px intercardinal ticks */}
+        <path
+          d="M5 5h1v1H5zM18 5h1v1h-1zM5 18h1v1H5zM18 18h1v1h-1z"
+          fill="currentColor"
+          opacity="0.6"
+        />
+        {/* Crisp 1px East, West, and South needles */}
+        <path d="M14 11h6v2h-6zM15 10h2v1h-2zM15 13h2v1h-2z" fill="currentColor" opacity="0.85" />
+        <path d="M4 11h6v2H4zM7 10h2v1H7zM7 13h2v1H7z" fill="currentColor" opacity="0.85" />
+        <path d="M11 14h2v6h-2zM10 15h1v2h-1zM13 15h1v2h-1z" fill="currentColor" opacity="0.85" />
+        {/* Crisp 1px 'N' glyph + North pointer */}
+        <path
+          d="M10 3h1v4h-1zM11 4h1v1h-1zM12 5h1v1h-1zM13 3h1v4h-1zM11 8h2v2h-2zM10 9h1v1h-1zM13 9h1v1h-1z"
+          className="compass-north-fill"
+        />
+        {/* 1:1 center jewel pivot */}
+        <rect x="10" y="10" width="4" height="4" fill="currentColor" />
+        <rect x="11" y="11" width="2" height="2" className="compass-north-fill" />
+      </svg>
+    );
+  }
+
   return (
     <svg
       width={size}
@@ -107,34 +145,48 @@ function RoseDialSvg({ size, hiRes }: { size: 32 | 64; hiRes: boolean }) {
       viewBox="0 0 32 32"
       shapeRendering="crispEdges"
       aria-hidden="true"
+      style={{ display: 'block' }}
     >
-      {/* Outer stepped 2x2 pixel ring */}
+      {/* Crisp 1:1 virtual-pixel octagonal bezel ring matching exact map & 1px UI pixel density */}
       <path
-        d="M10 2h12v2H10zM6 4h4v2H6zM22 4h4v2h-4zM4 6h2v4H4zM26 6h2v4h-2zM2 10h2v12H2zM28 10h2v12h-2zM4 22h2v4H4zM26 22h2v4h-2zM6 26h4v2H6zM22 26h4v2h-4zM10 28h12v2H10z"
+        d="M11 2h10v1H11zM8 3h3v1H8zM21 3h3v1h-3zM6 4h2v1H6zM24 4h2v1h-2zM5 5h1v1H5zM26 5h1v1h-1zM4 6h1v2H4zM27 6h1v2h-1zM3 8h1v3H3zM28 8h1v3h-1zM2 11h1v10H2zM29 11h1v10h-1zM3 21h1v3H3zM28 21h1v3h-1zM4 24h1v2H4zM27 24h1v2h-1zM5 26h1v1H5zM26 26h1v1h-1zM6 27h2v1H6zM24 27h2v1h-2zM8 28h3v1H8zM21 28h3v1h-3zM11 29h10v1H11z"
         fill="currentColor"
-        opacity="0.55"
+        opacity="0.7"
       />
 
-      {/* Intercardinal 2x2 ticks */}
-      <rect x="8" y="8" width="2" height="2" fill="currentColor" opacity="0.65" />
-      <rect x="22" y="8" width="2" height="2" fill="currentColor" opacity="0.65" />
-      <rect x="8" y="22" width="2" height="2" fill="currentColor" opacity="0.65" />
-      <rect x="22" y="22" width="2" height="2" fill="currentColor" opacity="0.65" />
-
-      {/* East, West, South cardinal 2x2 needles */}
-      <rect x="20" y="14" width="6" height="4" fill="currentColor" opacity="0.85" />
-      <rect x="6" y="14" width="6" height="4" fill="currentColor" opacity="0.85" />
-      <rect x="14" y="20" width="4" height="6" fill="currentColor" opacity="0.85" />
-
-      {/* North 'N' glyph + North pointer on 2x2 grid */}
+      {/* 1px intercardinal ticks */}
       <path
-        d="M12 4h2v6h-2zM18 4h2v6h-2zM14 6h2v2h-2zM16 8h2v2h-2zM14 10h4v4h-4z"
+        d="M7 7h1v1H7zM8 8h1v1H8zM24 7h1v1h-1zM23 8h1v1h-1zM7 24h1v1H7zM8 23h1v1H8zM24 24h1v1h-1zM23 23h1v1h-1z"
+        fill="currentColor"
+        opacity="0.6"
+      />
+
+      {/* Crisp 1px-stepped East, West, and South needles */}
+      <path
+        d="M18 15h8v2h-8zM26 15h1v2h-1zM19 14h4v1h-4zM19 17h4v1h-4z"
+        fill="currentColor"
+        opacity="0.85"
+      />
+      <path
+        d="M6 15h8v2H6zM5 15h1v2H5zM9 14h4v1H9zM9 17h4v1H9z"
+        fill="currentColor"
+        opacity="0.85"
+      />
+      <path
+        d="M15 18h2v8h-2zM15 26h2v1h-2zM14 19h1v4h-1zM17 19h1v4h-1z"
+        fill="currentColor"
+        opacity="0.85"
+      />
+
+      {/* Crisp 1px 'N' glyph + North pointer */}
+      <path
+        d="M14 4h1v5h-1zM15 5h1v1h-1zM16 6h1v1h-1zM17 4h1v5h-1zM15 10h2v4h-2zM14 11h1v3h-1zM17 11h1v3h-1z"
         className="compass-north-fill"
       />
 
-      {/* Center 4x4 pivot */}
+      {/* Crisp 1:1 center jewel pivot */}
       <rect x="14" y="14" width="4" height="4" fill="currentColor" />
-      <rect x="14" y="14" width="2" height="2" className="compass-north-fill" />
+      <rect x="15" y="15" width="2" height="2" className="compass-north-fill" />
     </svg>
   );
 }

@@ -1084,13 +1084,15 @@ export function App() {
         '--vp-h': '100dvh',
       } as React.CSSProperties);
 
+  const isHighResolution =
+    effectiveResolutionMode === 'native' ||
+    effectiveResolutionMode === '1024x768' ||
+    effectiveResolutionMode === '1280x720' ||
+    effectiveResolutionMode === '1920x1080';
+
   const isHiResUi =
-    effectiveDisplayMode === 'native' ||
-    (effectiveDisplayMode === 'svga' &&
-      (effectiveResolutionMode === 'native' ||
-        effectiveResolutionMode === '1024x768' ||
-        effectiveResolutionMode === '1280x720' ||
-        effectiveResolutionMode === '1920x1080'));
+    isHighResolution &&
+    (effectiveDisplayMode === 'native' || effectiveDisplayMode === 'svga');
 
   return (
     <UiHiResContext.Provider value={isHiResUi}>
@@ -1102,6 +1104,8 @@ export function App() {
       data-virtual-res={virtualScreen.isVirtual ? '1' : '0'}
       data-hires-ui={isHiResUi ? '1' : '0'}
       data-vp-tier={vpTier}
+      data-drawer-open={drawerOpen ? '1' : '0'}
+      data-panel-open={selectedPlace || directionsOpen ? '1' : '0'}
       data-scanlines={crtScanlines ? '1' : '0'}
       style={appShellStyle}
     >
