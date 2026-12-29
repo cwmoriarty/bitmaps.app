@@ -68,10 +68,10 @@ function AnalogDial({
         {/* Needle */}
         <line x1="33" y1="33" x2={nx} y2={ny} stroke="#ffff55" strokeWidth="2" />
         <rect x="31" y="31" width="4" height="4" fill="#ffffff" />
-        <text x="33" y="24" fill="#aaaaaa" fontSize="7" textAnchor="middle" fontFamily="monospace">
+        <text x="33" y="24" fill="#aaaaaa" fontSize="7" textAnchor="middle" fontFamily="inherit">
           {label}
         </text>
-        <text x="33" y="48" fill="#55ff55" fontSize="8" textAnchor="middle" fontFamily="monospace">
+        <text x="33" y="48" fill="#55ff55" fontSize="8" textAnchor="middle" fontFamily="inherit">
           {valueText}
         </text>
       </svg>
@@ -546,7 +546,7 @@ export function FlightSimHUD({ mapRef, variant, onOpenMenu, onExit }: FlightSimH
                   <line x1="8" y1="36" x2="64" y2="36" stroke="#005500" strokeWidth="1" />
                   <rect x="24" y="18" width="4" height="4" fill="#55ff55" />
                   <rect x="46" y="26" width="4" height="4" fill="#ffff55" />
-                  <text x="6" y="11" fill="#55ff55" fontSize="7" fontFamily="monospace">
+                  <text x="6" y="11" fill="#55ff55" fontSize="7" fontFamily="inherit">
                     {isFalcon4 ? 'FCR' : 'TEWS'}
                   </text>
                 </svg>

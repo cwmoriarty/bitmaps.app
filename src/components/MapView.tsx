@@ -19,6 +19,7 @@ import {
   type AnsiPaletteQuantizer,
 } from '../lib/cp437';
 import { createRetroGpuPipeline, type RetroGpuPipeline } from '../lib/retroShader';
+import { getComputerCanvasFontSpec, resolveComputerFont } from '../lib/int10hFonts';
 import {
   getEmulatorPalette,
   getFramebufferMetrics,
@@ -2299,47 +2300,24 @@ export function MapView({
           stylePreset === 'woodcut'));
 
     const isSmoothAntialiasedLabels = displayMode === 'native' && resolutionMode === 'native';
+    const computerFont = resolveComputerFont(displayMode, resolutionMode);
+    const stampFontPx = computerFont?.fontSizePx ?? 16;
 
-    const isCompactRomRes =
-      resolutionMode === '640x350' || resolutionMode === '640x480';
-
-    // Exact 1:1 native ROM bitmap sizes in retro modes matching the UI font; hand-drafted typography in NATIVE
-    const fontSpec =
-      displayMode === 'native'
-        ? stylePreset === 'parchment' || stylePreset === 'realmatlas'
-          ? 'italic 600 14px Georgia, "Palatino Linotype", "Book Antiqua", serif'
-          : stylePreset === 'woodcut'
-            ? '700 14.5px Georgia, "Palatino Linotype", "Times New Roman", serif'
-            : stylePreset === 'watercolor'
-              ? 'italic 600 13.5px "Palatino Linotype", Georgia, serif'
-              : stylePreset === 'blueprint'
-                ? '700 12.5px "Courier New", Consolas, monospace'
-                : stylePreset === 'encarta98'
-                  ? '600 14px Georgia, "Palatino Linotype", "Times New Roman", serif'
-                  : '600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
-        : isCompactRomRes && displayMode !== 'svga'
-          ? '14px "IBM EGA 8x14", monospace'
-          : displayMode === 'mono' ||
-              displayMode === 'amber' ||
-              displayMode === 'cga' ||
-              displayMode === 'cgarg' ||
-              displayMode === 'zxclash'
-            ? '16px "IBM QBasic 9x16", monospace'
-            : displayMode === 'ega' || displayMode === 'stnlcd'
-              ? '14px "IBM EGA 8x14", monospace'
-              : displayMode === 'svga' && (stylePreset === 'webmaps2005' || stylePreset === 'streetatlas')
-                ? '700 16px Arial, Helvetica, sans-serif'
-                : displayMode === 'svga' &&
-                    (stylePreset === 'encarta98' ||
-                      stylePreset === 'parchment' ||
-                      stylePreset === 'realmatlas' ||
-                      stylePreset === 'woodcut')
-                  ? '700 16px Georgia, "Palatino Linotype", "Times New Roman", serif'
-                  : displayMode === 'svga' && stylePreset === 'watercolor'
-                    ? '700 16px "Trebuchet MS", Georgia, serif'
-                    : displayMode === 'svga' && stylePreset === 'blueprint'
-                      ? '700 15px "Courier New", Consolas, monospace'
-                      : '16px "IBM VGA 8x16", monospace';
+    // Exact 1:1 native int10h.org ROM font matching BOTH video hardware and resolution;
+    // editorial/drafting typography only applies in modern NATIVE display mode.
+    const fontSpec = computerFont
+      ? getComputerCanvasFontSpec(computerFont)
+      : stylePreset === 'parchment' || stylePreset === 'realmatlas'
+        ? 'italic 600 14px Georgia, "Palatino Linotype", "Book Antiqua", serif'
+        : stylePreset === 'woodcut'
+          ? '700 14.5px Georgia, "Palatino Linotype", "Times New Roman", serif'
+          : stylePreset === 'watercolor'
+            ? 'italic 600 13.5px "Palatino Linotype", Georgia, serif'
+            : stylePreset === 'blueprint'
+              ? '700 12.5px "Courier New", Consolas, monospace'
+              : stylePreset === 'encarta98'
+                ? '600 14px Georgia, "Palatino Linotype", "Times New Roman", serif'
+                : '600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
     // Persistent 1-bit glyph stamp & text-width cache so clicks/GPS never wipe stamps or re-measure text
     const stampCache = stampCacheRef.current;
@@ -2369,9 +2347,9 @@ export function MapView({
       scratchCtx.font = fontSpec;
       const m = scratchCtx.measureText(text);
       const logicalW = Math.max(8, Math.ceil(m.width) + 6);
-      const logicalH = 24;
+      const logicalH = Math.max(12, stampFontPx + 6);
       const sw = Math.max(8, Math.round(logicalW * stampScale));
-      const sh = Math.max(16, Math.round(logicalH * stampScale));
+      const sh = Math.max(12, Math.round(logicalH * stampScale));
       scratch.width = sw;
       scratch.height = sh;
 
@@ -2455,9 +2433,8 @@ export function MapView({
 
       const metrics = getFramebufferMetrics(resolutionMode, w, h);
       const isNativeRes = metrics.isNative;
-      // Use compact 5x7 pixel font only on 320x200 (matching its 8px tiny UI);
-      // all other retro resolutions stamp exact 1-bit ROM BIOS glyphs matching the UI font 1:1.
-      const isLowResGrid = resolutionMode === '320x200' && !isSmoothAntialiasedLabels;
+      // Use exact 1:1 int10h.org ROM font stamps across ALL retro resolutions (including 320x200 8x8!)
+      const isLowResGrid = false;
       const stampScale = isNativeRes ? getNativePixelRatio() : metrics.pixelRatio;
       const cols = isLowResGrid
         ? metrics.cols
@@ -2659,8 +2636,10 @@ export function MapView({
             ? fontSpec.replace(/\b(?:14\.5|14|13\.5|13|12\.5)px\b/, '11.5px')
             : fontSpec;
         const textW = measureCachedWidth(item.name, itemFontSpec);
-        const padX = item.kind === 'street' ? 6 : 10;
-        const halfH = item.kind === 'street' ? 8 : 11;
+        const padX = stampFontPx <= 10 ? (item.kind === 'street' ? 3 : 5) : (item.kind === 'street' ? 6 : 10);
+        const halfH = isSmoothAntialiasedLabels
+          ? item.kind === 'street' ? 8 : 11
+          : Math.ceil(stampFontPx / 2) + (item.kind === 'street' ? 1 : 2);
         const box = {
           x1: snapX - textW / 2 - padX,
           y1: labelY - halfH,
@@ -2819,11 +2798,13 @@ export function MapView({
     clearLabelsNowRef.current = clearLabels;
 
     if (document.fonts?.ready) {
-      document.fonts.ready
+      const loadTarget = computerFont ? document.fonts.load(fontSpec) : document.fonts.ready;
+      Promise.resolve(loadTarget)
         .then(() => {
           if (disposed) return;
-          // Clear any pre-font-load fallback stamps so IBM ROM glyphs render crisply
+          // Clear any pre-font-load fallback stamps so int10h ROM glyphs render crisply
           stampCache.clear();
+          widthCache.clear();
           drawLabelsAnchored();
         })
         .catch(() => {});
@@ -3456,7 +3437,11 @@ export function MapView({
       lines = grid.map((r) => r.join(''));
       currentRow = 0;
 
-      outCtx.font = `14px "Courier New", Courier, monospace`;
+      const basicFontSpec = (() => {
+        const cf = resolveComputerFont(displayMode, resolutionMode);
+        return cf ? getComputerCanvasFontSpec(cf) : '14px "IBM MDA 9x14", "IBM EGA 8x14", monospace';
+      })();
+      outCtx.font = basicFontSpec;
       outCtx.textBaseline = 'top';
 
       timerId = window.setInterval(() => {
@@ -3466,7 +3451,7 @@ export function MapView({
         }
         // Redraw clean paper strip on current row (prevents double-overdraw & clears previous printhead bar)
         drawRowPaper(currentRow);
-        outCtx.font = `14px "Courier New", Courier, monospace`;
+        outCtx.font = basicFontSpec;
         outCtx.fillStyle = '#1f2421';
         outCtx.fillText(lines[currentRow], sheetX + marginSprocket, currentRow * cellH + 1);
 

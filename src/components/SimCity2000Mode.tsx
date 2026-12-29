@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type maplibregl from 'maplibre-gl';
+import { getComputerCanvasFontSpec, resolveComputerFont } from '../lib/int10hFonts';
 import { getFramebufferMetrics, getVirtualScreenMetrics } from '../lib/mapStyles';
 import type { DisplayMode, ResolutionMode } from '../types/map';
 import { TouchGamePad } from './TouchGamePad';
@@ -272,6 +273,7 @@ function pickBuildingStyle(b: WorldBuilding): Sc2kBuildingStyle {
 export function SimCity2000Mode({
   mapRef,
   initialCenter,
+  displayMode,
   resolutionMode,
   onExit,
   onOpenMenu,
@@ -1125,8 +1127,12 @@ export function SimCity2000Mode({
 
     // Draw OSM neighborhood/street signs hovering cleanly above the isometric terrain
     // (strictly avoiding left toolbar, bottom-right minimap, top-right query box, and overlapping signs)
-    ctx.font = 'bold 10px monospace';
+    const sc2kFont = resolveComputerFont(displayMode, resolutionMode);
+    const signFontPx = sc2kFont?.fontSizePx ?? 10;
+    const plaqueH = Math.max(14, signFontPx + 4);
+    ctx.font = sc2kFont ? getComputerCanvasFontSpec(sc2kFont) : 'bold 10px monospace';
     ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     const placedSignBoxes: Array<[number, number, number, number]> = [];
     for (const lbl of city.world.labels) {
       if (placedSignBoxes.length >= 8) break;
@@ -1137,11 +1143,11 @@ export function SimCity2000Mode({
       const lvl = getCornerElev(rx, ry);
       const [sx, sy] = project(rx + 0.5, ry + 0.5, lvl + 2.5);
       const text = lbl.name.toUpperCase().slice(0, 22);
-      const tw = ctx.measureText(text).width + 10;
-      const x0 = sx - tw * 0.5;
-      const y0 = sy - 9;
+      const tw = Math.ceil(ctx.measureText(text).width) + 10;
+      const x0 = Math.round(sx - tw * 0.5);
+      const y0 = Math.round(sy - plaqueH * 0.5);
       const x1 = x0 + tw;
-      const y1 = y0 + 15;
+      const y1 = y0 + plaqueH;
       if (x0 < 12 || x1 > w - 12 || y0 < 48 || y1 > h - 18) continue;
       // Avoid left SC2K tool palette
       if (x0 < 118 && y0 < 340) continue;
@@ -1161,18 +1167,18 @@ export function SimCity2000Mode({
 
       // Classic SC2K sign plaque with hard 2px shadow
       ctx.fillStyle = 'rgba(18, 26, 22, 0.45)';
-      ctx.fillRect(x0 + 2, y0 + 2, tw, 15);
+      ctx.fillRect(x0 + 2, y0 + 2, tw, plaqueH);
       ctx.fillStyle = 'rgba(246, 240, 214, 0.94)';
-      ctx.fillRect(x0, y0, tw, 15);
+      ctx.fillRect(x0, y0, tw, plaqueH);
       ctx.strokeStyle = '#2d3b32';
       ctx.lineWidth = 1;
-      ctx.strokeRect(x0 + 0.5, y0 + 0.5, tw - 1, 14);
+      ctx.strokeRect(x0 + 0.5, y0 + 0.5, tw - 1, plaqueH - 1);
       ctx.fillStyle = '#18241d';
-      ctx.fillText(text, sx, sy + 1.5);
+      ctx.fillText(text, Math.round(sx), Math.round(y0 + plaqueH * 0.5));
     }
 
     ctx.restore();
-  }, [getIsoProjector, queryInfo, resolutionMode, showContours, xrayMode]);
+  }, [displayMode, getIsoProjector, queryInfo, resolutionMode, showContours, xrayMode]);
 
   useEffect(() => {
     drawCity();

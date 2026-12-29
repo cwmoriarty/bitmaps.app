@@ -1,7 +1,43 @@
-/* Authentic IBM PC BIOS ROM Fonts (CC-BY-SA 4.0 VileR / int10h.org) */
+/* Authentic Oldschool PC Fonts (CC-BY-SA 4.0 VileR / int10h.org) */
 @font-face {
-  font-family: 'IBM VGA 8x16';
-  src: url('/fonts/WebPlus_IBM_VGA_8x16.woff2') format('woff2');
+  font-family: 'IBM CGA 8x8';
+  src: url('/fonts/WebPlus_IBM_CGA.woff') format('woff');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM BIOS 8x8';
+  src: url('/fonts/WebPlus_IBM_BIOS.woff') format('woff');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM BIOS 2x2';
+  src: url('/fonts/WebPlus_IBM_BIOS-2y.woff') format('woff');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM EGA 8x8';
+  src: url('/fonts/WebPlus_IBM_EGA_8x8.woff') format('woff');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'HP 100LX 8x8';
+  src: url('/fonts/WebPlus_HP_100LX_8x8.woff') format('woff');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'ToshibaSat 8x8';
+  src: url('/fonts/WebPlus_ToshibaSat_8x8.woff') format('woff');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM MDA 9x14';
+  src: url('/fonts/WebPlus_IBM_MDA.woff') format('woff');
   font-display: swap;
 }
 
@@ -12,14 +48,68 @@
 }
 
 @font-face {
-  font-family: 'IBM QBasic 9x16';
-  src: url('/fonts/WebPlus_IBM_VGA_9x16.woff2') format('woff2');
+  font-family: 'IBM VGA 8x14';
+  src: url('/fonts/WebPlus_IBM_VGA_8x14.woff') format('woff');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'ToshibaSat 8x14';
+  src: url('/fonts/WebPlus_ToshibaSat_8x14.woff') format('woff');
   font-display: swap;
 }
 
 @font-face {
   font-family: 'IBM CGA 2x2';
   src: url('/fonts/WebPlus_IBM_CGA-2y.woff2') format('woff2');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM VGA 8x16';
+  src: url('/fonts/WebPlus_IBM_VGA_8x16.woff2') format('woff2');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM QBasic 9x16';
+  src: url('/fonts/WebPlus_IBM_VGA_9x16.woff2') format('woff2');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Compaq Port3 8x16';
+  src: url('/fonts/Web437_Compaq_Port3.woff') format('woff');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM PGC 8x16';
+  src: url('/fonts/Web437_IBM_PGC.woff') format('woff');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'ATI 8x16';
+  src: url('/fonts/Web437_ATI_8x16.woff') format('woff');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'ToshibaSat 8x16';
+  src: url('/fonts/WebPlus_ToshibaSat_8x16.woff') format('woff');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'ToshibaTxL1 8x16';
+  src: url('/fonts/WebPlus_ToshibaTxL1_8x16.woff') format('woff');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM XGA-AI 12x20';
+  src: url('/fonts/WebPlus_IBM_XGA-AI_12x20.woff') format('woff');
   font-display: swap;
 }
 
@@ -123,16 +213,15 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
-/* Hardware adapters default to 1:1 IBM BIOS bitmap fonts; virtual screen scaling locks glyphs to exact map pixels */
-:where(.app-shell:not([data-display='svga']):not([data-display='native']):not([data-mode='basic'])) {
-  font-family: 'IBM VGA 8x16', ui-monospace, monospace;
-  --ui-font-size: 16px;
-  --ui-line-height: 20px;
+/* Hardware adapters use exact video-hardware + resolution-matched int10h.org fonts via --ui-font */
+:where(.app-shell:not([data-display='native'])) {
+  font-family: var(--ui-font, 'IBM VGA 8x16', ui-monospace, monospace);
+  font-size: var(--ui-font-size);
+  line-height: var(--ui-line-height);
 }
 
-/* Disable synthetic faux-bolding on 1-bit BIOS bitmap fonts across the entire shell (including workstation HUDs) */
-.app-shell:not([data-display='svga']):not([data-display='native']):not([data-mode='webmaps2005']):not([data-mode='encarta98']) *,
-.app-shell[data-display='svga']:not([data-mode='webmaps2005']):not([data-mode='encarta98']):not([data-mode='streetatlas']):not([data-mode='parchment']):not([data-mode='realmatlas']):not([data-mode='watercolor']):not([data-mode='blueprint']):not([data-mode='woodcut']) * {
+/* Disable synthetic faux-bolding on 1-bit bitmap fonts across all computer display modes */
+.app-shell:not([data-display='native']) * {
   font-weight: 400 !important;
   letter-spacing: 0px !important;
 }
@@ -145,11 +234,6 @@ input[type='search']::-webkit-search-results-decoration {
   -webkit-appearance: none;
   appearance: none;
   display: none;
-}
-
-/* Display hardware modes: SVGA/VGA (8x16 BIOS), EGA (8x14 BIOS), CGA/Mono (9x16 BIOS) */
-:where(.app-shell[data-display='vga'], .app-shell[data-display='svga']) {
-  font-family: 'IBM VGA 8x16', ui-monospace, monospace;
 }
 
 /* Enforce readable component-specific light/dark color-scheme and libleft fade tokens on fixed-dark & fixed-light modes */
@@ -232,7 +316,6 @@ input[type='search']::-webkit-search-results-decoration {
 
 /* 2. ENCARTA 98 (1997 Microsoft Encarta 98 Virtual Globe Multimedia CD-ROM) */
 .app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='encarta98'] {
-  font-family: Georgia, 'Times New Roman', serif;
   --accent: #b8892e;
   --accent-hover: #cfa042;
   --accent-tint: #253330;
@@ -357,7 +440,6 @@ input[type='search']::-webkit-search-results-decoration {
 
 /* 4. WEB MAPS 05 (2005 Slippy Web Maps Beta) */
 .app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='webmaps2005'] {
-  font-family: Arial, Helvetica, sans-serif;
   --accent: #3366cc;
   --accent-hover: #254e9e;
   --accent-tint: #e5ecf9;
@@ -434,21 +516,30 @@ input[type='search']::-webkit-search-results-decoration {
   display: inline-flex;
   align-items: baseline;
   gap: 3px;
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: inherit;
   font-weight: 700;
 }
 
 .wm05-sub {
   color: #666666;
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: inherit;
   font-weight: 400;
 }
 
 .wm05-beta {
   color: #cc6600;
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: inherit;
   font-weight: 700;
   margin-left: 2px;
+}
+
+.app-shell[data-display='native'] .wm05-logo {
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+.app-shell[data-display='native'] .wm05-sub,
+.app-shell[data-display='native'] .wm05-beta {
+  font-family: Arial, Helvetica, sans-serif;
 }
 
 .wm05-search-card {
@@ -483,7 +574,7 @@ input[type='search']::-webkit-search-results-decoration {
   padding: 0;
   color: #0000cc;
   text-decoration: underline;
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: inherit;
   font-size: var(--ui-font-size);
   cursor: pointer;
 }
@@ -506,7 +597,7 @@ input[type='search']::-webkit-search-results-decoration {
   background: #ffffff;
   color: #000000;
   border: 1px solid #7f9db9;
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: inherit;
   font-size: var(--ui-font-size);
   outline: none;
 }
@@ -521,7 +612,7 @@ input[type='search']::-webkit-search-results-decoration {
   border-right: 1px solid #666666;
   border-bottom: 1px solid #666666;
   outline: 1px solid #999999;
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: inherit;
   font-size: var(--ui-font-size);
   cursor: pointer;
   white-space: nowrap;
@@ -607,7 +698,7 @@ input[type='search']::-webkit-search-results-decoration {
   color: #3366cc;
   border: 1px solid #7aa1e6;
   box-shadow: 1px 1px 2px rgba(0, 0, 0, 0.25);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: inherit;
   font-size: var(--ui-font-size);
   font-weight: 700;
   line-height: 1;
@@ -643,7 +734,6 @@ input[type='search']::-webkit-search-results-decoration {
 
 /* 5. BASIC PRINT (1970s/80s Green-Bar Tractor-Feed Paper UI) */
 .app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='basic'] {
-  font-family: 'Courier New', Courier, monospace;
   --accent: #2d6a4f;
   --accent-hover: #1e4a36;
   --accent-tint: #dcebd5;
@@ -918,9 +1008,6 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .app-shell[data-display='ega'] {
-  font-family: 'IBM EGA 8x14', ui-monospace, monospace;
-  --ui-font-size: 14px;
-  --ui-line-height: 18px;
   font-size: var(--ui-font-size);
   --accent: #00aa00;
   --accent-hover: #55ff55;
@@ -937,7 +1024,6 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .app-shell[data-display='cga'] {
-  font-family: 'IBM QBasic 9x16', ui-monospace, monospace;
   font-size: var(--ui-font-size);
   --accent: #ff55ff;
   --accent-hover: #ffffff;
@@ -960,7 +1046,6 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .app-shell[data-display='mono'] {
-  font-family: 'IBM QBasic 9x16', ui-monospace, monospace;
   font-size: var(--ui-font-size);
   --accent: #36d436;
   --accent-hover: #7dff7d;
@@ -979,7 +1064,6 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .app-shell[data-display='amber'] {
-  font-family: 'IBM QBasic 9x16', ui-monospace, monospace;
   font-size: var(--ui-font-size);
   --accent: #b86b00;
   --accent-hover: #ffb000;
@@ -998,7 +1082,6 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .app-shell[data-display='plasma'] {
-  font-family: 'IBM VGA 8x16', ui-monospace, monospace;
   font-size: var(--ui-font-size);
   --accent: #ff5a14;
   --accent-hover: #ff7a3d;
@@ -1017,7 +1100,6 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .app-shell[data-display='mac1bit'] {
-  font-family: 'IBM VGA 8x16', ui-monospace, monospace;
   font-size: var(--ui-font-size);
   --accent: #000000;
   --accent-hover: #000000;
@@ -1037,7 +1119,6 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .app-shell[data-display='stnlcd'] {
-  font-family: 'IBM EGA 8x14', ui-monospace, monospace;
   font-size: var(--ui-font-size);
   --accent: #0f380f;
   --accent-hover: #306230;
@@ -1057,7 +1138,6 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .app-shell[data-display='cgarg'] {
-  font-family: 'IBM QBasic 9x16', ui-monospace, monospace;
   font-size: var(--ui-font-size);
   --accent: #ff5555;
   --accent-hover: #ffff55;
@@ -1076,7 +1156,6 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .app-shell[data-display='zxclash'] {
-  font-family: 'IBM QBasic 9x16', ui-monospace, monospace;
   font-size: var(--ui-font-size);
   --accent: #ff0000;
   --accent-hover: #ffff00;
@@ -1095,7 +1174,6 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .app-shell[data-display='ocs12'] {
-  font-family: 'IBM VGA 8x16', ui-monospace, monospace;
   font-size: var(--ui-font-size);
   --accent: #ff8800;
   --accent-hover: #ffaa22;
@@ -1115,7 +1193,6 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .app-shell[data-display='vfd'] {
-  font-family: 'IBM VGA 8x16', ui-monospace, monospace;
   font-size: var(--ui-font-size);
   --accent: #ff4f2b;
   --accent-hover: #ff7759;
@@ -1134,7 +1211,6 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .app-shell[data-display='xyvector'] {
-  font-family: 'IBM VGA 8x16', ui-monospace, monospace;
   font-size: var(--ui-font-size);
   --accent: #28f0b8;
   --accent-hover: #eafffb;
@@ -1402,7 +1478,7 @@ input[type='search']::-webkit-search-results-decoration {
   pointer-events: none;
   z-index: 8;
   color: #ffffff;
-  font-family: 'IBM VGA 8x16', monospace;
+  font-family: inherit;
 }
 
 .arc-tic {
@@ -3104,7 +3180,7 @@ input[type='search']::-webkit-search-results-decoration {
   color: #efe2c6;
   overflow: hidden;
   user-select: none;
-  font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+  font-family: var(--ui-font, 'IBM VGA 8x16', ui-monospace, monospace);
 }
 
 .game-mode-canvas,
@@ -3297,6 +3373,10 @@ input[type='search']::-webkit-search-results-decoration {
 .sc2k-mode {
   background: #182430;
   color: #14181c;
+  font-family: var(--ui-font, 'IBM VGA 8x16', ui-monospace, monospace);
+}
+
+.app-shell[data-display='native'] .sc2k-mode {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
@@ -4362,6 +4442,10 @@ input[type='search']::-webkit-search-results-decoration {
   inset: 0;
   pointer-events: none;
   z-index: 18;
+  font-family: inherit;
+}
+
+.app-shell[data-display='native'] .ws-hud {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
@@ -4573,11 +4657,16 @@ input[type='search']::-webkit-search-results-decoration {
   border-right: 0 !important;
   border-bottom: 0 !important;
   box-shadow: none !important;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
+  font-family: inherit;
+  font-size: var(--ui-font-size);
   pointer-events: auto;
   white-space: nowrap;
   overflow: clip;
+}
+
+.app-shell[data-display='native'] .ws-statusbar {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
 }
 
 .ws-statusbar-dark {
@@ -4623,9 +4712,14 @@ input[type='search']::-webkit-search-results-decoration {
   border: 1px solid;
   border-color: #ffffff #000000 #000000 #ffffff;
   padding: 4px 6px;
+  font-family: inherit;
+  font-size: var(--ui-font-size);
+  pointer-events: auto;
+}
+
+.app-shell[data-display='native'] .cad-cmd-dock {
   font-family: 'Courier New', Consolas, monospace;
   font-size: 12px;
-  pointer-events: auto;
 }
 
 .cad-cmd-log {
@@ -4694,12 +4788,17 @@ input[type='search']::-webkit-search-results-decoration {
   background: #ffcc33;
   color: #003366;
   border: 2px solid #003366;
-  font-family: Arial, Helvetica, sans-serif;
-  font-size: 11px;
+  font-family: inherit;
+  font-size: var(--ui-font-size);
   font-weight: 700;
   padding: 3px 8px;
   cursor: pointer;
   box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+.app-shell[data-display='native'] .wa98-edge {
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 11px;
 }
 
 .wa98-n { top: 10px; left: 50%; transform: translateX(-50%); }
@@ -4826,9 +4925,15 @@ input[type='search']::-webkit-search-results-decoration {
   align-items: center;
   gap: 10px;
   padding: 4px 10px;
+  font-family: inherit;
+  font-size: var(--ui-font-size);
+  pointer-events: auto;
+}
+
+.app-shell[data-display='native'] .gps-lcd-bar,
+.app-shell[data-display='native'] .chart-bar {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
-  pointer-events: auto;
 }
 
 .gps-lcd-bar {
@@ -4867,10 +4972,16 @@ input[type='search']::-webkit-search-results-decoration {
   padding: 4px 14px;
   background: rgba(247, 243, 227, 0.92);
   color: #1c1a16;
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 11px;
+  font-family: inherit;
+  font-size: var(--ui-font-size);
   letter-spacing: 0.04em;
   pointer-events: none;
+}
+
+.app-shell[data-display='native'] .ws-topoquad .quad-collar-top,
+.app-shell[data-display='native'] .ws-topoquad .quad-collar-bottom {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 11px;
 }
 
 .ws-topoquad .quad-collar-top {
@@ -4933,8 +5044,8 @@ input[type='search']::-webkit-search-results-decoration {
   border-radius: 0 !important;
 }
 
-.app-shell:not([data-display='native']):not([data-display='svga'])
-  :is(.ws-hud, .ws-statusbar, .gps-lcd-bar, .chart-bar, .ws-btn, .ws-sidebar) {
+.app-shell:not([data-display='native'])
+  :is(.ws-hud, .ws-statusbar, .gps-lcd-bar, .chart-bar, .ws-btn, .ws-sidebar, .cad-cmd-dock, .wa98-edge, .wa98-zoom-bar) {
   font-family: inherit;
   font-size: var(--ui-font-size);
   line-height: var(--ui-line-height);
@@ -5591,11 +5702,10 @@ input[type='search']::-webkit-search-results-decoration {
    map pixel shares one hardware pixel grid.
    ========================================================================== */
 
-/* Authentic 1:1 8x14 BIOS ROM cell size on compact virtual screens (640x350 & 640x480) */
-.app-shell[data-vp-tier='compact']:not([data-display='svga']):not([data-display='native']):not([data-mode='basic']) {
-  font-family: 'IBM EGA 8x14', ui-monospace, monospace;
-  --ui-font-size: 14px;
-  --ui-line-height: 16px;
+/* High-res IBM XGA-AI 12x20 (1024x768+): widen drawer so 2-column buttons never clip */
+.app-shell:not([data-display='native'])[data-font-cell='12x20'] .drawer {
+  width: min(460px, calc(var(--vp-w, 100%) - 12px));
+  max-width: calc(var(--vp-w, 100%) - 12px);
 }
 
 /* Square retro pixel scrollbars on non-native displays (replaces rounded OS overlay pills) */
@@ -5627,12 +5737,7 @@ input[type='search']::-webkit-search-results-decoration {
   height: 8px;
 }
 
-/* Compact virtual screens (640x350, 640x480, narrow virtual windows) */
-.app-shell[data-vp-tier='compact'] {
-  --ui-font-size: 14px;
-  --ui-line-height: 16px;
-}
-
+/* Compact virtual screens (640x350, 640x480): size comes from --ui-font-size (14px or 16px exact!) */
 .app-shell[data-vp-tier='compact'][data-display='native'] {
   --ui-font-size: 12px;
   --ui-line-height: 15px;
@@ -6046,7 +6151,7 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .app-shell[data-vp-tier='tiny'] .osm-attribution {
-  font-size: 7px;
+  font-size: var(--ui-font-size);
   bottom: 1px;
   right: 4px;
 }

@@ -5,11 +5,26 @@ Fonts by VileR. Licensed under Creative Commons Attribution-ShareAlike 4.0
 International (CC BY-SA 4.0).
 https://creativecommons.org/licenses/by-sa/4.0/
 
-Bundled files in public/fonts/ (converted to WOFF2 format):
-- WebPlus_IBM_CGA-2y.woff2
-- WebPlus_IBM_EGA_8x14.woff2
-- WebPlus_IBM_VGA_8x16.woff2
-- WebPlus_IBM_VGA_9x16.woff2
+Bundled files in public/fonts/:
+- Web437_ATI_8x16.woff (8x16, WOFF)
+- Web437_Compaq_Port3.woff (8x16, WOFF)
+- Web437_IBM_PGC.woff (8x16, WOFF)
+- WebPlus_HP_100LX_8x8.woff (8x8, WOFF)
+- WebPlus_IBM_BIOS.woff (8x8, WOFF)
+- WebPlus_IBM_BIOS-2y.woff (8x16, WOFF)
+- WebPlus_IBM_CGA.woff (8x8, WOFF)
+- WebPlus_IBM_CGA-2y.woff2 (8x16, WOFF2)
+- WebPlus_IBM_EGA_8x8.woff (8x8, WOFF)
+- WebPlus_IBM_EGA_8x14.woff2 (8x14, WOFF2)
+- WebPlus_IBM_MDA.woff (9x14, WOFF)
+- WebPlus_IBM_VGA_8x14.woff (8x14, WOFF)
+- WebPlus_IBM_VGA_8x16.woff2 (8x16, WOFF2)
+- WebPlus_IBM_VGA_9x16.woff2 (9x16, WOFF2)
+- WebPlus_IBM_XGA-AI_12x20.woff (12x20, WOFF)
+- WebPlus_ToshibaSat_8x8.woff (8x8, WOFF)
+- WebPlus_ToshibaSat_8x14.woff (8x14, WOFF)
+- WebPlus_ToshibaSat_8x16.woff (8x16, WOFF)
+- WebPlus_ToshibaTxL1_8x16.woff (8x16, WOFF)
 
 Derived bitmap data:
 - src/lib/cp437.ts embeds a raw 8x16 CP437 glyph bitmap extracted from

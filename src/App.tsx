@@ -12,6 +12,7 @@ import { SavedDrawer, type SettingsSnapshot } from './components/SavedDrawer';
 import { SearchBar } from './components/SearchBar';
 import { copyCurrentShareUrl, exportViewportPng } from './lib/exportMap';
 import { getVirtualScreenMetrics } from './lib/mapStyles';
+import { getComputerFontCssFamily, resolveComputerFont } from './lib/int10hFonts';
 
 const PosterStudioModal = lazy(() =>
   import('./components/PosterStudioModal').then((m) => ({
@@ -1060,6 +1061,7 @@ export function App() {
     ? 'native'
     : resolutionMode;
   const effectiveAnsiMode = isDraftingPreset(stylePreset) ? false : ansiMode;
+  const computerFont = resolveComputerFont(effectiveDisplayMode, effectiveResolutionMode);
 
   const virtualScreen = isWorldSimActive
     ? { width: windowSize.w, height: windowSize.h, scaleX: 1, scaleY: 1, isVirtual: false }
@@ -1070,6 +1072,13 @@ export function App() {
       : virtualScreen.isVirtual && (virtualScreen.width <= 760 || virtualScreen.height <= 480)
         ? 'compact'
         : 'full';
+  const fontVars: React.CSSProperties = computerFont
+    ? ({
+        '--ui-font': getComputerFontCssFamily(computerFont),
+        '--ui-font-size': `${computerFont.fontSizePx}px`,
+        '--ui-line-height': `${computerFont.lineHeightPx}px`,
+      } as React.CSSProperties)
+    : {};
   const appShellStyle: React.CSSProperties = virtualScreen.isVirtual
     ? ({
         width: `${virtualScreen.width}px`,
@@ -1078,10 +1087,12 @@ export function App() {
         transformOrigin: '0 0',
         '--vp-w': `${virtualScreen.width}px`,
         '--vp-h': `${virtualScreen.height}px`,
+        ...fontVars,
       } as React.CSSProperties)
     : ({
         '--vp-w': '100vw',
         '--vp-h': '100dvh',
+        ...fontVars,
       } as React.CSSProperties);
 
   const isHighResolution =
@@ -1101,6 +1112,8 @@ export function App() {
       data-mode={stylePreset}
       data-display={effectiveDisplayMode}
       data-resolution={effectiveResolutionMode}
+      data-font-cell={computerFont ? `${computerFont.cellW}x${computerFont.cellH}` : 'native'}
+      data-font-family={computerFont ? computerFont.family : 'native'}
       data-virtual-res={virtualScreen.isVirtual ? '1' : '0'}
       data-hires-ui={isHiResUi ? '1' : '0'}
       data-vp-tier={vpTier}

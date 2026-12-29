@@ -771,7 +771,7 @@ export function SavedDrawer({
                       <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">
                         CC BY-SA 4.0
                       </a>
-                      ; converted to WOFF2 + CP437 bitmap).
+                      ; converted to WOFF/WOFF2 + CP437 bitmap).
                     </div>
                     <div>
                       BSP 3D Engine: Triang3l/WebQuake (

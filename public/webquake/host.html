@@ -12,6 +12,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
 <title>bitmaps.app — BSP 3D Engine (WebQuake GPLv2)</title>
 <style>
+  @font-face {
+    font-family: 'IBM VGA 8x16';
+    src: url('/fonts/WebPlus_IBM_VGA_8x16.woff2') format('woff2');
+    font-display: swap;
+  }
   html, body {
     margin: 0;
     padding: 0;
@@ -20,7 +25,7 @@
     overflow: hidden;
     background: #14100d;
     color: #d8c29a;
-    font-family: monospace;
+    font-family: 'IBM VGA 8x16', ui-monospace, monospace;
   }
   canvas#mainwindow {
     position: fixed;

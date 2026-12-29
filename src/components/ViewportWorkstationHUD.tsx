@@ -374,7 +374,7 @@ export function ViewportWorkstationHUD({
               </button>
             </div>
             <div className="ws-layer-tree">
-              <div className="ws-tree-root">▾ Map Frame (EPSG:3857)</div>
+              <div className="ws-tree-root">▼ Map Frame (EPSG:3857)</div>
               {LAYER_GROUPS.map((g) => (
                 <label key={g.id} className="ws-layer-row">
                   <input
@@ -482,10 +482,10 @@ export function ViewportWorkstationHUD({
           ▼ S
         </button>
         <button type="button" className="wa98-edge wa98-w" onClick={() => panBy(-180, 0)} aria-label="Pan west">
-          ◀ W
+          ◄ W
         </button>
         <button type="button" className="wa98-edge wa98-e" onClick={() => panBy(180, 0)} aria-label="Pan east">
-          E ▶
+          E ►
         </button>
 
         <div className="wa98-zoom-bar" aria-label="Zoom level">
@@ -550,7 +550,7 @@ export function ViewportWorkstationHUD({
               }}
               title="Rotate left"
             >
-              ◀
+              ◄
             </button>
             <button
               type="button"
@@ -561,7 +561,7 @@ export function ViewportWorkstationHUD({
               }}
               title="Rotate right"
             >
-              ▶
+              ►
             </button>
           </div>
           <div className="e3d-zoom-col">
