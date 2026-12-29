@@ -6,7 +6,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { WebMaps2005NavWidget } from './components/WebMaps2005Controls';
 import { MapView } from './components/MapView';
 import { NavigationPanel } from './components/NavigationPanel';
-import { PixelIcon } from './components/PixelIcon';
+import { PixelIcon, UiHiResContext } from './components/PixelIcon';
 import { PlaceSheet } from './components/PlaceSheet';
 import { SavedDrawer, type SettingsSnapshot } from './components/SavedDrawer';
 import { SearchBar } from './components/SearchBar';
@@ -1084,13 +1084,23 @@ export function App() {
         '--vp-h': '100dvh',
       } as React.CSSProperties);
 
+  const isHiResUi =
+    effectiveDisplayMode === 'native' ||
+    (effectiveDisplayMode === 'svga' &&
+      (effectiveResolutionMode === 'native' ||
+        effectiveResolutionMode === '1024x768' ||
+        effectiveResolutionMode === '1280x720' ||
+        effectiveResolutionMode === '1920x1080'));
+
   return (
+    <UiHiResContext.Provider value={isHiResUi}>
     <div
       className="app-shell"
       data-mode={stylePreset}
       data-display={effectiveDisplayMode}
       data-resolution={effectiveResolutionMode}
       data-virtual-res={virtualScreen.isVirtual ? '1' : '0'}
+      data-hires-ui={isHiResUi ? '1' : '0'}
       data-vp-tier={vpTier}
       data-scanlines={crtScanlines ? '1' : '0'}
       style={appShellStyle}
@@ -1533,5 +1543,6 @@ export function App() {
         </div>
       )}
     </div>
+    </UiHiResContext.Provider>
   );
 }

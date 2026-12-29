@@ -1165,6 +1165,10 @@ input[type='search']::-webkit-search-results-decoration {
   image-rendering: pixelated;
 }
 
+.app-shell[data-hires-ui='1'] svg {
+  image-rendering: auto;
+}
+
 .app-shell[data-display='native'][data-resolution='native'] .crisp-labels-overlay,
 .app-shell[data-display='native'][data-resolution='native'] .drafting-paper-overlay {
   image-rendering: auto;
@@ -1178,6 +1182,43 @@ input[type='search']::-webkit-search-results-decoration {
   height: 100%;
   pointer-events: none;
   z-index: 3;
+  will-change: opacity;
+}
+
+/* Smooth compositor-only fade for perfected hand-drafted & DEM overlays after pan/zoom settles */
+.drafting-paper-overlay[data-ready='0'],
+.terrain-dem-overlay[data-ready='0'] {
+  opacity: 0;
+}
+
+.drafting-paper-overlay[data-ready='1'] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .drafting-paper-overlay[data-ready='0'] {
+    transition: opacity 100ms ease-out;
+  }
+
+  .drafting-paper-overlay[data-ready='1'] {
+    transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .terrain-dem-overlay[data-ready='0'] {
+    transition: opacity 90ms ease-out;
+  }
+
+  .terrain-dem-overlay[data-ready='1'] {
+    transition: opacity 200ms ease-out;
+  }
+
+  .crisp-labels-overlay {
+    transition: opacity 140ms ease-out;
+  }
+}
+
+.crisp-labels-overlay[data-moving='1'] {
+  opacity: 0.42;
 }
 
 /* Position terrain overlays above retro framebuffer (z-index: 5) and below crisp labels (z-index: 7) */
@@ -1190,12 +1231,19 @@ input[type='search']::-webkit-search-results-decoration {
   .terrain-dem-overlay {
   z-index: 4;
   mix-blend-mode: multiply;
+}
+
+.app-shell:is([data-mode='parchment'], [data-mode='realmatlas'], [data-mode='watercolor'], [data-mode='woodcut'])
+  .terrain-dem-overlay[data-ready='1'] {
   opacity: 0.78;
 }
 
 .app-shell[data-mode='blueprint'] .terrain-dem-overlay {
   z-index: 4;
   mix-blend-mode: screen;
+}
+
+.app-shell[data-mode='blueprint'] .terrain-dem-overlay[data-ready='1'] {
   opacity: 0.72;
 }
 

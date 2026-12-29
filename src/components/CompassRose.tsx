@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { PixelIcon } from './PixelIcon';
+import { PixelIcon, useUiHiRes } from './PixelIcon';
 
 interface CompassRoseProps {
   mapRef: React.MutableRefObject<MapLibreMap | null>;
@@ -17,7 +17,89 @@ function toHeading360(bearing: number): number {
   return ((Math.round(bearing) % 360) + 360) % 360;
 }
 
-function RoseDialSvg({ size }: { size: 32 | 64 }) {
+function RoseDialSvg({ size, hiRes }: { size: 32 | 64; hiRes: boolean }) {
+  if (hiRes) {
+    const isLarge = size === 64;
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 64 64"
+        shapeRendering="geometricPrecision"
+        aria-hidden="true"
+        style={{ display: 'block' }}
+      >
+        {/* Outer & inner graduated bezel rings */}
+        <circle
+          cx="32"
+          cy="32"
+          r="28.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={isLarge ? '1.3' : '1.8'}
+          opacity="0.48"
+        />
+        <circle
+          cx="32"
+          cy="32"
+          r="23.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={isLarge ? '0.75' : '1'}
+          opacity="0.24"
+        />
+
+        {/* Degree ring tick marks */}
+        <g stroke="currentColor" strokeLinecap="round" opacity="0.55">
+          {/* 45-degree intercardinal ticks */}
+          <line x1="48.6" y1="15.4" x2="51.4" y2="12.6" strokeWidth={isLarge ? '1.2' : '1.6'} />
+          <line x1="15.4" y1="15.4" x2="12.6" y2="12.6" strokeWidth={isLarge ? '1.2' : '1.6'} />
+          <line x1="48.6" y1="48.6" x2="51.4" y2="51.4" strokeWidth={isLarge ? '1.2' : '1.6'} />
+          <line x1="15.4" y1="48.6" x2="12.6" y2="51.4" strokeWidth={isLarge ? '1.2' : '1.6'} />
+          {isLarge && (
+            <>
+              {/* Fine 22.5-degree ticks on expanded wheel */}
+              <line x1="41.4" y1="9.3" x2="42.7" y2="6.1" strokeWidth="0.9" opacity="0.6" />
+              <line x1="54.7" y1="22.6" x2="57.9" y2="21.3" strokeWidth="0.9" opacity="0.6" />
+              <line x1="54.7" y1="41.4" x2="57.9" y2="42.7" strokeWidth="0.9" opacity="0.6" />
+              <line x1="41.4" y1="54.7" x2="42.7" y2="57.9" strokeWidth="0.9" opacity="0.6" />
+              <line x1="22.6" y1="54.7" x2="21.3" y2="57.9" strokeWidth="0.9" opacity="0.6" />
+              <line x1="9.3" y1="41.4" x2="6.1" y2="42.7" strokeWidth="0.9" opacity="0.6" />
+              <line x1="9.3" y1="22.6" x2="6.1" y2="21.3" strokeWidth="0.9" opacity="0.6" />
+              <line x1="22.6" y1="9.3" x2="21.3" y2="6.1" strokeWidth="0.9" opacity="0.6" />
+            </>
+          )}
+        </g>
+
+        {/* Subtle intercardinal minor star points */}
+        <polygon
+          points="32,32 42.5,21.5 34.8,32 42.5,42.5 32,34.8 21.5,42.5 29.2,32 21.5,21.5 32,29.2"
+          fill="currentColor"
+          opacity="0.22"
+        />
+
+        {/* East / West / South faceted cartographic needles */}
+        {/* East */}
+        <polygon points="32,32 54.5,32 35.5,28.5" fill="currentColor" opacity="0.72" />
+        <polygon points="32,32 54.5,32 35.5,35.5" fill="currentColor" opacity="0.34" />
+        {/* West */}
+        <polygon points="32,32 9.5,32 28.5,35.5" fill="currentColor" opacity="0.72" />
+        <polygon points="32,32 9.5,32 28.5,28.5" fill="currentColor" opacity="0.34" />
+        {/* South */}
+        <polygon points="32,32 32,55.5 28.2,35.8" fill="currentColor" opacity="0.82" />
+        <polygon points="32,32 32,55.5 35.8,35.8" fill="currentColor" opacity="0.38" />
+
+        {/* North faceted crimson/accent pointer */}
+        <polygon points="32,7.5 36.2,32 32,32" className="compass-north-fill" />
+        <polygon points="32,7.5 27.8,32 32,32" className="compass-north-fill" opacity="0.62" />
+
+        {/* Crisp center pivot */}
+        <circle cx="32" cy="32" r="3.4" fill="currentColor" />
+        <circle cx="32" cy="32" r="1.6" fill="var(--surface, #ffffff)" />
+      </svg>
+    );
+  }
+
   return (
     <svg
       width={size}
@@ -62,6 +144,7 @@ export function CompassRose({
   showZoomButtons = true,
   onUserInteract,
 }: CompassRoseProps) {
+  const hiRes = useUiHiRes();
   const [bearing, setBearing] = useState(0);
   const [pitch, setPitch] = useState(0);
   const [expanded, setExpanded] = useState(false);
@@ -316,11 +399,11 @@ export function CompassRose({
                   className="compass-rose-dial"
                   style={{
                     transform: isAngled
-                      ? `perspective(160px) rotateX(${Math.round(Math.min(52, pitch))}deg) rotateZ(${Math.round(-bearing)}deg)`
+                      ? `perspective(160px) rotateX(${(hiRes ? Math.min(52, pitch) : Math.round(Math.min(52, pitch))).toFixed(1)}deg) rotateZ(${(hiRes ? -bearing : Math.round(-bearing)).toFixed(1)}deg)`
                       : undefined,
                   }}
                 >
-                  <RoseDialSvg size={64} />
+                  <RoseDialSvg size={64} hiRes={hiRes} />
                 </span>
               </div>
 
@@ -426,11 +509,11 @@ export function CompassRose({
             className="compass-rose-dial"
             style={{
               transform: isAngled
-                ? `perspective(112px) rotateX(${Math.round(Math.min(58, pitch))}deg) rotateZ(${Math.round(-bearing)}deg)`
+                ? `perspective(112px) rotateX(${(hiRes ? Math.min(58, pitch) : Math.round(Math.min(58, pitch))).toFixed(1)}deg) rotateZ(${(hiRes ? -bearing : Math.round(-bearing)).toFixed(1)}deg)`
                 : undefined,
             }}
           >
-            <RoseDialSvg size={32} />
+            <RoseDialSvg size={32} hiRes={hiRes} />
           </span>
         </button>
       </div>

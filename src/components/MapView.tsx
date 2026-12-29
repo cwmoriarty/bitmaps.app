@@ -1019,6 +1019,35 @@ function drawCrosshair2d(
   ctx.fillRect(cx - 1, cy - 1, 3, 3);
 }
 
+function drawSmoothMarker2d(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  fgHex: string,
+  ringHex: string,
+  withGlow = false
+): void {
+  ctx.save();
+  if (withGlow) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 2.1, 0, Math.PI * 2);
+    ctx.fillStyle = fgHex;
+    ctx.globalAlpha = 0.2;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius + 1.8, 0, Math.PI * 2);
+  ctx.fillStyle = ringHex;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fillStyle = fgHex;
+  ctx.fill();
+  ctx.restore();
+}
+
 type PatchedGL = (WebGLRenderingContext | WebGL2RenderingContext) & {
   __pixelVectorPatched?: boolean;
   __bitmapsHardPixels?: boolean;
@@ -1463,6 +1492,7 @@ export function MapView({
     if (isNativeSmooth && !isFlightSimPreset) {
       map.dragPan.enable();
       map.scrollZoom.enable();
+      map.scrollZoom.setWheelZoomRate(1 / 300);
       map.doubleClickZoom.enable();
       map.touchZoomRotate.enable();
       map.keyboard.enable();
@@ -1749,13 +1779,13 @@ export function MapView({
     const triggerTerrainRender = (delayMs: number) => {
       window.clearTimeout(debounceTimer);
       debounceTimer = window.setTimeout(() => {
-        if (disposed) return;
+        if (disposed || map.isMoving()) return;
         controller?.abort();
         controller = new AbortController();
         const sig = controller.signal;
-        void import('../lib/elevation').then(({ renderCalTopoTerrainOverlay }) => {
+        void import('../lib/elevation').then(async ({ renderCalTopoTerrainOverlay }) => {
           if (disposed || sig.aborted) return;
-          return renderCalTopoTerrainOverlay(
+          await renderCalTopoTerrainOverlay(
             canvas,
             map,
             {
@@ -1766,15 +1796,25 @@ export function MapView({
             },
             sig
           );
+          if (!disposed && !sig.aborted && !map.isMoving()) {
+            canvas.dataset.ready = '1';
+          }
         });
       }, delayMs);
     };
 
-    const onMoveEnd = () => triggerTerrainRender(90);
-    const onIdle = () => triggerTerrainRender(60);
-    const onResize = () => triggerTerrainRender(120);
+    const onMoveStart = () => {
+      window.clearTimeout(debounceTimer);
+      controller?.abort();
+      canvas.dataset.ready = '0';
+    };
+    const onMoveEnd = () => triggerTerrainRender(75);
+    const onIdle = () => triggerTerrainRender(55);
+    const onResize = () => triggerTerrainRender(100);
 
+    canvas.dataset.ready = '0';
     triggerTerrainRender(0);
+    map.on('movestart', onMoveStart);
     map.on('load', onIdle);
     map.on('moveend', onMoveEnd);
     map.on('idle', onIdle);
@@ -1785,6 +1825,7 @@ export function MapView({
       disposed = true;
       window.clearTimeout(debounceTimer);
       controller?.abort();
+      map.off('movestart', onMoveStart);
       map.off('load', onIdle);
       map.off('moveend', onMoveEnd);
       map.off('idle', onIdle);
@@ -1802,6 +1843,7 @@ export function MapView({
   ]);
 
   // Full-DPI Hand-Drafted Cartography Canvas (Quill & Parchment, Ink & Watercolor, Blueprint, Woodcut)
+  // Zero heavy CPU work while panning/zooming (60fps GPU MapLibre base), then fades the perfected artwork in on settle!
   const showNativeDraftingOverlay = !suspended && isNativeSmooth && isDraftingPreset(stylePreset);
 
   useEffect(() => {
@@ -1813,12 +1855,28 @@ export function MapView({
     if (!ctx) return;
 
     let rafId = 0;
+    let fadeRafId = 0;
     let settleTimer = 0;
     let disposed = false;
     let renderDraftingFn: typeof import('../lib/draftingCanvas').renderDraftingMap | null = null;
 
-    const paintDraft = (fastMode: boolean) => {
-      if (disposed || !renderDraftingFn) return;
+    canvas.dataset.ready = '0';
+
+    const cancelPending = () => {
+      window.clearTimeout(settleTimer);
+      settleTimer = 0;
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (fadeRafId) {
+        window.cancelAnimationFrame(fadeRafId);
+        fadeRafId = 0;
+      }
+    };
+
+    const paintPerfected = () => {
+      if (disposed || !renderDraftingFn || map.isMoving()) return;
       const w = host.clientWidth;
       const h = host.clientHeight;
       if (!w || !h) return;
@@ -1838,65 +1896,89 @@ export function MapView({
         stylePreset,
         colorScheme,
         route,
-        fastMode,
+        false,
         measurePoints,
         () => {
-          if (!disposed) scheduleFull();
+          if (!disposed && !map.isMoving()) scheduleSettle(40);
         }
       );
-    };
-
-    const scheduleFast = () => {
-      window.clearTimeout(settleTimer);
-      if (!rafId) {
-        rafId = window.requestAnimationFrame(() => {
-          rafId = 0;
-          paintDraft(true);
+      if (canvas.dataset.ready !== '1') {
+        // Trigger compositor fade-in on the next frame after perfected pixels are painted
+        fadeRafId = window.requestAnimationFrame(() => {
+          fadeRafId = 0;
+          if (!disposed && !map.isMoving()) {
+            canvas.dataset.ready = '1';
+          }
         });
       }
-      settleTimer = window.setTimeout(() => paintDraft(false), 140);
     };
 
-    const scheduleFull = () => {
-      window.clearTimeout(settleTimer);
-      if (rafId) {
-        window.cancelAnimationFrame(rafId);
-        rafId = 0;
+    const scheduleSettle = (delayMs: number) => {
+      cancelPending();
+      if (delayMs <= 0) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0;
+          paintPerfected();
+        });
+        return;
       }
-      rafId = window.requestAnimationFrame(() => {
-        rafId = 0;
-        paintDraft(false);
-      });
+      settleTimer = window.setTimeout(() => {
+        settleTimer = 0;
+        if (disposed || map.isMoving()) return;
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0;
+          paintPerfected();
+        });
+      }, delayMs);
+    };
+
+    const onMoveStart = () => {
+      cancelPending();
+      canvas.dataset.ready = '0';
+    };
+
+    const onMoveEnd = () => {
+      scheduleSettle(95);
+    };
+
+    const onIdle = () => {
+      if (!map.isMoving()) scheduleSettle(45);
     };
 
     const onSourceData = (e: { isSourceLoaded?: boolean }) => {
-      if (e.isSourceLoaded) scheduleFull();
+      if (e.isSourceLoaded && !map.isMoving()) {
+        scheduleSettle(canvas.dataset.ready === '1' ? 110 : 50);
+      }
+    };
+
+    const onResize = () => {
+      canvas.dataset.ready = '0';
+      scheduleSettle(60);
     };
 
     void import('../lib/draftingCanvas').then((mod) => {
       if (disposed) return;
       renderDraftingFn = mod.renderDraftingMap;
-      paintDraft(false);
+      scheduleSettle(0);
     });
-    map.on('move', scheduleFast);
-    map.on('moveend', scheduleFull);
-    map.on('idle', scheduleFull);
-    map.on('style.load', scheduleFull);
+    map.on('movestart', onMoveStart);
+    map.on('moveend', onMoveEnd);
+    map.on('idle', onIdle);
+    map.on('style.load', onIdle);
     map.on('sourcedata', onSourceData);
-    map.on('resize', scheduleFull);
-    window.addEventListener('resize', scheduleFull);
+    map.on('resize', onResize);
+    window.addEventListener('resize', onResize);
 
     return () => {
       disposed = true;
-      window.cancelAnimationFrame(rafId);
-      window.clearTimeout(settleTimer);
-      map.off('move', scheduleFast);
-      map.off('moveend', scheduleFull);
-      map.off('idle', scheduleFull);
-      map.off('style.load', scheduleFull);
+      cancelPending();
+      map.off('movestart', onMoveStart);
+      map.off('moveend', onMoveEnd);
+      map.off('idle', onIdle);
+      map.off('style.load', onIdle);
       map.off('sourcedata', onSourceData);
-      map.off('resize', scheduleFull);
-      window.removeEventListener('resize', scheduleFull);
+      map.off('resize', onResize);
+      window.removeEventListener('resize', onResize);
     };
   }, [showNativeDraftingOverlay, stylePreset, colorScheme, route, measurePoints]);
 
@@ -2589,10 +2671,14 @@ export function MapView({
         if (item.kind === 'station') {
           placedStations.push({ x: pt.x, y: pt.y });
           ctx.setTransform(stampScale, 0, 0, stampScale, 0, 0);
-          ctx.fillStyle = haloColor;
-          ctx.fillRect(snapX - 3, snapY - 3, 6, 6);
-          ctx.fillStyle = transitColor;
-          ctx.fillRect(snapX - 2, snapY - 2, 4, 4);
+          if (isSmoothAntialiasedLabels) {
+            drawSmoothMarker2d(ctx, snapX, snapY, 2.8, transitColor, haloColor);
+          } else {
+            ctx.fillStyle = haloColor;
+            ctx.fillRect(snapX - 3, snapY - 3, 6, 6);
+            ctx.fillStyle = transitColor;
+            ctx.fillRect(snapX - 2, snapY - 2, 4, 4);
+          }
         }
 
         const fgHex =
@@ -2626,22 +2712,34 @@ export function MapView({
         }
       }
 
-      // Plot grid-locked 1-bit crosshairs in 1x1 / native pixel grid (read latest from refs)
+      // Plot smooth vector markers in NATIVE mode, or grid-locked 1-bit crosshairs in retro modes
       ctx.setTransform(stampScale, 0, 0, stampScale, 0, 0);
       const pal = getEmulatorPalette(stylePreset, displayMode, colorScheme);
       for (const sp of savedPlacesRef.current) {
         const pt = map.project([sp.coords.lng, sp.coords.lat]);
-        drawCrosshair2d(ctx, Math.round(pt.x), Math.round(pt.y), 6, pal.highway, haloColor);
+        if (isSmoothAntialiasedLabels) {
+          drawSmoothMarker2d(ctx, pt.x, pt.y, 4.5, pal.highway, haloColor);
+        } else {
+          drawCrosshair2d(ctx, Math.round(pt.x), Math.round(pt.y), 6, pal.highway, haloColor);
+        }
       }
       const curUserLoc = userLocationRef.current;
       if (curUserLoc) {
         const pt = map.project([curUserLoc.lng, curUserLoc.lat]);
-        drawCrosshair2d(ctx, Math.round(pt.x), Math.round(pt.y), 7, pal.routeLine, haloColor);
+        if (isSmoothAntialiasedLabels) {
+          drawSmoothMarker2d(ctx, pt.x, pt.y, 5.2, '#2d6a4f', '#ffffff', true);
+        } else {
+          drawCrosshair2d(ctx, Math.round(pt.x), Math.round(pt.y), 7, pal.routeLine, haloColor);
+        }
       }
       const curSel = selectedPlaceRef.current;
       if (curSel) {
         const pt = map.project([curSel.coords.lng, curSel.coords.lat]);
-        drawCrosshair2d(ctx, Math.round(pt.x), Math.round(pt.y), 8, pal.routeLine, haloColor);
+        if (isSmoothAntialiasedLabels) {
+          drawSmoothMarker2d(ctx, pt.x, pt.y, 5.5, pal.routeLine, haloColor, true);
+        } else {
+          drawCrosshair2d(ctx, Math.round(pt.x), Math.round(pt.y), 8, pal.routeLine, haloColor);
+        }
       }
     };
 
@@ -2652,15 +2750,65 @@ export function MapView({
 
     let disposed = false;
     let labelRafId = 0;
+    let lastMoveLabelDrawAt = 0;
+    let anchorCenter: [number, number] | null = null;
+    let anchorScreenX = 0;
+    let anchorScreenY = 0;
+    let anchorZoom = 0;
+    let anchorBearing = 0;
+    let anchorPitch = 0;
+
+    const recordLabelAnchor = () => {
+      const c = map.getCenter();
+      const pt = map.project(c);
+      anchorCenter = [c.lng, c.lat];
+      anchorScreenX = pt.x;
+      anchorScreenY = pt.y;
+      anchorZoom = map.getZoom();
+      anchorBearing = map.getBearing();
+      anchorPitch = map.getPitch();
+      canvas.style.transform = '';
+      canvas.dataset.moving = '0';
+    };
+
+    const drawLabelsAnchored = () => {
+      drawLabels();
+      recordLabelAnchor();
+    };
+
     const scheduleNativeLabels = () => {
       if (labelRafId) return;
       labelRafId = window.requestAnimationFrame(() => {
         labelRafId = 0;
-        if (!disposed) drawLabels();
+        if (!disposed) drawLabelsAnchored();
       });
     };
 
-    drawLabelsNowRef.current = drawLabels;
+    const onNativeMove = () => {
+      // Pure 2D pan: shift already-rendered labels on the GPU compositor with zero JS feature queries!
+      if (
+        anchorCenter &&
+        Math.abs(map.getZoom() - anchorZoom) < 0.002 &&
+        Math.abs(map.getBearing() - anchorBearing) < 0.05 &&
+        Math.abs(map.getPitch() - anchorPitch) < 0.05
+      ) {
+        const pNow = map.project(anchorCenter);
+        const dx = pNow.x - anchorScreenX;
+        const dy = pNow.y - anchorScreenY;
+        canvas.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+        return;
+      }
+
+      // Zoom/rotate: softly dim stale labels and throttle redraws so scrolling stays locked at 60fps
+      canvas.dataset.moving = '1';
+      const now = performance.now();
+      if (now - lastMoveLabelDrawAt >= 180) {
+        lastMoveLabelDrawAt = now;
+        scheduleNativeLabels();
+      }
+    };
+
+    drawLabelsNowRef.current = drawLabelsAnchored;
     clearLabelsNowRef.current = clearLabels;
 
     if (document.fonts?.ready) {
@@ -2669,14 +2817,15 @@ export function MapView({
           if (disposed) return;
           // Clear any pre-font-load fallback stamps so IBM ROM glyphs render crisply
           stampCache.clear();
-          drawLabels();
+          drawLabelsAnchored();
         })
         .catch(() => {});
     }
-    drawLabels();
+    drawLabelsAnchored();
 
     if (isNativeSmooth) {
-      map.on('move', scheduleNativeLabels);
+      map.on('move', onNativeMove);
+      map.on('moveend', scheduleNativeLabels);
       map.on('idle', scheduleNativeLabels);
       map.on('style.load', scheduleNativeLabels);
       map.on('resize', scheduleNativeLabels);
@@ -2686,14 +2835,17 @@ export function MapView({
     return () => {
       disposed = true;
       window.cancelAnimationFrame(labelRafId);
+      canvas.style.transform = '';
+      canvas.dataset.moving = '0';
       if (isNativeSmooth) {
-        map.off('move', scheduleNativeLabels);
+        map.off('move', onNativeMove);
+        map.off('moveend', scheduleNativeLabels);
         map.off('idle', scheduleNativeLabels);
         map.off('style.load', scheduleNativeLabels);
         map.off('resize', scheduleNativeLabels);
         window.removeEventListener('resize', scheduleNativeLabels);
       }
-      if (drawLabelsNowRef.current === drawLabels) drawLabelsNowRef.current = null;
+      if (drawLabelsNowRef.current === drawLabelsAnchored) drawLabelsNowRef.current = null;
       if (clearLabelsNowRef.current === clearLabels) clearLabelsNowRef.current = null;
     };
   }, [

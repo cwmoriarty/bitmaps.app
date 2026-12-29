@@ -606,9 +606,9 @@ export function getEmulatorPalette(
   if (preset === 'watercolor') {
     return {
       bg: '#f8f4e8',
-      water: '#a5cde0',
+      water: '#93bbd2',
       waterLine: '#383430',
-      park: '#c6dfb7',
+      park: '#b5cea0',
       boundary: '#756d64',
       rail: '#47433e',
       transit: '#265c78',
@@ -1393,7 +1393,7 @@ export function resolveMapStyle(
           'source-layer': 'water',
           layout: sharpLineLayout,
           paint: {
-            'line-color': scheme === 'dark' ? '#6b563e' : '#7d674d',
+            'line-color': '#7d674d',
             'line-width': pxW(4.5),
             'line-opacity': isNativeSmooth ? 0.65 : 1,
           },
@@ -1422,7 +1422,7 @@ export function resolveMapStyle(
           'source-layer': 'water',
           layout: sharpLineLayout,
           paint: {
-            'line-color': scheme === 'dark' ? '#36688f' : '#73abca',
+            'line-color': '#558eb0',
             'line-width': pxW(7.0),
             'line-opacity': isNativeSmooth ? 0.35 : 0.7,
             ...(isNativeSmooth ? { 'line-blur': 2.5 } : {}),
@@ -1435,9 +1435,9 @@ export function resolveMapStyle(
           'source-layer': 'water',
           layout: sharpLineLayout,
           paint: {
-            'line-color': scheme === 'dark' ? '#2d597d' : '#5e96b5',
+            'line-color': '#3e7496',
             'line-width': pxW(3.0),
-            'line-opacity': isNativeSmooth ? 0.65 : 1,
+            'line-opacity': isNativeSmooth ? 0.6 : 1,
           },
         }
       );
@@ -1452,7 +1452,7 @@ export function resolveMapStyle(
         'source-layer': 'water',
         layout: sharpLineLayout,
         paint: {
-          'line-color': scheme === 'dark' ? '#3d7ab8' : '#5aa6e6',
+          'line-color': '#5aa6e6',
           'line-width': pxW(3.4),
           'line-dasharray': [3, 2],
         },
@@ -1560,38 +1560,28 @@ export function resolveMapStyle(
     ) {
       const bldgFill =
         preset === 'parchment' || preset === 'realmatlas'
-          ? scheme === 'dark'
-            ? '#33281c'
-            : '#e6d6b3'
+          ? '#e4d3ae'
           : preset === 'watercolor'
-            ? scheme === 'dark'
-              ? '#262d38'
-              : '#ede6d8'
+            ? '#dfd0be'
             : preset === 'blueprint'
-              ? scheme === 'dark'
-                ? '#0d2e5c'
-                : '#19549c'
+              ? '#19549c'
               : preset === 'woodcut'
-                ? scheme === 'dark'
-                  ? '#2b2824'
-                  : '#dfd7c5'
+                ? '#dfd7c5'
                 : scheme === 'dark'
                   ? '#1a241f'
                   : '#e5e2d8';
       const bldgOutline =
         preset === 'blueprint'
-          ? scheme === 'dark'
-            ? '#4d8fd1'
-            : '#7ec0f5'
+          ? '#7ec0f5'
           : preset === 'woodcut'
             ? p.waterLine
             : preset === 'parchment' || preset === 'realmatlas'
-              ? scheme === 'dark'
-                ? '#5c4832'
-                : '#b59d78'
-              : scheme === 'dark'
-                ? '#2d3b33'
-                : '#cbc5b8';
+              ? '#8f724d'
+              : preset === 'watercolor'
+                ? '#6e6257'
+                : scheme === 'dark'
+                  ? '#2d3b33'
+                  : '#cbc5b8';
       layers.push({
         id: 'drafting-buildings',
         type: 'fill',
@@ -1623,7 +1613,7 @@ export function resolveMapStyle(
           minzoom: 10,
           layout: sharpLineLayout,
           paint: {
-            'line-color': scheme === 'dark' ? '#335742' : '#8cb87c',
+            'line-color': '#7ba868',
             'line-width': pxW(2.8),
           },
         });

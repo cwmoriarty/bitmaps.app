@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { PixelIcon } from './PixelIcon';
+import { PixelIcon, useUiHiRes } from './PixelIcon';
 
 export function WebMaps2005Logo() {
   return (
@@ -23,6 +23,18 @@ interface WebMaps2005NavWidgetProps {
 const LADDER_LEVELS = [17, 15.5, 14, 12.5, 11, 9.5, 8, 6.5, 5, 3.5];
 
 function PanArrowSvg({ dir }: { dir: 'up' | 'down' | 'left' | 'right' | 'center' }) {
+  const hiRes = useUiHiRes();
+  if (hiRes) {
+    return (
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" shapeRendering="geometricPrecision" aria-hidden="true">
+        {dir === 'up' && <polygon points="8,3.5 13,10.5 3,10.5" />}
+        {dir === 'down' && <polygon points="8,12.5 13,5.5 3,5.5" />}
+        {dir === 'left' && <polygon points="3.5,8 10.5,3 10.5,13" />}
+        {dir === 'right' && <polygon points="12.5,8 5.5,3 5.5,13" />}
+        {dir === 'center' && <circle cx="8" cy="8" r="3" />}
+      </svg>
+    );
+  }
   const path =
     dir === 'up'
       ? 'M6 4h4v2H6zM4 6h8v2H4zM2 8h12v2H2z'
