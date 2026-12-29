@@ -84,7 +84,7 @@ export function WebQuakeMode({
         if (!win) return;
 
         if (!isReload || !bootedRef.current) {
-          const baseVfs = buildQuakeBaseVfs();
+          const baseVfs = buildQuakeBaseVfs(texPack);
           const vfsPayload: Record<string, ArrayBuffer> = {};
           const transfer: ArrayBuffer[] = [];
           for (const [k, buf] of Object.entries(baseVfs)) {

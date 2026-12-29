@@ -13,7 +13,15 @@
  * - quake.rc (default bindings: WASD + mouselook + jump + crosshair)
  */
 
-import { buildQuakeColormap, buildQuakeStylePalette } from './quakeTextures';
+import {
+  buildQuakeColormap,
+  buildQuakeStylePalette,
+  getQuakeTexturePack,
+  quantizeRgbaToPalette,
+  type ProceduralTexture,
+  type QuakeTexturePack,
+} from './quakeTextures';
+import { buildQuakeAxeLocalMesh, QUAKE_AXE_IDLE_POSE } from './quakeAxeMesh';
 import { buildCleanRoomProgsDat } from './quakeProgsBuilder';
 
 // Compact 5x7 uppercase/ASCII bitmap glyphs packed as 7 rows of 5-bit masks
@@ -906,188 +914,108 @@ function buildBoxMdl(
 }
 
 /**
- * Builds a classic 1996 Quake 1 Battle Axe Alias MDL v6 ("IDPO") viewmodel with
- * 6 animation frames (idle + 5-frame diagonal chop swing):
- * - Positioned closer to center-bottom (authentic Ranger stance)
- * - Armored gauntlet wrist, leather-wrapped oak haft, iron pommel, riveted collar,
- *   forged-steel crescent battle blade with gleaming cutting edge & rear war-spike.
+ * Builds an authentic 1996 Quake 1 `progs/v_axe.mdl` Alias MDL v6 ("IDPO") viewmodel
+ * from the shared sculpted single-bit Quake axe mesh + real CC0 photo-derived axe skin:
+ * - Armored Ranger forearm, leather wrist cuff, sculpted fist/fingers/thumb
+ * - Curved octagonal weathered ash/oak wood haft with fawn's-foot pommel & top wood wedge
+ * - Heavy flat forged-iron hammer poll & bulging eye socket (zero fantasy rear spike)
+ * - Broad single-bit flared steel blade with honed cutting bevel & gritty dried blood patina
+ * - 6 animation frames (idle + 5-frame authentic Quake 1 diagonal hack)
  */
-function buildBattleAxeMdl(): ArrayBuffer {
-  const skinW = 128;
-  const skinH = 128;
+function buildBattleAxeMdl(palette: Uint8Array, axeSkin: ProceduralTexture): ArrayBuffer {
+  const skinW = axeSkin.width;
+  const skinH = axeSkin.height;
   const skinBytes = skinW * skinH;
+  const skinIndices = quantizeRgbaToPalette(axeSkin.rgba, palette, false);
 
+  const localMesh = buildQuakeAxeLocalMesh();
+
+  // Weld shared vertices by quantized position + UV so MDL stays compact (~420 verts < 1024 MDL limit)
   type MdlVert = { x: number; y: number; z: number; u: number; v: number; ni: number };
   const rawVerts: MdlVert[] = [];
   const rawTris: Array<[number, number, number]> = [];
+  const vertMap = new Map<string, number>();
 
-  const pushTri = (a: number, b: number, c: number, outX: number, outY: number, outZ: number) => {
-    const va = rawVerts[a];
-    const vb = rawVerts[b];
-    const vc = rawVerts[c];
-    const e1x = vb.x - va.x, e1y = vb.y - va.y, e1z = vb.z - va.z;
-    const e2x = vc.x - va.x, e2y = vc.y - va.y, e2z = vc.z - va.z;
-    const cx = e1y * e2z - e1z * e2y;
-    const cy = e1z * e2x - e1x * e2z;
-    const cz = e1x * e2y - e1y * e2x;
-    if (cx * outX + cy * outY + cz * outZ > 0) {
-      rawTris.push([a, c, b]);
-    } else {
-      rawTris.push([a, b, c]);
-    }
+  const normalToQuakeIdx = (nx: number, ny: number, nz: number): number => {
+    // Map camera-space normal smoothly to Quake anorms shade direction (14=bright front-top, 22=side, 8=dark underside)
+    const bright = -nx * 0.45 + ny * 0.65 + nz * 0.60;
+    return bright > 0.35 ? 14 : bright > -0.15 ? 22 : 8;
   };
 
-  const addPrism = (
-    p0: [number, number, number],
-    p1: [number, number, number],
-    p2: [number, number, number],
-    p3: [number, number, number],
-    q0: [number, number, number],
-    q1: [number, number, number],
-    q2: [number, number, number],
-    q3: [number, number, number],
-    u0: number, u1: number,
-    v0: number, v1: number
-  ) => {
-    const b = rawVerts.length;
-    const pts: Array<[[number, number, number], number, number, number]> = [
-      [p0, u0, v1, 14], [p1, u1, v1, 8], [p2, u1, v0, 22], [p3, u0, v0, 24],
-      [q0, u0, v1, 14], [q1, u1, v1, 8], [q2, u1, v0, 22], [q3, u0, v0, 24],
-    ];
-    for (const [[x, y, z], u, v, ni] of pts) {
-      rawVerts.push({ x, y, z, u, v, ni });
-    }
-    const cx = (p0[0] + p1[0] + p2[0] + p3[0] + q0[0] + q1[0] + q2[0] + q3[0]) / 8;
-    const cy = (p0[1] + p1[1] + p2[1] + p3[1] + q0[1] + q1[1] + q2[1] + q3[1]) / 8;
-    const cz = (p0[2] + p1[2] + p2[2] + p3[2] + q0[2] + q1[2] + q2[2] + q3[2]) / 8;
-    const emitQuad = (i0: number, i1: number, i2: number, i3: number) => {
-      const mx = (rawVerts[i0].x + rawVerts[i1].x + rawVerts[i2].x + rawVerts[i3].x) / 4 - cx;
-      const my = (rawVerts[i0].y + rawVerts[i1].y + rawVerts[i2].y + rawVerts[i3].y) / 4 - cy;
-      const mz = (rawVerts[i0].z + rawVerts[i1].z + rawVerts[i2].z + rawVerts[i3].z) / 4 - cz;
-      pushTri(i0, i1, i2, mx, my, mz);
-      pushTri(i0, i2, i3, mx, my, mz);
-    };
-    emitQuad(b + 0, b + 1, b + 2, b + 3);
-    emitQuad(b + 4, b + 7, b + 6, b + 5);
-    emitQuad(b + 0, b + 4, b + 5, b + 1);
-    emitQuad(b + 1, b + 5, b + 6, b + 2);
-    emitQuad(b + 2, b + 6, b + 7, b + 3);
-    emitQuad(b + 3, b + 7, b + 4, b + 0);
+  const addVert = (x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number): number => {
+    const pu = Math.max(0, Math.min(skinW - 1, Math.round(u * (skinW - 1))));
+    const pv = Math.max(0, Math.min(skinH - 1, Math.round(v * (skinH - 1))));
+    const key = `${Math.round(x * 2000)}|${Math.round(y * 2000)}|${Math.round(z * 2000)}|${pu}|${pv}`;
+    const hit = vertMap.get(key);
+    if (hit !== undefined) return hit;
+    const idx = rawVerts.length;
+    rawVerts.push({ x, y, z, u: pu, v: pv, ni: normalToQuakeIdx(nx, ny, nz) });
+    vertMap.set(key, idx);
+    return idx;
   };
 
-  // Build axe in local weapon space (+X forward, +Y left, +Z up), centered around grip at (15, -3.8, -9.2)
-  // 1. Armored Ranger forearm / gauntlet grip entering from lower-right
-  addPrism(
-    [5.5, -7.8, -17.0], [9.5, -7.8, -17.0], [9.5, -4.6, -15.6], [5.5, -4.6, -15.6],
-    [11.0, -5.8, -12.6], [14.8, -5.8, -12.6], [14.8, -2.8, -11.4], [11.0, -2.8, -11.4],
-    4, 56, 98, 125
-  );
-  // Leather glove knuckles wrapped around haft
-  addPrism(
-    [11.4, -5.3, -12.8], [15.4, -5.3, -12.8], [15.4, -2.5, -11.8], [11.4, -2.5, -11.8],
-    [12.4, -5.0, -10.0], [16.2, -5.0, -10.0], [16.2, -2.4, -9.2], [12.4, -2.4, -9.2],
-    60, 118, 98, 125
-  );
+  for (const [i0, i1, i2] of localMesh.tris) {
+    const a = localMesh.verts[i0];
+    const b = localMesh.verts[i1];
+    const c = localMesh.verts[i2];
+    const va = addVert(a.x, a.y, a.z, a.nx, a.ny, a.nz, a.u, a.v);
+    const vb = addVert(b.x, b.y, b.z, b.nx, b.ny, b.nz, b.u, b.v);
+    const vc = addVert(c.x, c.y, c.z, c.nx, c.ny, c.nz, c.u, c.v);
+    if (va !== vb && vb !== vc && vc !== va) {
+      // Quake MDL uses CW front-facing winding (reversed from OpenGL CCW)
+      rawTris.push([va, vc, vb]);
+    }
+  }
 
-  // 2. Iron pommel cap below fist + heavy oak haft rising forward-up toward center
-  addPrism(
-    [11.6, -4.7, -14.8], [13.8, -4.7, -14.8], [13.8, -3.0, -14.8], [11.6, -3.0, -14.8],
-    [12.4, -4.5, -12.6], [14.4, -4.5, -12.6], [14.4, -3.1, -12.6], [12.4, -3.1, -12.6],
-    4, 48, 52, 74
-  );
-  // Main oak wooden shaft (tilted forward-up & slightly left toward screen center)
-  addPrism(
-    [13.0, -4.4, -12.6], [14.8, -4.4, -12.6], [14.8, -3.0, -12.6], [13.0, -3.0, -12.6],
-    [18.2, -2.6, -1.8], [20.1, -2.6, -1.8], [20.1, -1.2, -1.8], [18.2, -1.2, -1.8],
-    4, 120, 76, 95
-  );
-
-  // 3. Riveted dark forged-iron axe head socket collar
-  addPrism(
-    [17.0, -3.1, -5.6], [20.4, -3.1, -5.6], [20.4, -1.1, -5.6], [17.0, -1.1, -5.6],
-    [17.8, -2.9, -0.6], [21.2, -2.9, -0.6], [21.2, -0.9, -0.6], [17.8, -0.9, -0.6],
-    4, 62, 50, 73
-  );
-  // Top iron finial cap above axe head
-  addPrism(
-    [18.2, -2.7, -0.6], [20.6, -2.7, -0.6], [20.6, -1.1, -0.6], [18.2, -1.1, -0.6],
-    [18.9, -2.2, 0.8], [20.1, -2.2, 0.8], [20.1, -1.5, 0.8], [18.9, -1.5, 0.8],
-    64, 118, 50, 73
-  );
-
-  // 4. Forged-steel crescent Battle Axe blade (thick spine tapering forward into gleaming crescent cutting edge!)
-  // Upper blade cheek -> sharp top horn
-  addPrism(
-    [19.8, -2.7, -3.0], [24.2, -2.2, -2.6], [24.2, -1.5, -2.6], [19.8, -1.1, -3.0],
-    [20.4, -2.5, -0.8], [26.8, -2.0, 1.4], [26.8, -1.7, 1.4], [20.4, -1.1, -0.8],
-    6, 92, 4, 44
-  );
-  // Lower blade cheek -> bearded downward horn
-  addPrism(
-    [19.2, -2.8, -5.4], [25.6, -2.1, -7.8], [25.6, -1.6, -7.8], [19.2, -1.2, -5.4],
-    [19.8, -2.7, -3.0], [24.2, -2.2, -2.6], [24.2, -1.5, -2.6], [19.8, -1.1, -3.0],
-    6, 92, 4, 44
-  );
-  // Honed gleaming steel cutting edge crescent bevel (upper + lower edge wedges)
-  addPrism(
-    [24.2, -2.2, -2.6], [27.4, -1.92, -3.0], [27.4, -1.78, -3.0], [24.2, -1.5, -2.6],
-    [26.8, -2.0, 1.4], [28.4, -1.92, 2.0], [28.4, -1.78, 2.0], [26.8, -1.7, 1.4],
-    94, 125, 4, 44
-  );
-  addPrism(
-    [25.6, -2.1, -7.8], [27.0, -1.92, -8.4], [27.0, -1.78, -8.4], [25.6, -1.6, -7.8],
-    [24.2, -2.2, -2.6], [27.4, -1.92, -3.0], [27.4, -1.78, -3.0], [24.2, -1.5, -2.6],
-    94, 125, 4, 44
-  );
-
-  // 5. Rear forged-iron armor-piercing war-spike behind socket
-  addPrism(
-    [14.2, -2.3, -4.0], [17.4, -2.7, -4.4], [17.4, -1.4, -4.4], [14.2, -1.8, -4.0],
-    [14.2, -2.2, -3.2], [17.8, -2.6, -2.2], [17.8, -1.3, -2.2], [14.2, -1.9, -3.2],
-    64, 118, 50, 73
-  );
-
-  // 6 animated pose frames: [name, dx, dy, dz, pitchRad, yawRad, rollRad]
-  // Idle angled ~36 deg inward (yaw=0.64, roll=0.22) so the broad crescent battle-axe blade & gleaming honed edge read clearly!
+  // 6 animated pose frames in camera-space Euler offsets matching QuakeFPSMode:
+  // [name, tx, ty, tz, pitch, yaw, roll]
+  const p0 = QUAKE_AXE_IDLE_POSE;
   const poses: ReadonlyArray<readonly [string, number, number, number, number, number, number]> = [
-    ['idle',   0.5, -1.0,  0.4, -0.08,  0.64,  0.22],
-    ['swing1', -2.0, -2.8,  3.2, -0.48,  0.38, -0.08], // Wind-up
-    ['swing2',  2.6,  1.2,  1.6,  0.18,  0.86,  0.48], // High strike
-    ['swing3',  5.0,  5.2, -2.2,  0.72,  1.15,  0.78], // Diagonal slash across center
-    ['swing4',  2.8,  6.8, -5.2,  0.98,  1.26,  0.90], // Follow-through
-    ['swing5',  1.0,  1.8, -1.6,  0.28,  0.84,  0.44], // Recovery
+    ['idle',   0.000,  0.000,  0.000, p0.pitch,         p0.yaw,         p0.roll],
+    ['swing1', 0.055,  0.105,  0.045, p0.pitch + 0.44,  p0.yaw + 0.22,  p0.roll - 0.34], // Cock high-right
+    ['swing2', -0.06,  0.040, -0.020, p0.pitch - 0.16,  p0.yaw - 0.08,  p0.roll + 0.18], // Mid-chop
+    ['swing3', -0.22, -0.090, -0.085, p0.pitch - 0.72,  p0.yaw - 0.26,  p0.roll + 0.56], // Slash across center
+    ['swing4', -0.28, -0.140, -0.100, p0.pitch - 0.90,  p0.yaw - 0.32,  p0.roll + 0.66], // Follow-through
+    ['swing5', -0.11, -0.055, -0.040, p0.pitch - 0.36,  p0.yaw - 0.12,  p0.roll + 0.26], // Recovery
   ];
 
-  // Pivot around grip (13.5, -3.8, -12.0)
-  const pivX = 13.5, pivY = -3.8, pivZ = -12.0;
+  // Transform Local Axe -> Camera Space (+X right, +Y up, -Z forward) -> Quake MDL Space (+X fwd, +Y left, +Z up)
+  const Q_SCALE = 36.0;
   const frameVerts: Array<Array<{ x: number; y: number; z: number; ni: number }>> = [];
   let minX = Infinity, maxX = -Infinity;
   let minY = Infinity, maxY = -Infinity;
   let minZ = Infinity, maxZ = -Infinity;
 
-  for (const [, dx, dy, dz, pitch, yaw, roll] of poses) {
+  for (const [, tx, ty, tz, pitch, yaw, roll] of poses) {
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const cy = Math.cos(yaw), sy = Math.sin(yaw);
     const cr = Math.cos(roll), sr = Math.sin(roll);
+    const r00 = cy * cr + sy * sp * sr;
+    const r01 = -cy * sr + sy * sp * cr;
+    const r02 = sy * cp;
+    const r10 = cp * sr;
+    const r11 = cp * cr;
+    const r12 = -sp;
+    const r20 = -sy * cr + cy * sp * sr;
+    const r21 = sy * sr + cy * sp * cr;
+    const r22 = cy * cp;
+    const ox = p0.pivotX + tx;
+    const oy = p0.pivotY + ty;
+    const oz = p0.pivotZ + tz;
+
     const fv: Array<{ x: number; y: number; z: number; ni: number }> = [];
     for (const v of rawVerts) {
-      let x = v.x - pivX;
-      let y = v.y - pivY;
-      let z = v.z - pivZ;
-      // Roll around X
-      const y1 = y * cr - z * sr;
-      const z1 = y * sr + z * cr;
-      // Pitch around Y (positive pitches blade forward-down)
-      const x2 = x * cp + z1 * sp;
-      const z2 = -x * sp + z1 * cp;
-      // Yaw around Z (positive swings blade left across center)
-      const x3 = x2 * cy - y1 * sy + pivX + dx;
-      const y3 = x2 * sy + y1 * cy + pivY + dy;
-      const z3 = z2 + pivZ + dz;
-      if (x3 < minX) minX = x3; if (x3 > maxX) maxX = x3;
-      if (y3 < minY) minY = y3; if (y3 > maxY) maxY = y3;
-      if (z3 < minZ) minZ = z3; if (z3 > maxZ) maxZ = z3;
-      fv.push({ x: x3, y: y3, z: z3, ni: v.ni });
+      const cx = r00 * v.x + r01 * v.y + r02 * v.z + ox;
+      const cyP = r10 * v.x + r11 * v.y + r12 * v.z + oy;
+      const cz = r20 * v.x + r21 * v.y + r22 * v.z + oz;
+      // Right-handed axis map from OpenGL camera space to Quake viewmodel space
+      const qx = -cz * Q_SCALE;
+      const qy = -cx * Q_SCALE;
+      const qz = cyP * Q_SCALE;
+      if (qx < minX) minX = qx; if (qx > maxX) maxX = qx;
+      if (qy < minY) minY = qy; if (qy > maxY) maxY = qy;
+      if (qz < minZ) minZ = qz; if (qz > maxZ) maxZ = qz;
+      fv.push({ x: qx, y: qy, z: qz, ni: v.ni });
     }
     frameVerts.push(fv);
   }
@@ -1125,46 +1053,7 @@ function buildBattleAxeMdl(): ArrayBuffer {
   let p = 84;
   view.setUint32(p, 0, true);
   p += 4;
-  // 128x128 forged steel blade, dark iron socket, weathered oak wood haft, and armored Ranger gauntlet skin
-  for (let y = 0; y < skinH; y++) {
-    for (let x = 0; x < skinW; x++) {
-      const n = ((x * 19) ^ (y * 37)) & 3;
-      let col = 6;
-      if (y < 48) {
-        // Forged battle-axe steel blade (x=94..127 = gleaming honed cutting edge!)
-        if (x >= 94) {
-          col = x >= 110 ? 15 : 12 + (n & 1);
-        } else {
-          // Hammered steel blade cheek with crisp forged sheen & subtle dark patina
-          const scratch = ((x * 3 + y * 5) % 23) === 0;
-          const patina = ((x * 7) ^ (y * 13)) % 23 === 0;
-          col = scratch ? 13 : patina ? 85 : 9 + (n >> 1);
-        }
-      } else if (y < 75) {
-        // Dark riveted forged iron socket & rear spike
-        const rivet = (y === 56 || y === 68) && (x & 15) === 8;
-        col = rivet ? 110 : 7 + (n & 1);
-      } else if (y < 97) {
-        // Weathered medieval oak wood grain & bronze-brown leather wrap stripes
-        const leatherBand = (x >= 28 && x <= 42) || (x >= 80 && x <= 94);
-        if (leatherBand) {
-          col = 87 + (n & 1);
-        } else {
-          const grain = ((y + ((x * 3) >> 3)) & 3) === 0 ? 23 : 27;
-          col = grain + (n & 1);
-        }
-      } else {
-        // Armored olive-steel Ranger gauntlet & leather glove
-        if (x < 58) {
-          const plate = (x & 15) === 0 ? 20 : 56 + (n & 1);
-          col = plate;
-        } else {
-          col = 22 + (n & 1);
-        }
-      }
-      u8[p + y * skinW + x] = col;
-    }
-  }
+  u8.set(skinIndices, p);
   p += skinBytes;
 
   for (const v of rawVerts) {
@@ -1205,14 +1094,17 @@ function buildBattleAxeMdl(): ArrayBuffer {
 }
 
 let cachedBaseVfs: Record<string, ArrayBuffer> | null = null;
+let cachedBaseVfsRealSkin = false;
 
 /**
  * Returns the static clean-room Quake 1 VFS files (cached across BSP rebuilds).
  */
-export function buildQuakeBaseVfs(): Record<string, ArrayBuffer> {
-  if (cachedBaseVfs) return cachedBaseVfs;
+export function buildQuakeBaseVfs(texPack?: QuakeTexturePack): Record<string, ArrayBuffer> {
+  const hasRealSkin = Boolean(texPack?.isRealPhotoPack);
+  if (cachedBaseVfs && (cachedBaseVfsRealSkin || !hasRealSkin)) return cachedBaseVfs;
 
-  const palette = buildQuakeStylePalette();
+  const palette = texPack?.palette ?? buildQuakeStylePalette();
+  const axeSkin = texPack?.axeSkin ?? getQuakeTexturePack().axeSkin;
   const colormap = buildQuakeColormap(palette);
 
   const wadEntries: Array<{ name: string; type: number; data: ArrayBuffer }> = [];
@@ -1332,7 +1224,7 @@ function toArrayBuffer(u8: Uint8Array): ArrayBuffer {
       [24, 24, 52],
       (x, y) => (y < 10 ? 104 : ((x ^ y) & 4) ? 24 : 21)
     ),
-    'progs/v_axe.mdl': buildBattleAxeMdl(),
+    'progs/v_axe.mdl': buildBattleAxeMdl(palette, axeSkin),
     'gfx/loading.lmp': makeBannerPic(128, 24, 'LOADING BSP'),
     'gfx/pause.lmp': makeBannerPic(96, 24, 'PAUSED'),
     'gfx/ranking.lmp': makeBannerPic(128, 24, 'RANKING'),
@@ -1413,5 +1305,6 @@ function toArrayBuffer(u8: Uint8Array): ArrayBuffer {
   }
 
   cachedBaseVfs = vfs;
+  cachedBaseVfsRealSkin = hasRealSkin;
   return vfs;
 }

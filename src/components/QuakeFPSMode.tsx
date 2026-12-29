@@ -14,6 +14,7 @@ import {
   type ProceduralTexture,
   type QuakeTexturePack,
 } from '../lib/quakeTextures';
+import { buildQuakeAxeLocalMesh, QUAKE_AXE_IDLE_POSE } from '../lib/quakeAxeMesh';
 import type { DisplayMode, LngLat, ResolutionMode } from '../types/map';
 
 interface QuakeFPSModeProps {
@@ -214,47 +215,63 @@ void main() {
 }
 `;
 
-// Dedicated lit 3D Battle Axe viewmodel shader (camera space + swing/bob transform + torch bounce)
+// Dedicated textured 3D Quake 1 v_axe viewmodel shader (camera space + swing/bob + metallic sheen + torch bounce)
 const WEAP_VS = `
 attribute vec3 a_pos;
 attribute vec3 a_norm;
-attribute vec3 a_col;
+attribute vec2 a_uv;
+attribute float a_spec;
 uniform mat4 u_proj;
 uniform mat4 u_model;
 varying vec3 v_norm;
-varying vec3 v_col;
+varying vec2 v_uv;
+varying float v_spec;
 varying vec3 v_pos;
 void main() {
   vec4 wp = u_model * vec4(a_pos, 1.0);
   gl_Position = u_proj * wp;
   v_norm = (u_model * vec4(a_norm, 0.0)).xyz;
-  v_col = a_col;
+  v_uv = a_uv;
+  v_spec = a_spec;
   v_pos = wp.xyz;
 }
 `;
 
 const WEAP_FS = `
 precision mediump float;
+uniform sampler2D u_axeTex;
 uniform vec3 u_torchBounce;
 uniform vec3 u_tint;
 varying vec3 v_norm;
-varying vec3 v_col;
+varying vec2 v_uv;
+varying float v_spec;
 varying vec3 v_pos;
 void main() {
   vec3 n = normalize(v_norm);
-  // Crisp metallic studio+corridor lighting so the forged steel crescent blade & honed edge read clearly in dark alleys
-  float key = max(0.0, dot(n, normalize(vec3(-0.55, 0.72, 0.58))));
-  float fill = max(0.0, dot(n, normalize(vec3(0.45, 0.32, 0.82)))) * 0.42;
-  float spec = pow(max(0.0, dot(n, normalize(vec3(-0.35, 0.52, 0.78)))), 10.0) * 0.45;
-  float grain = fract(sin(dot(floor(vec2(v_pos.x * 110.0, v_pos.y * 110.0 + v_pos.z * 85.0)), vec2(12.9898, 78.233))) * 43758.5453) * 0.08 - 0.04;
+  vec3 V = normalize(-v_pos);
+  vec3 albedo = texture2D(u_axeTex, v_uv).rgb;
+
+  // Classic moody Quake 1 directional key + subtle corridor fill + metallic steel specular on honed blade
+  vec3 keyDir = normalize(vec3(-0.48, 0.70, 0.56));
+  vec3 fillDir = normalize(vec3(0.55, 0.25, 0.80));
+  vec3 rimDir = normalize(vec3(-0.72, 0.40, -0.55));
+  float key = max(0.0, dot(n, keyDir));
+  float fill = max(0.0, dot(n, fillDir)) * 0.42;
+  float rim = pow(max(0.0, 1.0 - max(0.0, dot(n, V))), 2.6) * max(0.0, dot(n, rimDir) * 0.5 + 0.5) * v_spec * 0.42;
+  vec3 H = normalize(keyDir + V);
+  float spec = pow(max(0.0, dot(n, H)), mix(6.0, 22.0, clamp(v_spec, 0.0, 1.0))) * v_spec * 0.58;
+
   vec2 dCell = mod(floor(gl_FragCoord.xy), 4.0);
-  float bayer = (mod(dCell.x * 3.0 + dCell.y * 5.0, 8.0) - 3.5) / 112.0;
-  vec3 light = vec3(0.38 + grain, 0.35 + grain, 0.36 + grain)
-    + vec3(0.88, 0.84, 0.78) * key * 0.95
-    + vec3(0.45, 0.44, 0.52) * fill
-    + vec3(0.85, 0.78, 0.68) * spec
-    + u_torchBounce * max(0.32, 0.55 + n.z * 0.45);
-  gl_FragColor = vec4(clamp(v_col * light * u_tint + bayer, 0.0, 1.0), 1.0);
+  float bayer = (mod(dCell.x * 3.0 + dCell.y * 5.0, 8.0) - 3.5) / 116.0;
+
+  vec3 diffuse = vec3(0.32, 0.29, 0.30)
+    + vec3(0.92, 0.86, 0.78) * key * 0.88
+    + vec3(0.42, 0.43, 0.52) * fill
+    + u_torchBounce * max(0.28, 0.50 + n.z * 0.50);
+
+  vec3 specCol = mix(vec3(0.86, 0.88, 0.92), vec3(1.0, 0.78, 0.48), clamp(length(u_torchBounce) * 0.55, 0.0, 0.65));
+  vec3 lit = albedo * diffuse + specCol * (spec + rim);
+  gl_FragColor = vec4(clamp(lit * u_tint + bayer, 0.0, 1.0), 1.0);
 }
 `;
 
@@ -1135,140 +1152,30 @@ function buildWorldMesh(world: OsmWorldData, lights: readonly WorldLight[]): Flo
   return new Float32Array(floats);
 }
 
-/**
- * Builds the ONLY weapon: a multi-part 3D Quake 1 Battle Axe viewmodel.
- * Positioned closer to center-bottom in camera space (-Z forward, +X right, +Y up).
- * Vertex format: [x, y, z, nx, ny, nz, r, g, b] (9 floats per vertex).
- */
-function build3dAxeMesh(): Float32Array {
-  const out: number[] = [];
-
-  const pushTri = (
-    a: [number, number, number],
-    b: [number, number, number],
-    c: [number, number, number],
-    col: [number, number, number]
-  ) => {
-    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
-    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-    const nx = uy * vz - uz * vy;
-    const ny = uz * vx - ux * vz;
-    const nz = ux * vy - uy * vx;
-    const l = Math.hypot(nx, ny, nz) || 1;
-    out.push(
-      a[0], a[1], a[2], nx / l, ny / l, nz / l, col[0], col[1], col[2],
-      b[0], b[1], b[2], nx / l, ny / l, nz / l, col[0], col[1], col[2],
-      c[0], c[1], c[2], nx / l, ny / l, nz / l, col[0], col[1], col[2]
-    );
-  };
-
-  const pushQuad = (
-    p0: [number, number, number],
-    p1: [number, number, number],
-    p2: [number, number, number],
-    p3: [number, number, number],
-    col: [number, number, number]
-  ) => {
-    pushTri(p0, p1, p2, col);
-    pushTri(p0, p2, p3, col);
-  };
-
-  const pushPrism = (
-    a0: [number, number, number], a1: [number, number, number],
-    a2: [number, number, number], a3: [number, number, number],
-    b0: [number, number, number], b1: [number, number, number],
-    b2: [number, number, number], b3: [number, number, number],
-    col: [number, number, number]
-  ) => {
-    pushQuad(a0, a1, a2, a3, col);
-    pushQuad(b3, b2, b1, b0, col);
-    pushQuad(a0, b0, b1, a1, col);
-    pushQuad(a1, b1, b2, a2, col);
-    pushQuad(a2, b2, b3, a3, col);
-    pushQuad(a3, b3, b0, a0, col);
-  };
-
-  const gauntlet: [number, number, number] = [0.32, 0.30, 0.24];
-  const leather: [number, number, number] = [0.28, 0.18, 0.12];
-  const oakHaft: [number, number, number] = [0.46, 0.29, 0.16];
-  const darkIron: [number, number, number] = [0.28, 0.27, 0.26];
-  const forgedSteel: [number, number, number] = [0.58, 0.57, 0.56];
-  const honedEdge: [number, number, number] = [0.88, 0.86, 0.82];
-  const bronzeStud: [number, number, number] = [0.68, 0.48, 0.25];
-
-  // Camera space: +X right, +Y up, -Z forward. Closer to center-bottom (x ~ 0.10..0.16, y ~ -0.34..+0.02)
-  // 1. Armored Ranger forearm cuff & leather glove fist
-  pushPrism(
-    [0.24, -0.50, -0.18], [0.34, -0.50, -0.18], [0.32, -0.42, -0.22], [0.22, -0.42, -0.22],
-    [0.14, -0.35, -0.34], [0.23, -0.35, -0.34], [0.21, -0.28, -0.38], [0.13, -0.28, -0.38],
-    gauntlet
-  );
-  pushPrism(
-    [0.11, -0.34, -0.35], [0.21, -0.34, -0.35], [0.20, -0.25, -0.40], [0.10, -0.25, -0.40],
-    [0.10, -0.28, -0.45], [0.19, -0.28, -0.45], [0.18, -0.20, -0.48], [0.09, -0.20, -0.48],
-    leather
-  );
-
-  // 2. Iron pommel cap & weathered oak wooden haft angled forward-up toward screen center
-  pushPrism(
-    [0.14, -0.40, -0.36], [0.19, -0.40, -0.36], [0.19, -0.36, -0.40], [0.14, -0.36, -0.40],
-    [0.13, -0.34, -0.40], [0.18, -0.34, -0.40], [0.18, -0.30, -0.44], [0.13, -0.30, -0.44],
-    darkIron
-  );
-  pushPrism(
-    [0.13, -0.34, -0.40], [0.175, -0.34, -0.40], [0.175, -0.31, -0.45], [0.13, -0.31, -0.45],
-    [0.055, -0.02, -0.60], [0.10, -0.02, -0.60], [0.10, 0.01, -0.65], [0.055, 0.01, -0.65],
-    oakHaft
-  );
-
-  // 3. Riveted dark forged-iron socket collar & bronze bands
-  pushPrism(
-    [0.055, -0.14, -0.53], [0.125, -0.14, -0.53], [0.125, -0.12, -0.63], [0.055, -0.12, -0.63],
-    [0.042, 0.01, -0.58], [0.112, 0.01, -0.58], [0.112, 0.03, -0.68], [0.042, 0.03, -0.68],
-    darkIron
-  );
-  pushPrism(
-    [0.058, 0.01, -0.59], [0.098, 0.01, -0.59], [0.098, 0.02, -0.66], [0.058, 0.02, -0.66],
-    [0.068, 0.06, -0.61], [0.088, 0.06, -0.61], [0.088, 0.06, -0.65], [0.068, 0.06, -0.65],
-    bronzeStud
-  );
-
-  // 4. Forged-steel crescent Battle Axe blade sweeping forward-left with honed cutting edge
-  // Upper blade cheek -> top horn
-  pushPrism(
-    [0.052, -0.08, -0.61], [0.104, -0.08, -0.61], [0.092, -0.06, -0.76], [0.064, -0.06, -0.76],
-    [0.048, 0.00, -0.63], [0.100, 0.00, -0.63], [0.084, 0.07, -0.84], [0.068, 0.07, -0.84],
-    forgedSteel
-  );
-  // Lower blade cheek -> bearded downward horn
-  pushPrism(
-    [0.056, -0.14, -0.58], [0.106, -0.14, -0.58], [0.088, -0.22, -0.80], [0.068, -0.22, -0.80],
-    [0.052, -0.08, -0.61], [0.104, -0.08, -0.61], [0.092, -0.06, -0.76], [0.064, -0.06, -0.76],
-    forgedSteel
-  );
-  // Gleaming honed crescent cutting edge (upper & lower sharp wedges)
-  pushPrism(
-    [0.064, -0.06, -0.76], [0.092, -0.06, -0.76], [0.080, -0.07, -0.86], [0.074, -0.07, -0.86],
-    [0.068, 0.07, -0.84], [0.084, 0.07, -0.84], [0.079, 0.09, -0.90], [0.074, 0.09, -0.90],
-    honedEdge
-  );
-  pushPrism(
-    [0.068, -0.22, -0.80], [0.088, -0.22, -0.80], [0.080, -0.24, -0.85], [0.074, -0.24, -0.85],
-    [0.064, -0.06, -0.76], [0.092, -0.06, -0.76], [0.080, -0.07, -0.86], [0.074, -0.07, -0.86],
-    honedEdge
-  );
-
-  // 5. Rear forged-iron armor-piercing war-spike behind socket
-  pushPrism(
-    [0.062, -0.10, -0.54], [0.108, -0.10, -0.54], [0.096, -0.09, -0.44], [0.074, -0.09, -0.44],
-    [0.062, -0.04, -0.56], [0.108, -0.04, -0.56], [0.092, -0.06, -0.44], [0.078, -0.06, -0.44],
-    darkIron
-  );
-
-  return new Float32Array(out);
+function uploadAxeSkinTexture(
+  gl: WebGLRenderingContext,
+  skin: ProceduralTexture,
+  existing?: WebGLTexture | null
+): WebGLTexture {
+  const tex = existing ?? gl.createTexture()!;
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, skin.width, skin.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, skin.rgba);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return tex;
 }
 
-/** Writes viewmodel rigid transform (translation + Euler pitch/yaw/roll around grip pivot). */
+/**
+ * Builds the ONLY weapon: authentic 1996 Quake 1 `v_axe` single-bit battle axe + Ranger hand/forearm.
+ * Vertex format: [x, y, z, nx, ny, nz, u, v, spec] (9 floats per vertex, centered at grip pivot).
+ */
+function build3dAxeMesh(): Float32Array {
+  return buildQuakeAxeLocalMesh().webglVerts;
+}
+
+/** Writes viewmodel rigid transform placing Local Axe origin (grip pivot) at camera-space pivot + Euler pose. */
 function writeWeaponModelMatrix(
   out: Float32Array,
   tx: number,
@@ -1291,14 +1198,12 @@ function writeWeaponModelMatrix(
   const r20 = -sy * cr + cy * sp * sr;
   const r21 = sy * sr + cy * sp * cr;
   const r22 = cy * cp;
-  // Pivot around grip (0.14, -0.32, -0.42)
-  const px = 0.14, py = -0.32, pz = -0.42;
   out[0] = r00; out[1] = r10; out[2] = r20; out[3] = 0;
   out[4] = r01; out[5] = r11; out[6] = r21; out[7] = 0;
   out[8] = r02; out[9] = r12; out[10] = r22; out[11] = 0;
-  out[12] = tx + px - (r00 * px + r01 * py + r02 * pz);
-  out[13] = ty + py - (r10 * px + r11 * py + r12 * pz);
-  out[14] = tz + pz - (r20 * px + r21 * py + r22 * pz);
+  out[12] = QUAKE_AXE_IDLE_POSE.pivotX + tx;
+  out[13] = QUAKE_AXE_IDLE_POSE.pivotY + ty;
+  out[14] = QUAKE_AXE_IDLE_POSE.pivotZ + tz;
   out[15] = 1;
   return out;
 }
@@ -1500,9 +1405,11 @@ export function QuakeFPSMode({
     const weapLoc = {
       a_pos: gl.getAttribLocation(weapProg, 'a_pos'),
       a_norm: gl.getAttribLocation(weapProg, 'a_norm'),
-      a_col: gl.getAttribLocation(weapProg, 'a_col'),
+      a_uv: gl.getAttribLocation(weapProg, 'a_uv'),
+      a_spec: gl.getAttribLocation(weapProg, 'a_spec'),
       u_proj: gl.getUniformLocation(weapProg, 'u_proj'),
       u_model: gl.getUniformLocation(weapProg, 'u_model'),
+      u_axeTex: gl.getUniformLocation(weapProg, 'u_axeTex'),
       u_torchBounce: gl.getUniformLocation(weapProg, 'u_torchBounce'),
       u_tint: gl.getUniformLocation(weapProg, 'u_tint'),
     };
@@ -1518,7 +1425,8 @@ export function QuakeFPSMode({
       worldLoc.a_relH,
       weapLoc.a_pos,
       weapLoc.a_norm,
-      weapLoc.a_col
+      weapLoc.a_uv,
+      weapLoc.a_spec
     );
     const setActiveAttribs = (active: readonly number[]) => {
       for (let slot = 0; slot <= maxAttribSlot; slot++) {
@@ -1535,10 +1443,11 @@ export function QuakeFPSMode({
       worldLoc.a_shade,
       worldLoc.a_relH,
     ].filter((i) => i >= 0);
-    const weapAttribs = [weapLoc.a_pos, weapLoc.a_norm, weapLoc.a_col].filter((i) => i >= 0);
+    const weapAttribs = [weapLoc.a_pos, weapLoc.a_norm, weapLoc.a_uv, weapLoc.a_spec].filter((i) => i >= 0);
 
     const atlasTex = uploadAtlasTexture(gl, getAtlasTextures(fallbackPack));
     const skyTex = uploadSkyTexture(gl, fallbackPack.sky);
+    const axeTex = uploadAxeSkinTexture(gl, fallbackPack.axeSkin);
     let lightMapTex: WebGLTexture | null = null;
     let worldLights: WorldLight[] = [];
 
@@ -1547,6 +1456,7 @@ export function QuakeFPSMode({
       if (disposed || !realPack.isRealPhotoPack) return;
       uploadAtlasTexture(gl, getAtlasTextures(realPack), atlasTex);
       uploadSkyTexture(gl, realPack.sky, skyTex);
+      uploadAxeSkinTexture(gl, realPack.axeSkin, axeTex);
     });
 
     const skyBuf = gl.createBuffer()!;
@@ -2156,59 +2066,61 @@ export function QuakeFPSMode({
         gl.drawArrays(gl.TRIANGLES, 0, worldVertCount);
       }
 
-      // Pass 3: AXE-ONLY 3D Viewmodel with Quake 1 Figure-8 Bob, Strafe Tilt & Diagonal Chop Swing
+      // Pass 3: Authentic 1996 Quake 1 Single-Bit Axe Viewmodel (Figure-8 Bob, Strafe Tilt & Overhead Hack)
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST);
       gl.useProgram(weapProg);
       const weapProj = writePerspective(SCRATCH_PROJ, (62 * Math.PI) / 180, aspect, 0.04, 10);
       const bobScale = player.onGround ? Math.min(1, horizSpeed / 8.5) : 0.15;
       // Classic Quake 1 figure-8 walk bob: horizontal sin(t), vertical -abs(cos(t))
-      let wx = Math.sin(player.bobPhase) * 0.026 * bobScale;
-      let wy = -Math.abs(Math.cos(player.bobPhase)) * 0.022 * bobScale;
-      let wz = Math.sin(player.bobPhase * 2.0) * 0.012 * bobScale;
-  // Default idle stance: rotate axe ~34 deg inward so the broad crescent steel blade & gleaming edge face the viewer unmistakably!
-  const idleYaw = 0.60;
-  const idleRoll = 0.24;
-  const idlePitch = -0.10;
-  let wPitch = idlePitch;
-  let wYaw = idleYaw;
-  let wRoll = idleRoll - player.roll * 1.4;
+      let wx = Math.sin(player.bobPhase) * 0.024 * bobScale;
+      let wy = -Math.abs(Math.cos(player.bobPhase)) * 0.020 * bobScale;
+      let wz = Math.sin(player.bobPhase * 2.0) * 0.010 * bobScale;
 
-  if (player.swingPhase > 0) {
-    const s = player.swingPhase;
-    if (s < 0.25) {
-      // Crisp wind-up back & high
-      const k = s / 0.25;
-      wx += 0.06 * k;
-      wy += 0.09 * k;
-      wz += 0.06 * k;
-      wPitch += 0.42 * k;
-      wRoll -= 0.28 * k;
-    } else if (s < 0.62) {
-      // Fast diagonal downward slash across center-bottom
-      const k = (s - 0.25) / 0.37;
-      const ease = 1 - (1 - k) * (1 - k);
-      wx += 0.06 - 0.34 * ease;
-      wy += 0.09 - 0.22 * ease;
-      wz += 0.06 - 0.16 * ease;
-      wPitch += 0.42 - 1.38 * ease;
-      wYaw += 0.55 * ease;
-      wRoll += -0.28 + 0.96 * ease;
-    } else {
-      // Snappy recovery to ready stance
-      const k = 1 - (s - 0.62) / 0.38;
-      wx += -0.28 * k;
-      wy += -0.13 * k;
-      wz += -0.10 * k;
-      wPitch += -0.96 * k;
-      wYaw += 0.55 * k;
-      wRoll += 0.68 * k;
-    }
-  }
+      let wPitch = QUAKE_AXE_IDLE_POSE.pitch;
+      let wYaw = QUAKE_AXE_IDLE_POSE.yaw;
+      let wRoll = QUAKE_AXE_IDLE_POSE.roll - player.roll * 1.4;
+
+      if (player.swingPhase > 0) {
+        const s = player.swingPhase;
+        if (s < 0.24) {
+          // Quake 1 cock-back: raise axe high-right, tilting wrist backward
+          const k = s / 0.24;
+          const ease = k * k;
+          wx += 0.055 * ease;
+          wy += 0.105 * ease;
+          wz += 0.045 * ease;
+          wPitch += 0.44 * ease;
+          wYaw += 0.22 * ease;
+          wRoll -= 0.34 * ease;
+        } else if (s < 0.60) {
+          // Explosive diagonal downward-left chop right across the center crosshair
+          const k = (s - 0.24) / 0.36;
+          const ease = 1 - (1 - k) * (1 - k);
+          wx += 0.055 - 0.33 * ease;
+          wy += 0.105 - 0.24 * ease;
+          wz += 0.045 - 0.14 * ease;
+          wPitch += 0.44 - 1.32 * ease;
+          wYaw += 0.22 - 0.52 * ease;
+          wRoll += -0.34 + 0.98 * ease;
+        } else {
+          // Snappy recovery back into lower-right ready stance
+          const k = 1 - (s - 0.60) / 0.40;
+          wx += -0.275 * k;
+          wy += -0.135 * k;
+          wz += -0.095 * k;
+          wPitch += -0.88 * k;
+          wYaw += -0.30 * k;
+          wRoll += 0.64 * k;
+        }
+      }
 
       const weapModel = writeWeaponModelMatrix(SCRATCH_MODEL, wx, wy, wz, wPitch, wYaw, wRoll);
       gl.uniformMatrix4fv(weapLoc.u_proj, false, weapProj);
       gl.uniformMatrix4fv(weapLoc.u_model, false, weapModel);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, axeTex);
+      gl.uniform1i(weapLoc.u_axeTex, 0);
       gl.uniform3f(weapLoc.u_torchBounce, Math.min(1.4, axeTorchR), Math.min(0.85, axeTorchG), Math.min(0.35, axeTorchB));
       gl.uniform3fv(weapLoc.u_tint, tint);
 
@@ -2216,7 +2128,8 @@ export function QuakeFPSMode({
       setActiveAttribs(weapAttribs);
       if (weapLoc.a_pos >= 0) gl.vertexAttribPointer(weapLoc.a_pos, 3, gl.FLOAT, false, 36, 0);
       if (weapLoc.a_norm >= 0) gl.vertexAttribPointer(weapLoc.a_norm, 3, gl.FLOAT, false, 36, 12);
-      if (weapLoc.a_col >= 0) gl.vertexAttribPointer(weapLoc.a_col, 3, gl.FLOAT, false, 36, 24);
+      if (weapLoc.a_uv >= 0) gl.vertexAttribPointer(weapLoc.a_uv, 2, gl.FLOAT, false, 36, 24);
+      if (weapLoc.a_spec >= 0) gl.vertexAttribPointer(weapLoc.a_spec, 1, gl.FLOAT, false, 36, 32);
       gl.drawArrays(gl.TRIANGLES, 0, axeVerts.length / 9);
 
       // Update animated Ranger status face (subtle left/right glance, strafe lean, swing/impact reaction)
@@ -2300,6 +2213,7 @@ export function QuakeFPSMode({
       }
       gl.deleteTexture(atlasTex);
       gl.deleteTexture(skyTex);
+      gl.deleteTexture(axeTex);
       if (lightMapTex) gl.deleteTexture(lightMapTex);
       gl.deleteBuffer(worldBuf);
       gl.deleteBuffer(skyBuf);
