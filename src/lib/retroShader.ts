@@ -117,6 +117,8 @@ export interface RetroGpuPipeline {
       beamRgb: [number, number, number];
       clipY0?: number;
       clipY1?: number;
+      /** Skip redundant texSubImage2D across multi-band CRT scan sweeps of the same frame */
+      uploadSource?: boolean;
     }
   ) => void;
   dispose: () => void;
@@ -260,16 +262,18 @@ export function createRetroGpuPipeline(canvas: HTMLCanvasElement): RetroGpuPipel
       gl.enableVertexAttribArray(aPos);
       gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
-      // Upload MapLibre WebGL canvas directly GPU -> GPU
+      // Upload MapLibre WebGL canvas directly GPU -> GPU (skip redundant uploads during multi-band scan sweeps)
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, mapTex);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-      if (srcCanvas.width !== lastSrcW || srcCanvas.height !== lastSrcH) {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
-        lastSrcW = srcCanvas.width;
-        lastSrcH = srcCanvas.height;
-      } else {
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
+      if (opts.uploadSource !== false || lastSrcW === 0 || srcCanvas.width !== lastSrcW || srcCanvas.height !== lastSrcH) {
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+        if (srcCanvas.width !== lastSrcW || srcCanvas.height !== lastSrcH) {
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
+          lastSrcW = srcCanvas.width;
+          lastSrcH = srcCanvas.height;
+        } else {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
+        }
       }
       gl.uniform1i(uMap, 0);
 
@@ -317,12 +321,17 @@ export function createRetroGpuPipeline(canvas: HTMLCanvasElement): RetroGpuPipel
     dispose() {
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
-      if (mapTex) gl.deleteTexture(mapTex);
-      if (lutTex) gl.deleteTexture(lutTex);
-      if (quadBuf) gl.deleteBuffer(quadBuf);
-      if (prog) gl.deleteProgram(prog);
-      if (vs) gl.deleteShader(vs);
-      if (fs) gl.deleteShader(fs);
+      if (!gl.isContextLost()) {
+        if (mapTex) gl.deleteTexture(mapTex);
+        if (lutTex) gl.deleteTexture(lutTex);
+        if (quadBuf) gl.deleteBuffer(quadBuf);
+        if (prog) gl.deleteProgram(prog);
+        if (vs) gl.deleteShader(vs);
+        if (fs) gl.deleteShader(fs);
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
+      canvas.width = 0;
+      canvas.height = 0;
     },
   };
 }

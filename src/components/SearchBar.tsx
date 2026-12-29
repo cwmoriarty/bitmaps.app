@@ -22,6 +22,7 @@ interface SearchBarProps {
   onOpenDrawer: () => void;
   onLocateGps: () => void;
   onOpenDirections: () => void;
+  onShare?: () => void;
   onUserInteract?: () => void;
 }
 
@@ -83,18 +84,27 @@ export function SearchBar({
   onOpenDrawer,
   onLocateGps,
   onOpenDirections,
+  onShare,
   onUserInteract,
 }: SearchBarProps) {
   const [query, setQuery] = useState(activeLabel ?? '');
   const [results, setResults] = useState<Place[]>([]);
+  const [activeIndex, setActiveIndex] = useState<number>(-1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const submitAbortRef = useRef<AbortController | null>(null);
   const biasRef = useRef<LngLat | undefined>(bias);
   biasRef.current = bias;
 
   const prevActiveLabelRef = useRef<string | null>(activeLabel);
+
+  useEffect(() => {
+    return () => {
+      submitAbortRef.current?.abort();
+    };
+  }, []);
 
   // Reflect externally selected target address (map click, saved place, or initial URL ?q=...)
   useEffect(() => {
@@ -108,8 +118,9 @@ export function SearchBar({
 
   useEffect(() => {
     const trimmed = query.trim();
-    if (trimmed.length < 2) {
+    if (!trimmed) {
       setResults([]);
+      setActiveIndex(-1);
       setError(null);
       return;
     }
@@ -119,12 +130,22 @@ export function SearchBar({
       return;
     }
 
+    // Always resolve coordinates locally at any length (zero network required)
     const coordPlace = parseCoordinateQuery(trimmed);
     if (coordPlace) {
       setResults([coordPlace]);
+      setActiveIndex(0);
       setError(null);
       setLoading(false);
       setOpen(true);
+      return;
+    }
+
+    // Require 3+ characters & 360ms debounce for network autocomplete to protect geocoder quota at scale
+    if (trimmed.length < 3) {
+      setResults([]);
+      setActiveIndex(-1);
+      setError(null);
       return;
     }
 
@@ -135,18 +156,23 @@ export function SearchBar({
       try {
         const items = await searchPlaces(trimmed, biasRef.current, controller.signal);
         setResults(items);
+        setActiveIndex(items.length > 0 ? 0 : -1);
         setOpen(true);
       } catch (err) {
         if ((err as Error).name !== 'AbortError') {
           const msg = (err as Error).message;
-          setError(msg && (msg.includes('Offline') || msg.includes('rate-limited')) ? msg : 'Search unavailable right now.');
+          setError(
+            msg && (msg.includes('Offline') || msg.includes('rate-limited') || msg.includes('timed out'))
+              ? msg
+              : 'Search unavailable right now.'
+          );
         }
       } finally {
         if (!controller.signal.aborted) {
           setLoading(false);
         }
       }
-    }, 300);
+    }, 360);
 
     return () => {
       window.clearTimeout(timer);
@@ -173,32 +199,78 @@ export function SearchBar({
       setOpen(false);
       return;
     }
-    if (results[0]) {
-      onSelectPlace(results[0], trimmed);
+    const picked = activeIndex >= 0 && results[activeIndex] ? results[activeIndex] : results[0];
+    if (picked) {
+      onSelectPlace(picked, trimmed);
+      setQuery(picked.name);
       setOpen(false);
       return;
     }
+    submitAbortRef.current?.abort();
+    const controller = new AbortController();
+    submitAbortRef.current = controller;
     try {
       setLoading(true);
-      const items = await searchPlaces(trimmed, bias);
+      const items = await searchPlaces(trimmed, bias, controller.signal);
+      if (controller.signal.aborted) return;
       setResults(items);
       if (items[0]) {
         onSelectPlace(items[0], trimmed);
+        setQuery(items[0].name);
         setOpen(false);
       } else {
         setError('No places found.');
         setOpen(true);
       }
-    } catch {
-      setError('Search unavailable right now.');
-      setOpen(true);
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') {
+        const msg = (err as Error).message;
+        setError(
+          msg && (msg.includes('Offline') || msg.includes('rate-limited') || msg.includes('timed out'))
+            ? msg
+            : 'Search unavailable right now.'
+        );
+        setOpen(true);
+      }
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
+    }
+  };
+
+  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown' && open && results.length > 0) {
+      e.preventDefault();
+      setActiveIndex((idx) => (idx + 1) % results.length);
+      return;
+    }
+    if (e.key === 'ArrowUp' && open && results.length > 0) {
+      e.preventDefault();
+      setActiveIndex((idx) => (idx <= 0 ? results.length - 1 : idx - 1));
+      return;
+    }
+    if (e.key === 'Escape' && open) {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+      void handleSubmitQuery();
     }
   };
 
   const isWebMaps2005 =
     stylePreset === 'webmaps2005' && (displayMode === 'vga' || displayMode === 'svga');
+  const presetLabel = PRESET_SHORT_LABELS[stylePreset];
+  const listboxVisible = open && (loading || Boolean(error) || results.length > 0);
+  const activeOptionId =
+    listboxVisible && activeIndex >= 0 && results[activeIndex]
+      ? `search-opt-${activeIndex}`
+      : undefined;
 
   return (
     <div className="search-wrap" ref={wrapRef}>
@@ -218,6 +290,14 @@ export function SearchBar({
               <button type="button" className="wm05-link" onClick={onLocateGps}>
                 {locatingGps ? 'Locating...' : 'Locate'}
               </button>
+              {onShare && (
+                <>
+                  <span>·</span>
+                  <button type="button" className="wm05-link" onClick={onShare}>
+                    Share
+                  </button>
+                </>
+              )}
             </div>
           </div>
           <div className="wm05-form-row">
@@ -225,6 +305,11 @@ export function SearchBar({
               id="map-search-input"
               className="wm05-input"
               type="search"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={listboxVisible}
+              aria-controls="search-results-listbox"
+              aria-activedescendant={activeOptionId}
               value={query}
               onChange={(e) => {
                 onUserInteract?.();
@@ -232,13 +317,7 @@ export function SearchBar({
                 setQuery(val);
                 if (!val.trim()) onClearTarget?.();
               }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                  handleSubmitQuery();
-                }
-              }}
+              onKeyDown={handleInputKeyDown}
               onFocus={() => {
                 onUserInteract?.();
                 if (results.length > 0) setOpen(true);
@@ -253,6 +332,7 @@ export function SearchBar({
                 onClick={() => {
                   setQuery('');
                   setResults([]);
+                  setActiveIndex(-1);
                   setOpen(false);
                   onClearTarget?.();
                 }}
@@ -267,7 +347,7 @@ export function SearchBar({
               className="wm05-submit"
               onClick={() => {
                 onUserInteract?.();
-                handleSubmitQuery();
+                void handleSubmitQuery();
               }}
             >
               Search Maps
@@ -280,11 +360,11 @@ export function SearchBar({
             type="button"
             className="btn btn-sm mode-badge-btn"
             onClick={onOpenDrawer}
-            aria-label="Open modes and display settings"
+            aria-label={`${presetLabel} — open modes and display settings`}
             title="Modes & Display (M)"
           >
             <PixelIcon name="menu" size={16} />
-            <span className="mode-badge-text">{PRESET_SHORT_LABELS[stylePreset]}</span>
+            <span className="mode-badge-text">{presetLabel}</span>
           </button>
 
           <input
@@ -292,6 +372,11 @@ export function SearchBar({
             name="q"
             className="search-input"
             type="search"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={listboxVisible}
+            aria-controls="search-results-listbox"
+            aria-activedescendant={activeOptionId}
             value={query}
             onChange={(e) => {
               onUserInteract?.();
@@ -299,13 +384,7 @@ export function SearchBar({
               setQuery(val);
               if (!val.trim()) onClearTarget?.();
             }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                handleSubmitQuery();
-              }
-            }}
+            onKeyDown={handleInputKeyDown}
             onFocus={() => {
               onUserInteract?.();
               if (results.length > 0) setOpen(true);
@@ -321,6 +400,7 @@ export function SearchBar({
               onClick={() => {
                 setQuery('');
                 setResults([]);
+                setActiveIndex(-1);
                 setOpen(false);
                 onClearTarget?.();
               }}
@@ -349,25 +429,49 @@ export function SearchBar({
           >
             <PixelIcon name="directions" size={16} />
           </button>
+
+          {onShare && (
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={onShare}
+              aria-label="Share current map link"
+              title="Share link"
+            >
+              <PixelIcon name="share" size={16} />
+            </button>
+          )}
         </div>
       )}
 
       {gpsError && (
-        <div className="search-results">
+        <div className="search-results" role="alert">
           <div className="search-result-item error-text">{gpsError}</div>
         </div>
       )}
 
-      {open && (loading || error || results.length > 0) && (
-        <div className="search-results" role="listbox">
-          {loading && <div className="search-result-item muted-text">Searching...</div>}
-          {error && <div className="search-result-item error-text">{error}</div>}
+      {listboxVisible && (
+        <div id="search-results-listbox" className="search-results" role="listbox" aria-label="Search suggestions">
+          {loading && (
+            <div className="search-result-item muted-text" role="status">
+              Searching...
+            </div>
+          )}
+          {error && (
+            <div className="search-result-item error-text" role="alert">
+              {error}
+            </div>
+          )}
           {!loading &&
-            results.map((place) => (
+            results.map((place, idx) => (
               <button
                 key={place.id}
+                id={`search-opt-${idx}`}
                 type="button"
-                className="search-result-item"
+                role="option"
+                aria-selected={idx === activeIndex}
+                className={`search-result-item${idx === activeIndex ? ' active' : ''}`}
+                onMouseEnter={() => setActiveIndex(idx)}
                 onClick={() => {
                   onSelectPlace(place, query);
                   setQuery(place.name);

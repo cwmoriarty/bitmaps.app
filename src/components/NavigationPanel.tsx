@@ -46,6 +46,7 @@ export function NavigationPanel({
   const [suggestions, setSuggestions] = useState<{ field: 'origin' | 'dest'; items: Place[] } | null>(
     null
   );
+  const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(0);
   const searchTimerRef = useRef<number>(0);
   const searchAbortRef = useRef<AbortController | null>(null);
   const biasRef = useRef<LngLat | undefined>(bias);
@@ -90,14 +91,21 @@ export function NavigationPanel({
     window.clearTimeout(searchTimerRef.current);
     searchAbortRef.current?.abort();
 
-    if (value.trim().length < 2) {
+    const trimmed = value.trim();
+    if (!trimmed) {
       setSuggestions(null);
       return;
     }
 
-    const coordPlace = parseCoordinateQuery(value);
+    const coordPlace = parseCoordinateQuery(trimmed);
     if (coordPlace) {
       setSuggestions({ field, items: [coordPlace] });
+      setActiveSuggestionIdx(0);
+      return;
+    }
+
+    if (trimmed.length < 3) {
+      setSuggestions(null);
       return;
     }
 
@@ -105,16 +113,17 @@ export function NavigationPanel({
     searchAbortRef.current = controller;
     searchTimerRef.current = window.setTimeout(async () => {
       try {
-        const items = await searchPlaces(value, biasRef.current, controller.signal);
+        const items = await searchPlaces(trimmed, biasRef.current, controller.signal);
         if (!controller.signal.aborted) {
           setSuggestions({ field, items });
+          setActiveSuggestionIdx(0);
         }
       } catch {
         if (!controller.signal.aborted) {
           setSuggestions(null);
         }
       }
-    }, 280);
+    }, 360);
   }
 
   function submitFieldOnEnter(field: 'origin' | 'dest', text: string) {
@@ -134,13 +143,13 @@ export function NavigationPanel({
       return;
     }
     if (suggestions && suggestions.field === field && suggestions.items.length > 0) {
-      const first = suggestions.items[0];
+      const picked = suggestions.items[activeSuggestionIdx] ?? suggestions.items[0];
       if (field === 'origin') {
-        onChangeOrigin(first);
-        setOriginText(first.name);
+        onChangeOrigin(picked);
+        setOriginText(picked.name);
       } else {
-        onChangeDestination(first);
-        setDestText(first.name);
+        onChangeDestination(picked);
+        setDestText(picked.name);
       }
       setEditingField(null);
       setSuggestions(null);
@@ -193,9 +202,26 @@ export function NavigationPanel({
           <div className="route-input-row">
             <input
               type="text"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={Boolean(suggestions && suggestions.field === 'origin' && suggestions.items.length > 0)}
+              aria-controls="route-suggestions-listbox"
               value={displayOrigin}
               onChange={(e) => handleSearch('origin', e.target.value)}
               onKeyDown={(e) => {
+                if (suggestions && suggestions.field === 'origin' && suggestions.items.length > 0) {
+                  const len = Math.min(4, suggestions.items.length);
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setActiveSuggestionIdx((i) => (i + 1) % len);
+                    return;
+                  }
+                  if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setActiveSuggestionIdx((i) => (i <= 0 ? len - 1 : i - 1));
+                    return;
+                  }
+                }
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   if (e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -215,7 +241,6 @@ export function NavigationPanel({
               }}
               title="Use current GPS location"
               aria-label="Use current GPS location"
-              style={{ width: 24, height: 24 }}
             >
               <PixelIcon name="locate" size={16} />
             </button>
@@ -224,9 +249,26 @@ export function NavigationPanel({
           <div className="route-input-row">
             <input
               type="text"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={Boolean(suggestions && suggestions.field === 'dest' && suggestions.items.length > 0)}
+              aria-controls="route-suggestions-listbox"
               value={displayDest}
               onChange={(e) => handleSearch('dest', e.target.value)}
               onKeyDown={(e) => {
+                if (suggestions && suggestions.field === 'dest' && suggestions.items.length > 0) {
+                  const len = Math.min(4, suggestions.items.length);
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setActiveSuggestionIdx((i) => (i + 1) % len);
+                    return;
+                  }
+                  if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setActiveSuggestionIdx((i) => (i <= 0 ? len - 1 : i - 1));
+                    return;
+                  }
+                }
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   if (e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -240,12 +282,15 @@ export function NavigationPanel({
         </div>
 
         {suggestions && suggestions.items.length > 0 && (
-          <div className="list-card">
-            {suggestions.items.slice(0, 4).map((item) => (
+          <div id="route-suggestions-listbox" className="list-card" role="listbox" aria-label="Location suggestions">
+            {suggestions.items.slice(0, 4).map((item, idx) => (
               <button
                 key={item.id}
                 type="button"
-                className="search-result-item"
+                role="option"
+                aria-selected={idx === activeSuggestionIdx}
+                className={`search-result-item${idx === activeSuggestionIdx ? ' active' : ''}`}
+                onMouseEnter={() => setActiveSuggestionIdx(idx)}
                 onClick={() => {
                   if (suggestions.field === 'origin') {
                     onChangeOrigin(item);

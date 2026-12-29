@@ -47,13 +47,13 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       injectRegister: null,
-      includeAssets: ['favicon.svg', 'icon-192.png', 'icon-512.png', 'og-card.png', 'CNAME'],
+      includeAssets: [],
       manifest: {
         name: 'bitmaps.app',
         short_name: 'bitmaps',
-        description: 'Open-data vector maps, GIS workstations, drafting sheets, and classic CRT display modes.',
+        description: 'Open-data vector maps, GIS workstations, drafting sheets, classic game views, and CRT display modes.',
         theme_color: '#2d6a4f',
         background_color: '#0f1412',
         display: 'standalone',
@@ -65,13 +65,13 @@ export default defineConfig({
             src: '/icon-192.png',
             sizes: '192x192',
             type: 'image/png',
-            purpose: 'any maskable',
+            purpose: 'any',
           },
           {
             src: '/icon-512.png',
             sizes: '512x512',
             type: 'image/png',
-            purpose: 'any maskable',
+            purpose: 'any',
           },
           {
             src: '/favicon.svg',
@@ -86,15 +86,12 @@ export default defineConfig({
         clientsClaim: false,
         skipWaiting: false,
         navigateFallback: null,
-        globPatterns: ['**/*.{js,css,svg,png,woff2}'],
-        globIgnores: [
-          'webquake/**',
-          'og-card.png',
-          'assets/vendor-firebase*.js',
-          'assets/WebQuakeMode*.js',
-          'assets/QuakeFPSMode*.js',
-          'assets/DoomMode*.js',
-          'assets/SimCity2000Mode*.js',
+        // Precache ONLY the core boot shell (~465 KB gzip instead of 1.13 MB); manifest icons are included automatically
+        globPatterns: [
+          'assets/index-*.{js,css}',
+          'assets/vendor-react-*.js',
+          'assets/vendor-maplibre-*.{js,css}',
+          'fonts/WebPlus_IBM_VGA_8x16.woff2',
         ],
         runtimeCaching: [
           {
@@ -112,6 +109,37 @@ export default defineConfig({
             },
           },
           {
+            // Cache lazy JS chunks, on-demand int10h/drafting fonts, and 3D textures only when actually used
+            urlPattern: ({ sameOrigin, url }) =>
+              sameOrigin &&
+              (url.pathname.startsWith('/assets/') ||
+                url.pathname.startsWith('/fonts/') ||
+                url.pathname.startsWith('/textures/')),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'bitmaps-lazy-assets',
+              cacheableResponse: { statuses: [200] },
+              expiration: {
+                maxEntries: 120,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+            },
+          },
+          {
+            // OpenFreeMap /planet TileJSON rotates weekly; never pin stale snapshot URLs with 7d CacheFirst
+            urlPattern: /^https:\/\/tiles\.openfreemap\.org\/planet(?:\?.*)?$/i,
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'openfreemap-tilejson',
+              networkTimeoutSeconds: 3,
+              cacheableResponse: { statuses: [200] },
+              expiration: {
+                maxEntries: 4,
+                maxAgeSeconds: 60 * 60 * 6,
+              },
+            },
+          },
+          {
             urlPattern: /^https:\/\/tiles\.openfreemap\.org\/fonts\/.*/i,
             handler: 'CacheFirst',
             options: {
@@ -124,14 +152,14 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: /^https:\/\/tiles\.openfreemap\.org\/.*/i,
+            urlPattern: /^https:\/\/tiles\.openfreemap\.org\/planet\/.*/i,
             handler: 'CacheFirst',
             options: {
               cacheName: 'openfreemap-tiles',
               cacheableResponse: { statuses: [200] },
               expiration: {
                 maxEntries: 600,
-                maxAgeSeconds: 60 * 60 * 24 * 7,
+                maxAgeSeconds: 60 * 60 * 24 * 14,
               },
             },
           },

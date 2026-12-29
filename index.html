@@ -3,8 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="referrer" content="no-referrer" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta name="color-scheme" content="light dark" />
+    <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin />
+    <link rel="preconnect" href="https://api.bitmaps.app" crossorigin />
+    <link rel="preload" href="/fonts/WebPlus_IBM_VGA_8x16.woff2" as="font" type="font/woff2" crossorigin />
     <script>
       try {
         var p = new URLSearchParams(location.search).get('theme');
@@ -17,28 +20,55 @@
     <meta name="theme-color" content="#2d6a4f" />
     <meta
       name="description"
-      content="Open-data vector maps with classic CRT adapters, GIS workstations, hand-drawn drafting sheets, flight sims, and 3D world explorers."
+      content="Explore live OpenStreetMap vector data in 50+ viewports: classic CRT adapters, desktop GIS, hand-drawn drafting sheets, classic game maps, flight sims, and 3D worlds."
     />
     <link rel="canonical" href="https://bitmaps.app/" />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="bitmaps.app" />
     <meta property="og:url" content="https://bitmaps.app/" />
-    <meta property="og:title" content="bitmaps.app — Vintage Vector Maps & GIS" />
+    <meta property="og:title" content="bitmaps.app — Vintage Vector Maps, GIS & 3D Worlds" />
     <meta
       property="og:description"
-      content="Explore OpenStreetMap in 30+ cartographic viewports: classic 90s GIS, modern Pro GIS, CAD, VFR/ENC charts, hand-drawn drafting, and 3D worlds."
+      content="Explore OpenStreetMap in 50+ cartographic viewports: classic CRT adapters, Pro GIS, USGS topo, hand-drawn drafting, classic game overworlds, and 3D explorers."
     />
     <meta property="og:image" content="https://bitmaps.app/og-card.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Four live bitmaps.app map viewports: TIGER VGA vector streets, Realm Atlas engraved parchment, 1990 overworld game map, and 3D BSP explorer"
+    />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="bitmaps.app — Vintage Vector Maps & GIS" />
+    <meta name="twitter:title" content="bitmaps.app — Vintage Vector Maps, GIS & 3D Worlds" />
     <meta
       name="twitter:description"
-      content="Open-data vector maps in 30+ classic CRT, GIS workstation, drafting, and 3D viewports."
+      content="Open-data vector maps in 50+ classic CRT, GIS workstation, drafting, classic game, and 3D viewports."
     />
     <meta name="twitter:image" content="https://bitmaps.app/og-card.png" />
+    <meta
+      name="twitter:image:alt"
+      content="Four live bitmaps.app map viewports showing TIGER VGA, Realm Atlas, World Map 90, and 3D FPS explorer"
+    />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
-    <title>bitmaps.app</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "bitmaps.app",
+        "url": "https://bitmaps.app/",
+        "applicationCategory": "NavigationApplication",
+        "operatingSystem": "Any",
+        "description": "Open-data vector maps rendered through 50+ cartographic viewports including vintage CRT hardware adapters, GIS workstations, hand-drawn drafting styles, classic video game overworlds, flight simulators, and 3D explorers.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+    <title>bitmaps.app — Vintage Vector Maps, GIS &amp; 3D Worlds</title>
   </head>
   <body>
     <div id="root"></div>

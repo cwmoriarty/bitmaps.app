@@ -37,7 +37,8 @@ export interface PixelIconProps {
     | 'clock'
     | 'user'
     | 'login'
-    | 'logout';
+    | 'logout'
+    | 'share';
   size?: number;
   color?: string;
 }
@@ -70,6 +71,7 @@ const PIXEL_PATHS: Record<PixelIconProps['name'], string> = {
   user: 'M6 2h4v4H6zM5 7h6v1H5zM3 8h10v5H3z',
   login: 'M7 2h6v12H7v-1h5V3H7zM2 7h6V5h1v1h1v1h1v2h-1v1H9v1H8V9H2z',
   logout: 'M3 2h6v1H4v10h5v1H3zM7 7h4V5h1v1h1v1h1v2h-1v1h-1v1h-1V9H7z',
+  share: 'M7 1h2v1h1v1h1v1h1v1h-2V4H9v6H7V4H6v1H4V4h1V3h1V2h1zM3 8h2v5h6V8h2v7H3z',
 };
 
 // High-resolution crisp vector glyphs (24x24 viewBox, anti-aliased geometricPrecision)
@@ -216,6 +218,13 @@ function renderHiResGlyph(name: PixelIconProps['name']): ReactNode {
         <>
           <path d="M10 4.5H5.5A1.5 1.5 0 0 0 4 6v12a1.5 1.5 0 0 0 1.5 1.5H10" />
           <path d="M9 12h11M16 8l4 4-4 4" />
+        </>
+      );
+    case 'share':
+      return (
+        <>
+          <path d="M12 3v12M8 7l4-4 4 4" />
+          <path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />
         </>
       );
   }

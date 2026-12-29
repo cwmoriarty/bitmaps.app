@@ -1172,7 +1172,9 @@ export function QuakeFPSMode({
   const sbarBgRef = useRef<ProceduralTexture | null>(null);
   const sbarBgVersionRef = useRef(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [contextLost, setContextLost] = useState(false);
+  const [glRemountKey, setGlRemountKey] = useState(0);
   const [flyMode, setFlyMode] = useState(false);
   const [hudStats, setHudStats] = useState({
     health: 100,
@@ -1354,20 +1356,34 @@ export function QuakeFPSMode({
     const loadChunkAt = async (lng: number, lat: number, preserveVelocity: boolean) => {
       if (streamingChunk || disposed) return;
       streamingChunk = true;
+      setLoadError(null);
       try {
         let activeMap = mapRef.current;
         for (let i = 0; !activeMap && i < 30 && !disposed; i++) {
           await new Promise((r) => setTimeout(r, 75));
           activeMap = mapRef.current;
         }
-        if (!activeMap || disposed) return;
+        if (!activeMap || disposed) {
+          if (!disposed) {
+            setLoadError('Map tiles unavailable — check your connection and retry.');
+            setLoading(false);
+          }
+          return;
+        }
         const next = await extractOsmWorld(activeMap, lng, lat, {
           radiusM: 250,
           gridSize: 128,
           maxBuildings: 300,
           targetZoom: 15.6,
         });
-        uploadWorld(next, preserveVelocity);
+        if (!disposed) {
+          uploadWorld(next, preserveVelocity);
+        }
+      } catch (err) {
+        if (!disposed) {
+          setLoadError(err instanceof Error ? err.message : 'Failed to build 3D world.');
+          setLoading(false);
+        }
       } finally {
         streamingChunk = false;
       }
@@ -1595,12 +1611,17 @@ export function QuakeFPSMode({
     const onContextRestored = () => {
       glLost = false;
       setContextLost(false);
-      scheduleFrame(true);
+      // Recreate invalidated GL shaders, textures, lightmaps, and VBOs cleanly
+      setGlRemountKey((k) => k + 1);
     };
 
     document.addEventListener('visibilitychange', onVisibilityChange);
     glCanvas.addEventListener('webglcontextlost', onContextLost, false);
     glCanvas.addEventListener('webglcontextrestored', onContextRestored, false);
+
+    // Pre-allocated top-K nearest light selector avoids per-frame array/object allocations at 60fps
+    const topLightIdx = new Int32Array(MAX_POINT_LIGHTS);
+    const topLightD2 = new Float32Array(MAX_POINT_LIGHTS);
 
     const frame = (now: number) => {
       rafId = 0;
@@ -1754,15 +1775,37 @@ export function QuakeFPSMode({
       }
       player.painTimer = Math.max(0, player.painTimer - dt);
 
-      // Select nearest 12 active flickering torch/sconce/lava PointLights around player
+      // Select nearest 12 active flickering torch/sconce/lava PointLights without per-frame GC churn
       pLightRadBuf.fill(0);
       if (worldLights.length > 0) {
-        const ranked = worldLights
-          .map((l) => ({ l, d2: (l.x - player.x) ** 2 + (l.y - player.y) ** 2 }))
-          .sort((a, b) => a.d2 - b.d2);
-        const count = Math.min(MAX_POINT_LIGHTS, ranked.length);
+        let count = 0;
+        for (let li = 0; li < worldLights.length; li++) {
+          const l = worldLights[li];
+          const dx = l.x - player.x;
+          const dy = l.y - player.y;
+          const d2 = dx * dx + dy * dy;
+          if (count < MAX_POINT_LIGHTS) {
+            let pos = count++;
+            while (pos > 0 && topLightD2[pos - 1] > d2) {
+              topLightD2[pos] = topLightD2[pos - 1];
+              topLightIdx[pos] = topLightIdx[pos - 1];
+              pos--;
+            }
+            topLightD2[pos] = d2;
+            topLightIdx[pos] = li;
+          } else if (d2 < topLightD2[MAX_POINT_LIGHTS - 1]) {
+            let pos = MAX_POINT_LIGHTS - 1;
+            while (pos > 0 && topLightD2[pos - 1] > d2) {
+              topLightD2[pos] = topLightD2[pos - 1];
+              topLightIdx[pos] = topLightIdx[pos - 1];
+              pos--;
+            }
+            topLightD2[pos] = d2;
+            topLightIdx[pos] = li;
+          }
+        }
         for (let i = 0; i < count; i++) {
-          const { l } = ranked[i];
+          const l = worldLights[topLightIdx[i]];
           const flick =
             l.kind === 'lava'
               ? 0.86 + 0.14 * Math.sin(tSec * 4.2 + l.phase)
@@ -1958,15 +2001,20 @@ export function QuakeFPSMode({
       if (document.pointerLockElement === glCanvas) {
         document.exitPointerLock?.();
       }
-      gl.deleteTexture(atlasTex);
-      gl.deleteTexture(skyTex);
-      if (lightMapTex) gl.deleteTexture(lightMapTex);
-      gl.deleteBuffer(worldBuf);
-      gl.deleteBuffer(skyBuf);
-      gl.deleteProgram(worldProg);
-      gl.deleteProgram(skyProg);
+      if (!gl.isContextLost()) {
+        gl.deleteTexture(atlasTex);
+        gl.deleteTexture(skyTex);
+        if (lightMapTex) gl.deleteTexture(lightMapTex);
+        gl.deleteBuffer(worldBuf);
+        gl.deleteBuffer(skyBuf);
+        gl.deleteProgram(worldProg);
+        gl.deleteProgram(skyProg);
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
+      glCanvas.width = 0;
+      glCanvas.height = 0;
     };
-  }, [mapRef]);
+  }, [mapRef, glRemountKey]);
 
   return (
     <div className="game-mode-root quake-fps-root">
@@ -1983,6 +2031,7 @@ export function QuakeFPSMode({
           <button
             type="button"
             className={`game-btn${flyMode ? ' active' : ''}`}
+            aria-pressed={flyMode}
             onClick={() => setFlyMode((v) => !v)}
           >
             {flyMode ? 'FLY: ON' : 'FLY: OFF'}
@@ -1996,7 +2045,28 @@ export function QuakeFPSMode({
         </div>
       </div>
 
-      {loading && <div className="game-center-banner">BUILDING OSM + DEM TERRAIN...</div>}
+      {loading && <div className="game-center-banner" role="status">BUILDING OSM + DEM TERRAIN...</div>}
+      {loadError && (
+        <div className="game-overlay-status game-overlay-error" role="alert">
+          <div>3D LOAD ERROR: {loadError}</div>
+          <div className="action-row">
+            <button
+              type="button"
+              className="game-btn"
+              onClick={() => {
+                setLoadError(null);
+                setLoading(true);
+                setGlRemountKey((k) => k + 1);
+              }}
+            >
+              RETRY
+            </button>
+            <button type="button" className="game-btn" onClick={onExit}>
+              EXIT 2D
+            </button>
+          </div>
+        </div>
+      )}
       {contextLost && (
         <div className="game-center-banner" role="alert">
           WEBGL CONTEXT LOST — RESTORING...
@@ -2013,7 +2083,7 @@ export function QuakeFPSMode({
         ]}
       />
 
-      <div className="quake-sbar" aria-label="Quake 1 status bar">
+      <div className="quake-sbar" aria-label="3D HUD status bar">
         <canvas
           ref={sbarCanvasRef}
           width={320}
@@ -2022,6 +2092,8 @@ export function QuakeFPSMode({
           aria-label={`Armor ${hudStats.armor}, Health ${hudStats.health}, Heading ${hudStats.heading} degrees`}
         />
       </div>
+
+      <div className="game-attribution">© OpenStreetMap · © OpenMapTiles · OpenFreeMap · AWS/USGS Terrain</div>
     </div>
   );
 }

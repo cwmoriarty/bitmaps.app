@@ -120,20 +120,30 @@ export function ViewportWorkstationHUD({
     setLayerVis({ roads: true, water: true, parks: true, buildings: true, rail: true });
   }, [preset, colorScheme]);
 
+  const motionDur = useCallback((ms: number) => {
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return 0;
+    }
+    return ms;
+  }, []);
+
   // Globe 3D 04 automatically tilts into 50° perspective and resets cleanly to 0° birds-eye on exit
   useEffect(() => {
     if (preset !== 'earth3d') return;
     const m = mapRef.current;
     if (m && m.getPitch() < 30) {
-      m.easeTo({ pitch: 50, duration: 350 });
+      m.easeTo({ pitch: 50, duration: motionDur(350) });
     }
     return () => {
       const map = mapRef.current;
       if (map && map.getPitch() > 0) {
-        map.easeTo({ pitch: 0, duration: 250 });
+        map.easeTo({ pitch: 0, duration: motionDur(250) });
       }
     };
-  }, [preset, mapRef]);
+  }, [preset, mapRef, motionDur]);
 
   // Track pointer coordinates (throttled ~80ms to avoid 60fps React re-renders) & CAD full-viewport hairline crosshairs
   useEffect(() => {
@@ -208,18 +218,18 @@ export function ViewportWorkstationHUD({
     (dx: number, dy: number) => {
       const m = mapRef.current;
       if (!m) return;
-      m.panBy([dx, dy], { duration: 180 });
+      m.panBy([dx, dy], { duration: motionDur(180) });
     },
-    [mapRef]
+    [mapRef, motionDur]
   );
 
   const zoomTo = useCallback(
     (z: number) => {
       const m = mapRef.current;
       if (!m) return;
-      m.easeTo({ zoom: Math.max(2, Math.min(19, z)), duration: 180 });
+      m.easeTo({ zoom: Math.max(2, Math.min(19, z)), duration: motionDur(180) });
     },
-    [mapRef]
+    [mapRef, motionDur]
   );
 
   const handleCadCommand = async (e: React.FormEvent) => {
@@ -230,19 +240,19 @@ export function ViewportWorkstationHUD({
     const cmd = raw.toUpperCase();
     const m = mapRef.current;
     if (cmd === 'ZOOM IN' || cmd === 'ZOOM' || cmd === 'Z+' || cmd === '+') {
-      m?.zoomIn({ duration: 150 });
+      m?.zoomIn({ duration: motionDur(150) });
       setCadLog('ZOOM: +1 level');
       return;
     }
     if (cmd === 'ZOOM OUT' || cmd === 'Z-' || cmd === '-') {
-      m?.zoomOut({ duration: 150 });
+      m?.zoomOut({ duration: motionDur(150) });
       setCadLog('ZOOM: -1 level');
       return;
     }
     const zoomNumMatch = /^ZOOM\s+(\d+(?:\.\d+)?)$/.exec(cmd);
     if (zoomNumMatch) {
       const targetZ = Math.max(2, Math.min(19, Number.parseFloat(zoomNumMatch[1])));
-      m?.easeTo({ zoom: targetZ, duration: 180 });
+      m?.easeTo({ zoom: targetZ, duration: motionDur(180) });
       setCadLog(`ZOOM: level ${targetZ}`);
       return;
     }
@@ -524,8 +534,9 @@ export function ViewportWorkstationHUD({
               className="e3d-ring-btn e3d-up"
               onClick={() => {
                 const m = mapRef.current;
-                if (m) m.easeTo({ pitch: Math.min(72, m.getPitch() + 12), duration: 180 });
+                if (m) m.easeTo({ pitch: Math.min(72, m.getPitch() + 12), duration: motionDur(180) });
               }}
+              aria-label="Tilt up"
               title="Tilt up"
             >
               ▲
@@ -535,8 +546,9 @@ export function ViewportWorkstationHUD({
               className="e3d-ring-btn e3d-down"
               onClick={() => {
                 const m = mapRef.current;
-                if (m) m.easeTo({ pitch: Math.max(0, m.getPitch() - 12), duration: 180 });
+                if (m) m.easeTo({ pitch: Math.max(0, m.getPitch() - 12), duration: motionDur(180) });
               }}
+              aria-label="Tilt down"
               title="Tilt down"
             >
               ▼
@@ -546,8 +558,9 @@ export function ViewportWorkstationHUD({
               className="e3d-ring-btn e3d-left"
               onClick={() => {
                 const m = mapRef.current;
-                if (m) m.easeTo({ bearing: m.getBearing() - 22, duration: 180 });
+                if (m) m.easeTo({ bearing: m.getBearing() - 22, duration: motionDur(180) });
               }}
+              aria-label="Rotate left"
               title="Rotate left"
             >
               ◄
@@ -557,8 +570,9 @@ export function ViewportWorkstationHUD({
               className="e3d-ring-btn e3d-right"
               onClick={() => {
                 const m = mapRef.current;
-                if (m) m.easeTo({ bearing: m.getBearing() + 22, duration: 180 });
+                if (m) m.easeTo({ bearing: m.getBearing() + 22, duration: motionDur(180) });
               }}
+              aria-label="Rotate right"
               title="Rotate right"
             >
               ►

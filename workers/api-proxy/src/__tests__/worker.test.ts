@@ -1,9 +1,14 @@
+// @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import worker, { resolveRouteUpstreams, type Env } from '../index';
+import worker, {
+  __resetWorkerStateForTests,
+  resolveRouteUpstreams,
+  type Env,
+} from '../index';
 
 function makeEnv(overrides: Partial<Env> = {}): Env {
   return {
-    ALLOWED_ORIGINS: 'https://bitmaps.app,http://localhost:5173',
+    ALLOWED_ORIGINS: 'https://bitmaps.app,https://www.bitmaps.app',
     PHOTON_BASE_URL: 'https://photon.komoot.io',
     OSRM_BASE_URL: 'https://router.project-osrm.org',
     RATE_LIMIT_PER_MINUTE: '90',
@@ -23,6 +28,7 @@ describe('bitmaps-api-proxy Cloudflare Worker', () => {
 
   beforeEach(() => {
     cacheStore.clear();
+    __resetWorkerStateForTests();
     vi.stubGlobal('caches', {
       default: {
         match: vi.fn(async (req: Request) => cacheStore.get(req.url)?.clone()),
@@ -214,5 +220,101 @@ describe('bitmaps-api-proxy Cloudflare Worker', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(String(fetchMock.mock.calls[0][0])).toContain('routed-foot');
     expect(String(fetchMock.mock.calls[1][0])).toContain('router.project-osrm.org');
+  });
+
+  it('guarantees distinct bike/foot fallback when wrangler sets FOSSGIS defaults explicitly', () => {
+    const prodEnv = makeEnv({
+      OSRM_BASE_URL: 'https://routing.openstreetmap.de/routed-car',
+      OSRM_BIKE_BASE_URL: 'https://routing.openstreetmap.de/routed-bike',
+      OSRM_FOOT_BASE_URL: 'https://routing.openstreetmap.de/routed-foot',
+    });
+    const bike = resolveRouteUpstreams('cycling', '-71.0589,42.3601;-71.0922,42.3598', prodEnv);
+    expect(bike.primary).toContain('routed-bike');
+    expect(bike.fallback).toContain('router.project-osrm.org');
+    expect(bike.fallback).not.toBe(bike.primary);
+
+    const foot = resolveRouteUpstreams('foot', '-71.0589,42.3601;-71.0922,42.3598', prodEnv);
+    expect(foot.primary).toContain('routed-foot');
+    expect(foot.fallback).toContain('router.project-osrm.org');
+    expect(foot.fallback).not.toBe(foot.primary);
+  });
+
+  it('blocks unauthorized Origin headers with 403 before touching upstreams', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await worker.fetch(
+      new Request('https://api.bitmaps.app/api/geocode?q=boston', {
+        headers: { Origin: 'https://evil.example', 'CF-Connecting-IP': '1.2.3.20' },
+      }),
+      makeEnv(),
+      makeCtx()
+    );
+    expect(res.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // HEAD on /api/* is rejected with 405
+    const headApi = await worker.fetch(
+      new Request('https://api.bitmaps.app/api/geocode?q=boston', {
+        method: 'HEAD',
+        headers: { Origin: 'https://bitmaps.app', 'CF-Connecting-IP': '1.2.3.21' },
+      }),
+      makeEnv(),
+      makeCtx()
+    );
+    expect(headApi.status).toBe(405);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('propagates Retry-After and backs off temporarily when upstream returns 429', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response('rate limited', {
+        status: 429,
+        headers: { 'Retry-After': '15' },
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const first = await worker.fetch(
+      new Request('https://api.bitmaps.app/api/geocode?q=paris', {
+        headers: { Origin: 'https://bitmaps.app', 'CF-Connecting-IP': '1.2.3.22' },
+      }),
+      makeEnv(),
+      makeCtx()
+    );
+    expect(first.status).toBe(429);
+    expect(first.headers.get('Retry-After')).toBe('15');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Second request during backoff window returns 429 without hammering upstream again
+    const second = await worker.fetch(
+      new Request('https://api.bitmaps.app/api/geocode?q=london', {
+        headers: { Origin: 'https://bitmaps.app', 'CF-Connecting-IP': '1.2.3.23' },
+      }),
+      makeEnv(),
+      makeCtx()
+    );
+    expect(second.status).toBe(429);
+    expect(Number(second.headers.get('Retry-After'))).toBeGreaterThan(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects oversized upstream payloads above 2 MB safely', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response('x', {
+        status: 200,
+        headers: { 'Content-Length': String(3 * 1024 * 1024) },
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await worker.fetch(
+      new Request('https://api.bitmaps.app/api/geocode?q=giant', {
+        headers: { Origin: 'https://bitmaps.app', 'CF-Connecting-IP': '1.2.3.24' },
+      }),
+      makeEnv(),
+      makeCtx()
+    );
+    expect(res.status).toBe(502);
   });
 });

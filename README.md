@@ -4,11 +4,12 @@ Open-data vector maps, vintage cartography, hand-drafted sheets, terrain tools, 
 
 ## Capabilities
 
-- **Map Modes (37 presets):**
+- **Map Modes (53 presets):**
   - **GIS & CAD:** Pro GIS, Desktop GIS 9, Open GIS 3, Workstation 91, CAD R14, Globe 3D 04
   - **Topo & Charts:** USGS US Topo, USGS Hybrid, USGS Relief, Topo 3DEP, Topo Quad 7.5, VFR Sectional, Marine ENC, Handheld GPS
   - **Retro Atlases:** TIGER, World Atlas 98, Web Atlas 98, Web Maps 05, Atlas 95, 8-Bit Atlas, GPS 99, Basic Print, optional R2 PMTiles
-  - **Drafting Sheets:** Parchment, Realm Atlas (DEM-driven mountain ridges & leagues scale), Watercolor, Blueprint, Woodcut
+  - **Drafting Sheets:** Parchment, Realm Atlas (DEM-driven mountain ridges & leagues scale), Watercolor, Blueprint, Woodcut, Ukiyo-e, Graphite, Risograph
+  - **Classic Game Views:** World Map 90, Iso Blast 96, Crypt ARPG 96, Overworld 91, Pocket GBA 02, Star RTS 98, Empires 99, Civ Iso 96, Wasteland 97, Metro 2D 99, Command 95, Park Tycoon 99, Radar Ops 98
   - **3D & Sims:** Flight simulators (Prop Flight 89, Pacific 1942, Strike Jet 92, Viper Sim 98, Owl Fly II) and 3D/isometric world renderers (BSP 3D, 90s 3D FPS, Sector FPS, Iso City 94)
 - **Display Hardware & ANSI Art:** 15 display adapters (`Native`, `SVGA`, `VGA 256`, `EGA 16`, `CGA`, `12-Bit OCS`, `1-Bit DTP`, `Mono P39`, `Amber P3`, `Plasma`, `STN LCD`, `ZX Clash`, `VFD`, `XY Vector`), 8 resolutions, CRT scanlines, and a multi-scale perceptual CP437 ANSI art renderer (Truecolor, 12-bit, VGA-256, EGA-16, and monochrome/CGA palettes).
 - **Navigation & Terrain Tools:** Geocoding autocomplete, turn-by-turn driving/cycling/walking routing, live GPS tracking, interactive distance/area/DEM elevation profiler with `.gpx` drag-and-drop import and export, slope angle shading, and contour overlays.

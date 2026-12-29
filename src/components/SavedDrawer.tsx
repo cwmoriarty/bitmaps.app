@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { isFirebaseConfigured } from '../lib/firebase';
+import { activateFirebaseSession, isFirebaseConfigured } from '../lib/firebase';
 import type { ColorScheme } from '../lib/theme';
 import {
   CRT_RESOLUTIONS,
@@ -199,6 +199,28 @@ export function SavedDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  const drawerRef = useRef<HTMLElement | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      returnFocusRef.current?.focus?.();
+      returnFocusRef.current = null;
+      return;
+    }
+    returnFocusRef.current = document.activeElement as HTMLElement | null;
+    window.requestAnimationFrame(() => {
+      drawerRef.current?.focus();
+    });
+  }, [open]);
+
+  // Lazy-boot Firebase Auth only when the user actually opens the Places / Account tab
+  useEffect(() => {
+    if (open && activeTab === 'places' && isFirebaseConfigured) {
+      activateFirebaseSession();
+    }
+  }, [open, activeTab]);
+
   const handleCancel = () => {
     if (snapshotRef.current) {
       onRestoreSnapshot(snapshotRef.current);
@@ -213,6 +235,22 @@ export function SavedDrawer({
         e.preventDefault();
         e.stopPropagation();
         onClose();
+        return;
+      }
+      if (e.key === 'Tab' && drawerRef.current) {
+        const focusables = drawerRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && (document.activeElement === first || document.activeElement === drawerRef.current)) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
@@ -255,6 +293,7 @@ export function SavedDrawer({
     else if (e.key === 'End') nextIdx = visibleTabs.length - 1;
     else return;
     e.preventDefault();
+    e.stopPropagation();
     const nextTab = visibleTabs[nextIdx].id;
     setActiveTab(nextTab);
     tabRefs.current[nextTab]?.focus();
@@ -295,9 +334,16 @@ export function SavedDrawer({
   return (
     <>
       <div className="drawer-backdrop" onClick={onClose} aria-hidden="true" />
-      <aside className="drawer win95-props-dialog" aria-label="Display Properties">
+      <aside
+        ref={drawerRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="drawer-dialog-title"
+        className="drawer win95-props-dialog"
+      >
         <div className="drawer-header">
-          <div className="brand-mark">
+          <div id="drawer-dialog-title" className="brand-mark">
             {isWebMaps2005 ? (
               <WebMaps2005Logo />
             ) : (
@@ -361,6 +407,7 @@ export function SavedDrawer({
                       <button
                         key={preset}
                         type="button"
+                        aria-pressed={stylePreset === preset}
                         className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
                         onClick={() => onChangeStylePreset(preset)}
                       >
@@ -377,6 +424,7 @@ export function SavedDrawer({
                       <button
                         key={preset}
                         type="button"
+                        aria-pressed={stylePreset === preset}
                         className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
                         onClick={() => onChangeStylePreset(preset)}
                       >
@@ -393,6 +441,7 @@ export function SavedDrawer({
                       <button
                         key={preset}
                         type="button"
+                        aria-pressed={stylePreset === preset}
                         className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
                         onClick={() => onChangeStylePreset(preset)}
                       >
@@ -432,6 +481,7 @@ export function SavedDrawer({
                       <button
                         key={preset}
                         type="button"
+                        aria-pressed={stylePreset === preset}
                         className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
                         onClick={() => onChangeStylePreset(preset)}
                       >
@@ -464,6 +514,7 @@ export function SavedDrawer({
                       <button
                         key={preset}
                         type="button"
+                        aria-pressed={stylePreset === preset}
                         className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
                         onClick={() => onChangeStylePreset(preset)}
                       >
@@ -492,6 +543,7 @@ export function SavedDrawer({
                       <button
                         key={preset}
                         type="button"
+                        aria-pressed={stylePreset === preset}
                         className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
                         onClick={() => {
                           onChangeStylePreset(preset);
@@ -517,6 +569,7 @@ export function SavedDrawer({
                           <button
                             key={mode}
                             type="button"
+                            aria-pressed={displayMode === mode}
                             className={`mode-tab ${displayMode === mode ? 'active' : ''}`}
                             onClick={() => onChangeDisplayMode(mode)}
                             title={`${DISPLAY_MODE_LABELS[mode]} (${MAX_RESOLUTION_FOR_DISPLAY[mode]})`}
@@ -534,6 +587,7 @@ export function SavedDrawer({
                           <button
                             key={res.id}
                             type="button"
+                            aria-pressed={resolutionMode === res.id}
                             className={`mode-tab ${resolutionMode === res.id ? 'active' : ''}`}
                             onClick={() => onChangeResolutionMode(res.id)}
                           >
@@ -811,7 +865,15 @@ export function SavedDrawer({
                       .
                     </div>
                     <div>
-                      Elevation &amp; Topo: USGS The National Map (Public Domain) &amp; AWS Terrain Tiles (USGS 3DEP/NED, SRTM, ArcticDEM, EUDEM, GMTED).
+                      Elevation &amp; Topo: USGS The National Map (Public Domain) &amp;{' '}
+                      <a
+                        href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md"
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        AWS Terrain Tiles
+                      </a>{' '}
+                      (USGS 3DEP/NED, SRTM, ArcticDEM, EUDEM, GMTED).
                     </div>
                     <div>
                       Fonts:{' '}
@@ -828,6 +890,14 @@ export function SavedDrawer({
                       BSP 3D Engine: Triang3l/WebQuake (
                       <a href="/webquake/GNU.md" target="_blank" rel="noreferrer">
                         GPLv2
+                      </a>
+                      ;{' '}
+                      <a
+                        href="https://github.com/cwmoriarty/bitmaps.app"
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        source
                       </a>
                       ; clean-room procedural assets).
                     </div>

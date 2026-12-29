@@ -21,7 +21,6 @@ import {
   type ProceduralTexture,
   type QuakeTexturePack,
 } from './quakeTextures';
-import { buildQuakeAxeLocalMesh, QUAKE_AXE_IDLE_POSE } from './quakeAxeMesh';
 import {
   renderQuakeArmorIconRgba,
   renderQuakeBigCharRgba,
@@ -570,191 +569,17 @@ function buildBoxMdl(
   return buf;
 }
 
-/**
- * Builds an authentic 1996 Quake 1 `progs/v_axe.mdl` Alias MDL v6 ("IDPO") viewmodel
- * from the shared sculpted single-bit Quake axe mesh + real CC0 photo-derived axe skin:
- * - Armored Ranger forearm, leather wrist cuff, sculpted fist/fingers/thumb
- * - Curved octagonal weathered ash/oak wood haft with fawn's-foot pommel & top wood wedge
- * - Heavy flat forged-iron hammer poll & bulging eye socket (zero fantasy rear spike)
- * - Broad single-bit flared steel blade with honed cutting bevel & gritty dried blood patina
- * - 6 animation frames (idle + 5-frame authentic Quake 1 diagonal hack)
- */
-function buildBattleAxeMdl(palette: Uint8Array, axeSkin: ProceduralTexture): ArrayBuffer {
-  const skinW = axeSkin.width;
-  const skinH = axeSkin.height;
-  const skinBytes = skinW * skinH;
-  const skinIndices = quantizeRgbaToPalette(axeSkin.rgba, palette, false);
-
-  const localMesh = buildQuakeAxeLocalMesh();
-
-  // Weld shared vertices by quantized position + UV so MDL stays compact (~420 verts < 1024 MDL limit)
-  type MdlVert = { x: number; y: number; z: number; u: number; v: number; ni: number };
-  const rawVerts: MdlVert[] = [];
-  const rawTris: Array<[number, number, number]> = [];
-  const vertMap = new Map<string, number>();
-
-  const normalToQuakeIdx = (nx: number, ny: number, nz: number): number => {
-    // Map camera-space normal smoothly to Quake anorms shade direction (14=bright front-top, 22=side, 8=dark underside)
-    const bright = -nx * 0.45 + ny * 0.65 + nz * 0.60;
-    return bright > 0.35 ? 14 : bright > -0.15 ? 22 : 8;
-  };
-
-  const addVert = (x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number): number => {
-    const pu = Math.max(0, Math.min(skinW - 1, Math.round(u * (skinW - 1))));
-    const pv = Math.max(0, Math.min(skinH - 1, Math.round(v * (skinH - 1))));
-    const key = `${Math.round(x * 2000)}|${Math.round(y * 2000)}|${Math.round(z * 2000)}|${pu}|${pv}`;
-    const hit = vertMap.get(key);
-    if (hit !== undefined) return hit;
-    const idx = rawVerts.length;
-    rawVerts.push({ x, y, z, u: pu, v: pv, ni: normalToQuakeIdx(nx, ny, nz) });
-    vertMap.set(key, idx);
-    return idx;
-  };
-
-  for (const [i0, i1, i2] of localMesh.tris) {
-    const a = localMesh.verts[i0];
-    const b = localMesh.verts[i1];
-    const c = localMesh.verts[i2];
-    const va = addVert(a.x, a.y, a.z, a.nx, a.ny, a.nz, a.u, a.v);
-    const vb = addVert(b.x, b.y, b.z, b.nx, b.ny, b.nz, b.u, b.v);
-    const vc = addVert(c.x, c.y, c.z, c.nx, c.ny, c.nz, c.u, c.v);
-    if (va !== vb && vb !== vc && vc !== va) {
-      // Quake MDL uses CW front-facing winding (reversed from OpenGL CCW)
-      rawTris.push([va, vc, vb]);
-    }
-  }
-
-  // 6 animated pose frames in camera-space Euler offsets matching QuakeFPSMode:
-  // [name, tx, ty, tz, pitch, yaw, roll]
-  const p0 = QUAKE_AXE_IDLE_POSE;
-  const poses: ReadonlyArray<readonly [string, number, number, number, number, number, number]> = [
-    ['idle',   0.000,  0.000,  0.000, p0.pitch,         p0.yaw,         p0.roll],
-    ['swing1', 0.055,  0.105,  0.045, p0.pitch + 0.44,  p0.yaw + 0.22,  p0.roll - 0.34], // Cock high-right
-    ['swing2', -0.06,  0.040, -0.020, p0.pitch - 0.16,  p0.yaw - 0.08,  p0.roll + 0.18], // Mid-chop
-    ['swing3', -0.22, -0.090, -0.085, p0.pitch - 0.72,  p0.yaw - 0.26,  p0.roll + 0.56], // Slash across center
-    ['swing4', -0.28, -0.140, -0.100, p0.pitch - 0.90,  p0.yaw - 0.32,  p0.roll + 0.66], // Follow-through
-    ['swing5', -0.11, -0.055, -0.040, p0.pitch - 0.36,  p0.yaw - 0.12,  p0.roll + 0.26], // Recovery
-  ];
-
-  // Transform Local Axe -> Camera Space (+X right, +Y up, -Z forward) -> Quake MDL Space (+X fwd, +Y left, +Z up)
-  const Q_SCALE = 36.0;
-  const frameVerts: Array<Array<{ x: number; y: number; z: number; ni: number }>> = [];
-  let minX = Infinity, maxX = -Infinity;
-  let minY = Infinity, maxY = -Infinity;
-  let minZ = Infinity, maxZ = -Infinity;
-
-  for (const [, tx, ty, tz, pitch, yaw, roll] of poses) {
-    const cp = Math.cos(pitch), sp = Math.sin(pitch);
-    const cy = Math.cos(yaw), sy = Math.sin(yaw);
-    const cr = Math.cos(roll), sr = Math.sin(roll);
-    const r00 = cy * cr + sy * sp * sr;
-    const r01 = -cy * sr + sy * sp * cr;
-    const r02 = sy * cp;
-    const r10 = cp * sr;
-    const r11 = cp * cr;
-    const r12 = -sp;
-    const r20 = -sy * cr + cy * sp * sr;
-    const r21 = sy * sr + cy * sp * cr;
-    const r22 = cy * cp;
-    const ox = p0.pivotX + tx;
-    const oy = p0.pivotY + ty;
-    const oz = p0.pivotZ + tz;
-
-    const fv: Array<{ x: number; y: number; z: number; ni: number }> = [];
-    for (const v of rawVerts) {
-      const cx = r00 * v.x + r01 * v.y + r02 * v.z + ox;
-      const cyP = r10 * v.x + r11 * v.y + r12 * v.z + oy;
-      const cz = r20 * v.x + r21 * v.y + r22 * v.z + oz;
-      // Right-handed axis map from OpenGL camera space to Quake viewmodel space
-      const qx = -cz * Q_SCALE;
-      const qy = -cx * Q_SCALE;
-      const qz = cyP * Q_SCALE;
-      if (qx < minX) minX = qx; if (qx > maxX) maxX = qx;
-      if (qy < minY) minY = qy; if (qy > maxY) maxY = qy;
-      if (qz < minZ) minZ = qz; if (qz > maxZ) maxZ = qz;
-      fv.push({ x: qx, y: qy, z: qz, ni: v.ni });
-    }
-    frameVerts.push(fv);
-  }
-
-  const spanX = Math.max(0.01, maxX - minX);
-  const spanY = Math.max(0.01, maxY - minY);
-  const spanZ = Math.max(0.01, maxZ - minZ);
-  const numVerts = rawVerts.length;
-  const numTris = rawTris.length;
-  const numFrames = poses.length;
-  const frameSize = 4 + 24 + numVerts * 4;
-  const totalSize = 84 + 4 + skinBytes + numVerts * 12 + numTris * 16 + numFrames * frameSize;
-
-  const buf = new ArrayBuffer(totalSize);
-  const view = new DataView(buf);
-  const u8 = new Uint8Array(buf);
-
-  view.setUint32(0, 0x4f504449, true); // "IDPO"
-  view.setUint32(4, 6, true);
-  view.setFloat32(8, spanX / 255, true);
-  view.setFloat32(12, spanY / 255, true);
-  view.setFloat32(16, spanZ / 255, true);
-  view.setFloat32(20, minX, true);
-  view.setFloat32(24, minY, true);
-  view.setFloat32(28, minZ, true);
-  view.setFloat32(32, Math.hypot(spanX, spanY, spanZ), true);
-  view.setUint32(48, 1, true);
-  view.setUint32(52, skinW, true);
-  view.setUint32(56, skinH, true);
-  view.setUint32(60, numVerts, true);
-  view.setUint32(64, numTris, true);
-  view.setUint32(68, numFrames, true);
-  view.setFloat32(80, 1.0, true);
-
-  let p = 84;
-  view.setUint32(p, 0, true);
-  p += 4;
-  u8.set(skinIndices, p);
-  p += skinBytes;
-
-  for (const v of rawVerts) {
-    view.setUint32(p, 0, true);
-    view.setUint32(p + 4, v.u, true);
-    view.setUint32(p + 8, v.v, true);
-    p += 12;
-  }
-
-  for (const [a, b, c] of rawTris) {
-    view.setUint32(p, 1, true);
-    view.setUint32(p + 4, a, true);
-    view.setUint32(p + 8, b, true);
-    view.setUint32(p + 12, c, true);
-    p += 16;
-  }
-
-  for (let fi = 0; fi < numFrames; fi++) {
-    view.setUint32(p, 0, true);
-    p += 4;
-    u8[p] = 0; u8[p + 1] = 0; u8[p + 2] = 0; u8[p + 3] = 0;
-    u8[p + 4] = 255; u8[p + 5] = 255; u8[p + 6] = 255; u8[p + 7] = 0;
-    const fname = poses[fi][0];
-    for (let ci = 0; ci < Math.min(15, fname.length); ci++) {
-      u8[p + 8 + ci] = fname.charCodeAt(ci) & 0x7f;
-    }
-    p += 24;
-    for (const v of frameVerts[fi]) {
-      u8[p] = Math.max(0, Math.min(255, Math.round(((v.x - minX) / spanX) * 255)));
-      u8[p + 1] = Math.max(0, Math.min(255, Math.round(((v.y - minY) / spanY) * 255)));
-      u8[p + 2] = Math.max(0, Math.min(255, Math.round(((v.z - minZ) / spanZ) * 255)));
-      u8[p + 3] = v.ni;
-      p += 4;
-    }
-  }
-
-  return buf;
+function toArrayBuffer(u8: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(u8.byteLength);
+  copy.set(u8);
+  return copy.buffer;
 }
 
 let cachedBaseVfs: Record<string, ArrayBuffer> | null = null;
 let cachedBaseVfsRealSkin = false;
 
 /**
- * Returns the static clean-room Quake 1 VFS files (cached across BSP rebuilds).
+ * Returns the static clean-room BSP 3D VFS files (cached across BSP rebuilds).
  */
 export function buildQuakeBaseVfs(texPack?: QuakeTexturePack): Record<string, ArrayBuffer> {
   const hasRealSkin = Boolean(texPack?.isRealPhotoPack);
@@ -762,7 +587,6 @@ export function buildQuakeBaseVfs(texPack?: QuakeTexturePack): Record<string, Ar
 
   const fallbackPack = getQuakeTexturePack();
   const palette = texPack?.palette ?? buildQuakeStylePalette();
-  const axeSkin = texPack?.axeSkin ?? fallbackPack.axeSkin;
   const sbarBg = texPack?.sbarBg ?? fallbackPack.sbarBg;
   const sbarBacktile = texPack?.sbarBacktile ?? fallbackPack.sbarBacktile;
   const colormap = buildQuakeColormap(palette);
@@ -860,12 +684,6 @@ export function buildQuakeBaseVfs(texPack?: QuakeTexturePack): Record<string, Ar
   const makeBoxTile = (w: number, h: number): ArrayBuffer =>
     makeQpic(w, h, (x, y) => (x === 0 || y === 0 || x === w - 1 || y === h - 1 ? 112 : 20));
 
-function toArrayBuffer(u8: Uint8Array): ArrayBuffer {
-  const copy = new Uint8Array(u8.byteLength);
-  copy.set(u8);
-  return copy.buffer;
-}
-
   const vfs: Record<string, ArrayBuffer> = {
     'gfx/palette.lmp': toArrayBuffer(palette),
     'gfx/colormap.lmp': toArrayBuffer(colormap),
@@ -877,7 +695,8 @@ function toArrayBuffer(u8: Uint8Array): ArrayBuffer {
       [24, 24, 52],
       (x, y) => (y < 10 ? 104 : ((x ^ y) & 4) ? 24 : 21)
     ),
-    'progs/v_axe.mdl': buildBattleAxeMdl(palette, axeSkin),
+    // Minimal hidden stub satisfies progs.dat precache while r_drawviewmodel=0 keeps view weapon-free
+    'progs/v_axe.mdl': buildBoxMdl([0, 0, 0], [1, 1, 1], () => 0),
     'gfx/loading.lmp': makeBannerPic(128, 24, 'LOADING BSP'),
     'gfx/pause.lmp': makeBannerPic(96, 24, 'PAUSED'),
     'gfx/ranking.lmp': makeBannerPic(128, 24, 'RANKING'),

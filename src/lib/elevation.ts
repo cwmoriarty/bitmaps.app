@@ -59,12 +59,14 @@ function ensureDecodeCtx(): CanvasRenderingContext2D | null {
 export function fetchTerrariumTile(
   z: number,
   x: number,
-  y: number
+  y: number,
+  signal?: AbortSignal
 ): Promise<Float32Array | null> {
   const cz = Math.max(0, Math.min(15, Math.round(z)));
   const n = 2 ** cz;
   const wx = ((x % n) + n) % n;
   if (y < 0 || y >= n) return Promise.resolve(null);
+  if (signal?.aborted) return Promise.resolve(null);
 
   const key = `${cz}/${wx}/${y}`;
   const cached = getCachedTile(key);
@@ -73,34 +75,69 @@ export function fetchTerrariumTile(
   const pending = inFlight.get(key);
   if (pending) return pending;
 
-  const p = new Promise<Float32Array | null>((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.decoding = 'async';
-    img.onload = () => {
+  const url = `${TERRARIUM_URL}/${cz}/${wx}/${y}.png`;
+
+  const decodeSource = (src: CanvasImageSource): Float32Array | null => {
+    const ctx = ensureDecodeCtx();
+    if (!ctx) return null;
+    ctx.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
+    ctx.drawImage(src, 0, 0, TILE_SIZE, TILE_SIZE);
+    const rgba = ctx.getImageData(0, 0, TILE_SIZE, TILE_SIZE).data;
+    const elev = new Float32Array(TILE_SIZE * TILE_SIZE);
+    for (let i = 0; i < elev.length; i++) {
+      const off = i << 2;
+      elev[i] = decodeTerrariumRgb(rgba[off], rgba[off + 1], rgba[off + 2]);
+    }
+    setCachedTile(key, elev);
+    return elev;
+  };
+
+  const p: Promise<Float32Array | null> = (async () => {
+    if (typeof fetch === 'function' && typeof createImageBitmap === 'function') {
       try {
-        const ctx = ensureDecodeCtx();
-        if (!ctx) {
-          resolve(null);
-          return;
+        const timeoutSig =
+          typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+            ? AbortSignal.timeout(6000)
+            : undefined;
+        const fetchSignal =
+          signal && timeoutSig && typeof AbortSignal.any === 'function'
+            ? AbortSignal.any([signal, timeoutSig])
+            : signal ?? timeoutSig;
+        const res = await fetch(url, { mode: 'cors', signal: fetchSignal });
+        if (!res.ok) return null;
+        const blob = await res.blob();
+        if (signal?.aborted) return null;
+        const bmp = await createImageBitmap(blob);
+        try {
+          return decodeSource(bmp);
+        } finally {
+          bmp.close();
         }
-        ctx.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
-        ctx.drawImage(img, 0, 0, TILE_SIZE, TILE_SIZE);
-        const rgba = ctx.getImageData(0, 0, TILE_SIZE, TILE_SIZE).data;
-        const elev = new Float32Array(TILE_SIZE * TILE_SIZE);
-        for (let i = 0; i < elev.length; i++) {
-          const off = i << 2;
-          elev[i] = decodeTerrariumRgb(rgba[off], rgba[off + 1], rgba[off + 2]);
-        }
-        setCachedTile(key, elev);
-        resolve(elev);
       } catch {
-        resolve(null);
+        return null;
       }
-    };
-    img.onerror = () => resolve(null);
-    img.src = `${TERRARIUM_URL}/${cz}/${wx}/${y}.png`;
-  }).finally(() => {
+    }
+
+    return new Promise<Float32Array | null>((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.decoding = 'async';
+      const timer = setTimeout(() => resolve(null), 6000);
+      img.onload = () => {
+        clearTimeout(timer);
+        try {
+          resolve(decodeSource(img));
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => {
+        clearTimeout(timer);
+        resolve(null);
+      };
+      img.src = url;
+    });
+  })().finally(() => {
     inFlight.delete(key);
   });
 
@@ -380,6 +417,23 @@ export function clearTerrainOverlayCache(): void {
   lastOverlayKey = '';
 }
 
+export function releaseElevationBuffers(): void {
+  lastOverlayKey = '';
+  if (rasterCanvas) {
+    rasterCanvas.width = 0;
+    rasterCanvas.height = 0;
+    rasterCanvas = null;
+    rasterCtx = null;
+    rasterImg = null;
+  }
+  if (decodeCanvas) {
+    decodeCanvas.width = 0;
+    decodeCanvas.height = 0;
+    decodeCanvas = null;
+    decodeCtx = null;
+  }
+}
+
 /**
  * Computes and renders CalTopo-style terrain overlays directly from AWS Terrarium DEM tiles:
  * - Multidirectional Horn-gradient hillshade
@@ -419,22 +473,30 @@ export async function renderCalTopoTerrainOverlay(
   }
 
   const zoom = map.getZoom();
-  const demZ = Math.max(4, Math.min(14, Math.floor(zoom) + 1));
-
-  // Pre-fetch visible Terrarium DEM tiles
   const bounds = map.getBounds();
-  const nw = lngLatToTileFrac(bounds.getWest(), bounds.getNorth(), demZ);
-  const se = lngLatToTileFrac(bounds.getEast(), bounds.getSouth(), demZ);
-  const minTx = Math.floor(nw.tx);
-  const maxTx = Math.floor(se.tx);
-  const minTy = Math.floor(nw.ty);
-  const maxTy = Math.floor(se.ty);
+  // Step DEM zoom down dynamically when viewport spans >25 tiles so ultra-wide screens never suffer flat cutoffs
+  let demZ = Math.max(4, Math.min(14, Math.floor(zoom) + 1));
+  let nw = lngLatToTileFrac(bounds.getWest(), bounds.getNorth(), demZ);
+  let se = lngLatToTileFrac(bounds.getEast(), bounds.getSouth(), demZ);
+  let minTx = Math.floor(nw.tx);
+  let maxTx = Math.floor(se.tx);
+  let minTy = Math.floor(nw.ty);
+  let maxTy = Math.floor(se.ty);
+  while (demZ > 4 && (maxTx - minTx + 1) * (maxTy - minTy + 1) > 25) {
+    demZ -= 1;
+    nw = lngLatToTileFrac(bounds.getWest(), bounds.getNorth(), demZ);
+    se = lngLatToTileFrac(bounds.getEast(), bounds.getSouth(), demZ);
+    minTx = Math.floor(nw.tx);
+    maxTx = Math.floor(se.tx);
+    minTy = Math.floor(nw.ty);
+    maxTy = Math.floor(se.ty);
+  }
 
   const fetches: Array<Promise<Float32Array | null>> = [];
   for (let ty = minTy; ty <= maxTy; ty++) {
     for (let tx = minTx; tx <= maxTx; tx++) {
       if (fetches.length < 30) {
-        fetches.push(fetchTerrariumTile(demZ, tx, ty));
+        fetches.push(fetchTerrariumTile(demZ, tx, ty, signal));
       }
     }
   }

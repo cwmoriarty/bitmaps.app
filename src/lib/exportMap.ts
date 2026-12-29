@@ -1,4 +1,4 @@
-import { PRESET_SHORT_LABELS, type MapStylePreset } from '../types/map';
+import { PRESET_SHORT_LABELS, PRESET_URL_SLUGS, type MapStylePreset } from '../types/map';
 import { buildMultiPagePdf, canvasToJpegBytes, type PdfRasterPage } from './pdfWriter';
 
 export type PaperSizeId = 'letter' | 'legal' | 'tabloid' | 'a4' | 'a3';
@@ -395,8 +395,8 @@ export function exportViewportPng(
   ctx.save();
   ctx.font = `${Math.round(11 * dpr)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
   const tag = preset.startsWith('usgs')
-    ? 'bitmaps.app · USGS National Map · © OpenStreetMap contributors'
-    : 'bitmaps.app · © OpenStreetMap contributors';
+    ? 'bitmaps.app · USGS National Map · © OpenStreetMap · © OpenMapTiles'
+    : 'bitmaps.app · © OpenStreetMap · © OpenMapTiles · OpenFreeMap';
   const pad = Math.round(8 * dpr);
   const tw = ctx.measureText(tag).width;
   const bh = Math.round(20 * dpr);
@@ -409,7 +409,8 @@ export function exportViewportPng(
   ctx.fillText(tag, bx + pad, by + bh * 0.5);
   ctx.restore();
 
-  const filename = `bitmaps-${preset}-${lat.toFixed(4)}_${lng.toFixed(4)}.png`;
+  const slug = PRESET_URL_SLUGS[preset] || preset;
+  const filename = `bitmaps-${slug}-${lat.toFixed(4)}_${lng.toFixed(4)}.png`;
   return downloadCanvasPng(out, filename);
 }
 
@@ -466,7 +467,7 @@ export function renderPosterMasterCanvas(
     ctx.save();
     const fontPx = Math.max(14, Math.round(18 * scaleK));
     ctx.font = `600 ${fontPx}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-    const tag = `${(opts.title || PRESET_SHORT_LABELS[opts.preset]).toUpperCase()} · bitmaps.app · © OpenStreetMap`;
+    const tag = `${(opts.title || PRESET_SHORT_LABELS[opts.preset]).toUpperCase()} · bitmaps.app · © OpenStreetMap · © OpenMapTiles · OpenFreeMap`;
     const pad = Math.round(12 * scaleK);
     const tw = Math.min(totalW - pad * 4, ctx.measureText(tag).width);
     const bh = fontPx + pad * 1.4;
@@ -985,7 +986,8 @@ export async function exportPosterPdf(
     creator: 'bitmaps.app',
   });
   const gridTag = isMulti ? `-${plan.cols}x${plan.rows}` : '';
-  const filename = `bitmaps-poster-${opts.preset}${gridTag}-${opts.lat.toFixed(4)}_${opts.lng.toFixed(4)}.pdf`;
+  const slug = PRESET_URL_SLUGS[opts.preset] || opts.preset;
+  const filename = `bitmaps-poster-${slug}${gridTag}-${opts.lat.toFixed(4)}_${opts.lng.toFixed(4)}.pdf`;
   const pdfCopy = new Uint8Array(pdfBytes.byteLength);
   pdfCopy.set(pdfBytes);
   triggerBlobDownload(new Blob([pdfCopy.buffer], { type: 'application/pdf' }), filename);
@@ -1001,7 +1003,8 @@ export function exportPosterPng(
 ): boolean {
   const master = renderPosterMasterCanvas(opts, snapshot);
   if (!master) return false;
-  const filename = `bitmaps-poster-${opts.preset}-${opts.lat.toFixed(4)}_${opts.lng.toFixed(4)}.png`;
+  const slug = PRESET_URL_SLUGS[opts.preset] || opts.preset;
+  const filename = `bitmaps-poster-${slug}-${opts.lat.toFixed(4)}_${opts.lng.toFixed(4)}.png`;
   return downloadCanvasPng(master, filename);
 }
 

@@ -181,9 +181,10 @@ export function DoomMode({
   const keysRef = useRef<Record<string, boolean>>({});
   const automapRef = useRef(false);
   const [automapOn, setAutomapOn] = useState(false);
-  const [status, setStatus] = useState('Building Doom 1 stepped sectors from OSM + 3DEP DEM...');
+  const [status, setStatus] = useState('Building stepped 3D sectors from OSM + 3DEP DEM...');
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [hudInfo, setHudInfo] = useState({
-    place: 'E1M1',
+    place: 'SECTOR 1',
     elevM: 0,
     buildings: 0,
   });
@@ -196,8 +197,13 @@ export function DoomMode({
         await new Promise((r) => setTimeout(r, 75));
         map = mapRef.current;
       }
-      if (!map) return;
+      if (!map) {
+        setLoadError('Map data unavailable — check your connection and retry.');
+        setStatus('');
+        return;
+      }
       streamingRef.current = true;
+      setLoadError(null);
       try {
         const world = await extractOsmWorld(map, lng, lat, {
           radiusM: 210,
@@ -219,13 +225,16 @@ export function DoomMode({
         const place =
           world.labels.find((l) => l.kind === 'place')?.name ||
           world.labels.find((l) => l.kind === 'street')?.name ||
-          'E1M1 BITMAPS';
+          'SECTOR 1';
         setHudInfo((prev) => ({
           ...prev,
           place: place.toUpperCase(),
           elevM: Math.round(world.baseElev + p.z),
           buildings: world.buildings.length,
         }));
+        setStatus('');
+      } catch (err) {
+        setLoadError(err instanceof Error ? err.message : 'Failed to build stepped sectors.');
         setStatus('');
       } finally {
         streamingRef.current = false;
@@ -375,7 +384,10 @@ export function DoomMode({
     if (!ctx) return;
 
     const doomTex = getDoomTexturePack();
-    const resW =
+    const isCoarsePointer =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 640);
+    const rawResW =
       resolutionMode === '320x200'
         ? 320
         : resolutionMode === '640x350'
@@ -387,13 +399,58 @@ export function DoomMode({
               : resolutionMode === '1024x768'
                 ? 640
                 : 720;
-    const resH = Math.round(resW * 0.625); // classic 16:10 Doom aspect (320x200 up to 720x450)
+    const resW = isCoarsePointer ? Math.min(480, rawResW) : rawResW;
+    const resH = Math.round(resW * 0.625); // classic 16:10 aspect (320x200 up to 720x450)
     const sbarH = Math.round(resH * 0.16);
     const viewH = resH - sbarH;
 
     canvas.width = resW;
     canvas.height = resH;
     const imgData = ctx.createImageData(resW, viewH);
+    const u32 = new Uint32Array(imgData.data.buffer);
+    const invRowProj = new Float32Array(viewH);
+
+    // Pre-shaded 32-level Uint32Array LUTs built once per texture pack (zero per-frame allocations)
+    const buildShadedU32 = (rgba: Uint8Array, size: number): Uint32Array[] => {
+      const levels: Uint32Array[] = new Array(32);
+      for (let lv = 0; lv < 32; lv++) {
+        const s = 0.18 + (lv / 31) * 0.90;
+        const out = new Uint32Array(size);
+        for (let i = 0; i < size; i++) {
+          const o = i << 2;
+          const r = Math.min(255, (rgba[o] * s) | 0);
+          const g = Math.min(255, (rgba[o + 1] * s) | 0);
+          const b = Math.min(255, (rgba[o + 2] * s) | 0);
+          out[i] = (0xff000000 | (b << 16) | (g << 8) | r) >>> 0;
+        }
+        levels[lv] = out;
+      }
+      return levels;
+    };
+    const cacheKey = doomTex.sky.rgba;
+    if ((doomTex as { _u32Key?: Uint8Array })._u32Key !== cacheKey) {
+      (doomTex as { _u32Key?: Uint8Array })._u32Key = cacheKey;
+      (doomTex as { _wallsU32?: Uint32Array[][] })._wallsU32 = doomTex.walls.map((t) =>
+        buildShadedU32(t.rgba, 4096)
+      );
+      (doomTex as { _stepU32?: Uint32Array[] })._stepU32 = buildShadedU32(doomTex.stepRiser.rgba, 4096);
+      (doomTex as { _roadU32?: Uint32Array[] })._roadU32 = buildShadedU32(doomTex.floorRoad.rgba, 4096);
+      (doomTex as { _grassU32?: Uint32Array[] })._grassU32 = buildShadedU32(doomTex.floorGrass.rgba, 4096);
+      (doomTex as { _waterU32?: Uint32Array[] })._waterU32 = buildShadedU32(doomTex.floorWater.rgba, 4096);
+      const skyBuf = new Uint32Array(256 * 128);
+      const skySrc = doomTex.sky.rgba;
+      for (let i = 0; i < 256 * 128; i++) {
+        const o = i << 2;
+        skyBuf[i] = (0xff000000 | (skySrc[o + 2] << 16) | (skySrc[o + 1] << 8) | skySrc[o]) >>> 0;
+      }
+      (doomTex as { _skyU32?: Uint32Array })._skyU32 = skyBuf;
+    }
+    const wallsU32 = (doomTex as { _wallsU32?: Uint32Array[][] })._wallsU32!;
+    const stepU32 = (doomTex as { _stepU32?: Uint32Array[] })._stepU32!;
+    const roadU32 = (doomTex as { _roadU32?: Uint32Array[] })._roadU32!;
+    const grassU32 = (doomTex as { _grassU32?: Uint32Array[] })._grassU32!;
+    const waterU32 = (doomTex as { _waterU32?: Uint32Array[] })._waterU32!;
+    const skyU32 = (doomTex as { _skyU32?: Uint32Array })._skyU32!;
 
     let rafId = 0;
     let lastTs = performance.now();
@@ -707,51 +764,9 @@ export function DoomMode({
       const startGx = (p.x + rad) * invCellM;
       const startGy = (rad - p.y) * invCellM;
 
-      const wallsTex = doomTex.walls;
-      const u32 = new Uint32Array(imgData.data.buffer);
-      // Pre-shaded 32-level Uint32Array LUTs for zero float math in inner loops (5x-15x faster!)
-      const buildShadedU32 = (rgba: Uint8Array, size: number): Uint32Array[] => {
-        const levels: Uint32Array[] = new Array(32);
-        for (let lv = 0; lv < 32; lv++) {
-          const s = 0.18 + (lv / 31) * 0.90;
-          const out = new Uint32Array(size);
-          for (let i = 0; i < size; i++) {
-            const o = i << 2;
-            const r = Math.min(255, (rgba[o] * s) | 0);
-            const g = Math.min(255, (rgba[o + 1] * s) | 0);
-            const b = Math.min(255, (rgba[o + 2] * s) | 0);
-            out[i] = (0xff000000 | (b << 16) | (g << 8) | r) >>> 0;
-          }
-          levels[lv] = out;
-        }
-        return levels;
-      };
-      const cacheKey = doomTex.sky.rgba;
-      if ((doomTex as { _u32Key?: Uint8Array })._u32Key !== cacheKey) {
-        (doomTex as { _u32Key?: Uint8Array })._u32Key = cacheKey;
-        (doomTex as { _wallsU32?: Uint32Array[][] })._wallsU32 = wallsTex.map((t) => buildShadedU32(t.rgba, 4096));
-        (doomTex as { _stepU32?: Uint32Array[] })._stepU32 = buildShadedU32(doomTex.stepRiser.rgba, 4096);
-        (doomTex as { _roadU32?: Uint32Array[] })._roadU32 = buildShadedU32(doomTex.floorRoad.rgba, 4096);
-        (doomTex as { _grassU32?: Uint32Array[] })._grassU32 = buildShadedU32(doomTex.floorGrass.rgba, 4096);
-        (doomTex as { _waterU32?: Uint32Array[] })._waterU32 = buildShadedU32(doomTex.floorWater.rgba, 4096);
-        const skyBuf = new Uint32Array(256 * 128);
-        const skySrc = doomTex.sky.rgba;
-        for (let i = 0; i < 256 * 128; i++) {
-          const o = i << 2;
-          skyBuf[i] = (0xff000000 | (skySrc[o + 2] << 16) | (skySrc[o + 1] << 8) | skySrc[o]) >>> 0;
-        }
-        (doomTex as { _skyU32?: Uint32Array })._skyU32 = skyBuf;
-      }
-      const wallsU32 = (doomTex as { _wallsU32?: Uint32Array[][] })._wallsU32!;
-      const stepU32 = (doomTex as { _stepU32?: Uint32Array[] })._stepU32!;
-      const roadU32 = (doomTex as { _roadU32?: Uint32Array[] })._roadU32!;
-      const grassU32 = (doomTex as { _grassU32?: Uint32Array[] })._grassU32!;
-      const waterU32 = (doomTex as { _waterU32?: Uint32Array[] })._waterU32!;
-      const skyU32 = (doomTex as { _skyU32?: Uint32Array })._skyU32!;
       const waterAnim = Math.floor(timeSec * 14) & 63;
 
-      // Precompute row inverse depth table once per frame (zero per-pixel division in floor loops)
-      const invRowProj = new Float32Array(viewH);
+      // Update preallocated row inverse depth table once per frame (zero per-frame typed-array allocation)
       for (let y = 0; y < viewH; y++) {
         const ro = y - horizon;
         invRowProj[y] = ro > 0.5 ? projScale / ro : 0;
@@ -937,6 +952,7 @@ export function DoomMode({
           <button
             type="button"
             className={`game-btn${automapOn ? ' active' : ''}`}
+            aria-pressed={automapOn}
             onClick={() => {
               automapRef.current = !automapRef.current;
               setAutomapOn(automapRef.current);
@@ -951,9 +967,27 @@ export function DoomMode({
       </div>
 
       {status && (
-        <div className="game-overlay-status">
+        <div className="game-overlay-status" role="status">
           <div>{status}</div>
           <div className="game-overlay-hint">WASD/ARROWS MOVE · MOUSE LOOK · TAB AUTOMAP</div>
+        </div>
+      )}
+
+      {loadError && (
+        <div className="game-overlay-status game-overlay-error" role="alert">
+          <div>SECTOR LOAD ERROR: {loadError}</div>
+          <div className="action-row">
+            <button
+              type="button"
+              className="game-btn"
+              onClick={() => void loadChunk(mountCenterRef.current.lng, mountCenterRef.current.lat, false)}
+            >
+              RETRY
+            </button>
+            <button type="button" className="game-btn" onClick={onExit}>
+              EXIT 2D
+            </button>
+          </div>
         </div>
       )}
 
@@ -967,7 +1001,7 @@ export function DoomMode({
         ]}
       />
 
-      <div className="game-attribution">© OpenStreetMap · © OpenMapTiles · AWS/USGS Terrain</div>
+      <div className="game-attribution">© OpenStreetMap · © OpenMapTiles · OpenFreeMap · AWS/USGS Terrain</div>
     </div>
   );
 }

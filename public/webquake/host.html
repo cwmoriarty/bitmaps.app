@@ -2,21 +2,18 @@
 <!--
   bitmaps.app BSP 3D Host Harness (2026)
   Derivative work integrating Triang3l/WebQuake (GPLv2, see ./GNU.md).
-  Modified 2026-12-26: in-memory VFS, procedural OSM BSP bridge, nearest-neighbor HUD,
-  network isolation stubs, and clean RAF lifecycle handling.
+  Source repository: https://github.com/cwmoriarty/bitmaps.app
+  Modified 2026-12-26, 2026-12-29: in-memory VFS, procedural OSM BSP bridge,
+  nearest-neighbor HUD, opaque-origin MessageChannel bridge, network/storage
+  isolation stubs, and clean WebGL/RAF lifecycle teardown.
   Licensed under the GNU General Public License v2.0 (see ./GNU.md).
 -->
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>bitmaps.app — BSP 3D Engine (WebQuake GPLv2)</title>
 <style>
-  @font-face {
-    font-family: 'IBM VGA 8x16';
-    src: url('/fonts/WebPlus_IBM_VGA_8x16.woff2') format('woff2');
-    font-display: swap;
-  }
   html, body {
     margin: 0;
     padding: 0;
@@ -25,14 +22,14 @@
     overflow: hidden;
     background: #14100d;
     color: #d8c29a;
-    font-family: 'IBM VGA 8x16', ui-monospace, monospace;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
   canvas#mainwindow {
     position: fixed;
     left: 0;
     top: 0;
     width: 100vw !important;
-    height: 100vh !important;
+    height: 100dvh !important;
     display: none;
     image-rendering: pixelated;
     image-rendering: crisp-edges;
@@ -60,7 +57,7 @@
 <img id="loading" alt="Loading">
 
 <script>
-  // Isolate legacy engine from outbound XHR/storage access
+  // Isolate legacy engine from outbound XHR/fetch/WebSocket/parent storage access
   (function() {
     var BlockedXHR = function() {};
     BlockedXHR.prototype.open = function() {};
@@ -68,6 +65,25 @@
       if (typeof this.onerror === 'function') this.onerror(new Event('error'));
     };
     window.XMLHttpRequest = BlockedXHR;
+    window.fetch = function() {
+      return Promise.reject(new Error('Network disabled in sandbox'));
+    };
+    window.WebSocket = function() {
+      throw new Error('WebSocket disabled in sandbox');
+    };
+    // Provide safe in-memory localStorage shim inside opaque-origin sandbox
+    try {
+      var memStore = Object.create(null);
+      var storageStub = {
+        get length() { return Object.keys(memStore).length; },
+        key: function(i) { return Object.keys(memStore)[i] || null; },
+        getItem: function(k) { return Object.prototype.hasOwnProperty.call(memStore, k) ? memStore[k] : null; },
+        setItem: function(k, v) { memStore[String(k)] = String(v); },
+        removeItem: function(k) { delete memStore[String(k)]; },
+        clear: function() { memStore = Object.create(null); }
+      };
+      Object.defineProperty(window, 'localStorage', { value: storageStub, configurable: true });
+    } catch (e) {}
   })();
 </script>
 <!-- Triang3l/WebQuake (GPLv2, see GNU.md) -->
@@ -570,31 +586,53 @@ void main(void)
   window.onload = null;
   Sys.onbeforeunload = null;
 
+  var hostPort = null;
+  var pendingOutbox = [];
+  var frameRafId = 0;
+
   function postParent(msg) {
     try {
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage(msg, window.location.origin);
+      if (hostPort) {
+        hostPort.postMessage(msg);
+      } else {
+        pendingOutbox.push(msg);
       }
     } catch (e) {}
   }
 
-  var frameRafId = 0;
+  function releaseEngineResources(notifyQuit) {
+    if (Sys.frame != null) { clearInterval(Sys.frame); Sys.frame = null; }
+    if (frameRafId) { cancelAnimationFrame(frameRafId); frameRafId = 0; }
+    if (telemetryTimer != null) { clearInterval(telemetryTimer); telemetryTimer = null; }
+    try {
+      if (typeof gl !== 'undefined' && gl) {
+        var loseExt = gl.getExtension('WEBGL_lose_context');
+        if (loseExt) loseExt.loseContext();
+      }
+      if (typeof VID !== 'undefined' && VID.mainwindow) {
+        VID.mainwindow.width = 0;
+        VID.mainwindow.height = 0;
+      }
+    } catch (e) {}
+    if (notifyQuit) {
+      postParent({ type: 'webquake:quit' });
+    }
+  }
 
   Sys.Error = function(text) {
-    if (Sys.frame != null) clearInterval(Sys.frame);
-    if (frameRafId) { cancelAnimationFrame(frameRafId); frameRafId = 0; }
-    if (telemetryTimer != null) clearInterval(telemetryTimer);
+    releaseEngineResources(false);
     console.error('[WebQuake Sys.Error]', text);
     postParent({ type: 'webquake:error', message: String(text) });
     throw new Error(text);
   };
 
   Sys.Quit = function() {
-    if (Sys.frame != null) clearInterval(Sys.frame);
-    if (frameRafId) { cancelAnimationFrame(frameRafId); frameRafId = 0; }
-    if (telemetryTimer != null) clearInterval(telemetryTimer);
-    postParent({ type: 'webquake:quit' });
+    releaseEngineResources(true);
   };
+
+  window.addEventListener('pagehide', function() {
+    releaseEngineResources(false);
+  });
 
   // In-memory VFS shims (zero network XHRs)
   COM.InitFilesystem = function() {
@@ -928,9 +966,7 @@ void main(void)
     }
   }
 
-  window.addEventListener('message', function(e) {
-    if (e.origin !== window.location.origin) return;
-    var d = e.data;
+  function handleHostMessage(d) {
     if (!d || typeof d !== 'object') return;
     if (d.type === 'webquake:boot') {
       if (d.resolution) targetRes = d.resolution;
@@ -957,7 +993,7 @@ void main(void)
       }
     } else if (d.type === 'webquake:key' && typeof d.code === 'string') {
       if (typeof Key !== 'undefined' && typeof Key.Event === 'function') {
-        var keyMap = { KeyW: 119, KeyS: 115, KeyA: 97, KeyD: 100, Space: 32, ControlLeft: 200 };
+        var keyMap = { KeyW: 119, KeyS: 115, KeyA: 97, KeyD: 100, Space: 32, ControlLeft: 200, KeyN: 110 };
         var kCode = keyMap[d.code];
         if (kCode) Key.Event(kCode, Boolean(d.down));
       }
@@ -966,10 +1002,36 @@ void main(void)
       if (VID && VID.mainwindow && VID.mainwindow.requestPointerLock) {
         try { Promise.resolve(VID.mainwindow.requestPointerLock()).catch(function() {}); } catch (err) {}
       }
+    } else if (d.type === 'webquake:shutdown') {
+      releaseEngineResources(false);
+      if (hostPort) {
+        try { hostPort.close(); } catch (err) {}
+        hostPort = null;
+      }
+    }
+  }
+
+  window.addEventListener('message', function(e) {
+    if (e.source !== window.parent) return;
+    var d = e.data;
+    if (d && d.type === 'webquake:initPort' && e.ports && e.ports[0]) {
+      hostPort = e.ports[0];
+      hostPort.onmessage = function(ev) {
+        handleHostMessage(ev.data);
+      };
+      hostPort.start();
+      var queued = pendingOutbox.slice();
+      pendingOutbox.length = 0;
+      for (var qi = 0; qi < queued.length; qi++) {
+        hostPort.postMessage(queued[qi]);
+      }
+      hostPort.postMessage({ type: 'webquake:ready' });
+      return;
+    }
+    if (window.location.origin !== 'null' && e.origin === window.location.origin) {
+      handleHostMessage(d);
     }
   });
-
-  postParent({ type: 'webquake:ready' });
 })();
 </script>
 </body>

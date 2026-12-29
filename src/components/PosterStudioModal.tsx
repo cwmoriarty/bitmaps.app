@@ -50,28 +50,56 @@ export function PosterStudioModal({
   const [subtitle, setSubtitle] = useState<string>('');
   const [busy, setBusy] = useState<boolean>(false);
 
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const previewRef = useRef<HTMLCanvasElement | null>(null);
   const snapshotRef = useRef<ReturnType<typeof captureViewportSnapshotCanvas>>(null);
 
-  // Capture a clean snapshot of the map stage the instant the studio opens
+  // Capture clean snapshot + manage focus entry/return cleanly
   useEffect(() => {
     if (!open) {
       snapshotRef.current = null;
+      returnFocusRef.current?.focus?.();
+      returnFocusRef.current = null;
       return;
     }
+    returnFocusRef.current = document.activeElement as HTMLElement | null;
     setTitle(defaultTitle || PRESET_SHORT_LABELS[preset]);
     setSubtitle(`${formatDmsShort(lat, 'N', 'S')} · ${formatDmsShort(lng, 'E', 'W')}`);
     snapshotRef.current = captureViewportSnapshotCanvas(2800);
+    window.requestAnimationFrame(() => {
+      modalRef.current?.focus();
+    });
   }, [open, defaultTitle, preset, lat, lng]);
 
-  // Close cleanly on Escape
+  // Escape dismissal & Tab focus containment while dialog is open
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+        return;
+      }
+      if (e.key === 'Tab' && modalRef.current) {
+        const focusables = modalRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && (document.activeElement === first || document.activeElement === modalRef.current)) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [open, onClose]);
 
   const activeGrid = useMemo(() => {
@@ -131,9 +159,24 @@ export function PosterStudioModal({
     ]
   );
 
+  // Debounce preview rasterization so typing Title/Subtitle never stalls main-thread INP
+  const hasRenderedInitialRef = useRef(false);
   useEffect(() => {
-    if (!open || !previewRef.current) return;
-    renderPosterPreview(previewRef.current, exportOpts, snapshotRef.current);
+    if (!open || !previewRef.current) {
+      hasRenderedInitialRef.current = false;
+      return;
+    }
+    if (!hasRenderedInitialRef.current) {
+      hasRenderedInitialRef.current = true;
+      renderPosterPreview(previewRef.current, exportOpts, snapshotRef.current);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (previewRef.current) {
+        renderPosterPreview(previewRef.current, exportOpts, snapshotRef.current);
+      }
+    }, 140);
+    return () => window.clearTimeout(timer);
   }, [open, exportOpts]);
 
   if (!open) return null;
@@ -171,14 +214,16 @@ export function PosterStudioModal({
   return (
     <div className="poster-backdrop" role="presentation" onClick={onClose}>
       <div
+        ref={modalRef}
+        tabIndex={-1}
         className="poster-modal"
         role="dialog"
         aria-modal="true"
-        aria-label="Poster Export"
+        aria-labelledby="poster-dialog-title"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="poster-header">
-          <span className="poster-title">Poster</span>
+          <h2 id="poster-dialog-title" className="poster-title">Poster</h2>
           <span className="poster-dim-badge tabular">
             {plan.assembledWIn.toFixed(1)}&Prime;×{plan.assembledHIn.toFixed(1)}&Prime;
             {layoutMode === 'tiled' ? ` · ${plan.tiles.length} sheets` : ''}
@@ -204,6 +249,7 @@ export function PosterStudioModal({
               <button
                 type="button"
                 className={`segment-btn ${layoutMode === 'single' ? 'active' : ''}`}
+                aria-pressed={layoutMode === 'single'}
                 onClick={() => setLayoutMode('single')}
               >
                 Single
@@ -211,6 +257,7 @@ export function PosterStudioModal({
               <button
                 type="button"
                 className={`segment-btn ${layoutMode === 'tiled' ? 'active' : ''}`}
+                aria-pressed={layoutMode === 'tiled'}
                 onClick={() => setLayoutMode('tiled')}
               >
                 Multi-Page
@@ -226,6 +273,7 @@ export function PosterStudioModal({
                   key={p.id}
                   type="button"
                   className={`segment-btn ${paper === p.id ? 'active' : ''}`}
+                  aria-pressed={paper === p.id}
                   onClick={() => setPaper(p.id)}
                 >
                   {p.label}
@@ -236,6 +284,7 @@ export function PosterStudioModal({
               <button
                 type="button"
                 className={`segment-btn ${orientation === 'landscape' ? 'active' : ''}`}
+                aria-pressed={orientation === 'landscape'}
                 onClick={() => setOrientation('landscape')}
               >
                 Landscape
@@ -243,6 +292,7 @@ export function PosterStudioModal({
               <button
                 type="button"
                 className={`segment-btn ${orientation === 'portrait' ? 'active' : ''}`}
+                aria-pressed={orientation === 'portrait'}
                 onClick={() => setOrientation('portrait')}
               >
                 Portrait
@@ -260,6 +310,7 @@ export function PosterStudioModal({
                       key={g.id}
                       type="button"
                       className={`segment-btn ${gridId === g.id ? 'active' : ''}`}
+                      aria-pressed={gridId === g.id}
                       onClick={() => setGridId(g.id)}
                     >
                       {g.label}
@@ -278,6 +329,7 @@ export function PosterStudioModal({
                         key={ov}
                         type="button"
                         className={`segment-btn ${overlapIn === ov ? 'active' : ''}`}
+                        aria-pressed={overlapIn === ov}
                         onClick={() => setOverlapIn(ov)}
                       >
                         {ov === 0 ? 'None' : `${ov}"`}
@@ -286,24 +338,30 @@ export function PosterStudioModal({
                   </div>
                 </div>
                 <div className="poster-checks-row">
-                  <label className="props-check">
+                  <label className="props-check" htmlFor="poster-crop-marks">
                     <input
+                      id="poster-crop-marks"
+                      name="cropMarks"
                       type="checkbox"
                       checked={cropMarks}
                       onChange={(e) => setCropMarks(e.target.checked)}
                     />
                     <span>Crop marks</span>
                   </label>
-                  <label className="props-check">
+                  <label className="props-check" htmlFor="poster-page-labels">
                     <input
+                      id="poster-page-labels"
+                      name="pageLabels"
                       type="checkbox"
                       checked={pageLabels}
                       onChange={(e) => setPageLabels(e.target.checked)}
                     />
                     <span>Labels</span>
                   </label>
-                  <label className="props-check">
+                  <label className="props-check" htmlFor="poster-include-index">
                     <input
+                      id="poster-include-index"
+                      name="includeIndex"
                       type="checkbox"
                       checked={includeIndex}
                       onChange={(e) => setIncludeIndex(e.target.checked)}
@@ -319,6 +377,8 @@ export function PosterStudioModal({
             <legend className="props-legend">Text</legend>
             <div className="poster-inputs">
               <input
+                id="poster-title-input"
+                name="posterTitle"
                 type="text"
                 className="poster-input"
                 value={title}
@@ -328,6 +388,8 @@ export function PosterStudioModal({
                 aria-label="Poster title"
               />
               <input
+                id="poster-subtitle-input"
+                name="posterSubtitle"
                 type="text"
                 className="poster-input"
                 value={subtitle}
@@ -337,8 +399,10 @@ export function PosterStudioModal({
                 aria-label="Poster subtitle"
               />
             </div>
-            <label className="props-check" style={{ marginTop: 6 }}>
+            <label className="props-check" htmlFor="poster-neatline" style={{ marginTop: 6 }}>
               <input
+                id="poster-neatline"
+                name="posterFrame"
                 type="checkbox"
                 checked={frame}
                 onChange={(e) => setFrame(e.target.checked)}
@@ -351,7 +415,7 @@ export function PosterStudioModal({
         <div className="poster-footer">
           <button
             type="button"
-            className="btn-primary poster-action-btn"
+            className="btn btn-primary poster-action-btn"
             onClick={handleDownloadPdf}
             disabled={busy}
           >
@@ -363,7 +427,7 @@ export function PosterStudioModal({
           </button>
           <button
             type="button"
-            className="btn-secondary poster-action-btn"
+            className="btn btn-secondary poster-action-btn"
             onClick={handleDownloadPng}
             disabled={busy}
           >
@@ -371,7 +435,7 @@ export function PosterStudioModal({
           </button>
           <button
             type="button"
-            className="btn-secondary poster-action-btn"
+            className="btn btn-secondary poster-action-btn"
             onClick={onClose}
             disabled={busy}
           >

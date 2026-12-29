@@ -15,6 +15,7 @@ interface WebQuakeModeProps {
   onExit: () => void;
   onOpenMenu: () => void;
   onMoveCenter?: (lon: number, lat: number, bearing: number) => void;
+  onInteract?: () => void;
 }
 
 export function WebQuakeMode({
@@ -24,16 +25,21 @@ export function WebQuakeMode({
   onExit,
   onOpenMenu,
   onMoveCenter,
+  onInteract,
 }: WebQuakeModeProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const portRef = useRef<MessagePort | null>(null);
   const iframeReadyRef = useRef(false);
   const bootedRef = useRef(false);
+  const bootTimerRef = useRef<number | null>(null);
   const worldRef = useRef<OsmWorldData | null>(null);
   const mountCenterRef = useRef(initialCenter);
   const resolutionModeRef = useRef(resolutionMode);
   resolutionModeRef.current = resolutionMode;
   const onExitRef = useRef(onExit);
   onExitRef.current = onExit;
+  const onInteractRef = useRef(onInteract);
+  onInteractRef.current = onInteract;
   const playerQuRef = useRef<{ x: number; y: number; z: number; yaw: number }>({
     x: 0,
     y: 0,
@@ -52,6 +58,13 @@ export function WebQuakeMode({
     distFromCenterM: 0,
   });
 
+  const clearBootTimer = useCallback(() => {
+    if (bootTimerRef.current !== null) {
+      window.clearTimeout(bootTimerRef.current);
+      bootTimerRef.current = null;
+    }
+  }, []);
+
   const compileAndSend = useCallback(
     async (isReload: boolean, targetCenter?: [number, number]) => {
       // Wait briefly if cold-booting directly from a deep link before MapView finishes mounting
@@ -60,18 +73,32 @@ export function WebQuakeMode({
         await new Promise((r) => setTimeout(r, 75));
         map = mapRef.current;
       }
-      if (!map) return;
+      if (!map) {
+        setErrorMsg('Map data unavailable — check your connection and retry.');
+        setStatus('');
+        return;
+      }
       setErrorMsg(null);
-      setStatus(isReload ? 'Rebuilding Quake 1 BSP around current position...' : 'Compiling OSM + 3DEP DEM into Quake 1 BSP v29...');
+      setStatus(
+        isReload
+          ? 'Rebuilding BSP v29 around current position...'
+          : 'Compiling OSM + 3DEP DEM into BSP v29...'
+      );
       try {
         const c = targetCenter ?? [mountCenterRef.current.lng, mountCenterRef.current.lat];
         const [world, texPack] = await Promise.all([
-          extractOsmWorld(map, c[0], c[1], { radiusM: 120, gridSize: 64, maxBuildings: 96, targetZoom: 16.0 }),
+          extractOsmWorld(map, c[0], c[1], {
+            radiusM: 120,
+            gridSize: 64,
+            maxBuildings: 96,
+            targetZoom: 16.0,
+          }),
           loadQuakeRealTexturePack(),
         ]);
         const compiled = compileOsmWorldToQuakeBsp(world, texPack);
         worldRef.current = world;
-        const placeName = world.labels.find((l) => l.kind === 'place')?.name || world.labels[0]?.name || 'BITMAPS';
+        const placeName =
+          world.labels.find((l) => l.kind === 'place')?.name || world.labels[0]?.name || 'BITMAPS';
         setHudStats({
           place: placeName,
           buildings: compiled.buildingCount,
@@ -80,8 +107,8 @@ export function WebQuakeMode({
           distFromCenterM: 0,
         });
 
-        const win = iframeRef.current?.contentWindow;
-        if (!win) return;
+        const port = portRef.current;
+        if (!port) return;
 
         if (!isReload || !bootedRef.current) {
           const baseVfs = buildQuakeBaseVfs(texPack);
@@ -96,7 +123,7 @@ export function WebQuakeMode({
           vfsPayload['maps/bitmaps.bsp'] = bspCopy;
           transfer.push(bspCopy);
           const spec = CRT_RESOLUTIONS.find((r) => r.id === resolutionModeRef.current);
-          win.postMessage(
+          port.postMessage(
             {
               type: 'webquake:boot',
               vfs: vfsPayload,
@@ -106,27 +133,35 @@ export function WebQuakeMode({
                 isNative: resolutionModeRef.current === 'native',
               },
             },
-            window.location.origin,
             transfer
           );
         } else {
           const bspCopy = compiled.buffer.slice(0);
-          win.postMessage(
-            { type: 'webquake:reloadBsp', bsp: bspCopy },
-            window.location.origin,
-            [bspCopy]
-          );
+          port.postMessage({ type: 'webquake:reloadBsp', bsp: bspCopy }, [bspCopy]);
         }
       } catch (err) {
+        clearBootTimer();
         setErrorMsg(err instanceof Error ? err.message : String(err));
+        setStatus('');
       }
     },
-    [mapRef]
+    [clearBootTimer, mapRef]
   );
 
-  useEffect(() => {
-    const onMessage = (e: MessageEvent) => {
-      if (e.origin !== window.location.origin) return;
+  const attachSandboxChannel = useCallback(() => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    if (portRef.current) {
+      try {
+        portRef.current.close();
+      } catch {
+        // ignore close errors
+      }
+      portRef.current = null;
+    }
+    const channel = new MessageChannel();
+    portRef.current = channel.port1;
+    channel.port1.onmessage = (e: MessageEvent) => {
       const d = e.data;
       if (!d || typeof d !== 'object') return;
       if (d.type === 'webquake:ready') {
@@ -134,11 +169,15 @@ export function WebQuakeMode({
         void compileAndSend(false);
       } else if (d.type === 'webquake:booted') {
         bootedRef.current = true;
+        clearBootTimer();
         setStatus('');
       } else if (d.type === 'webquake:reloaded') {
         setStatus('');
+      } else if (d.type === 'webquake:interacted') {
+        onInteractRef.current?.();
       } else if (d.type === 'webquake:error') {
-        setErrorMsg(String(d.message || 'WebQuake engine error'));
+        clearBootTimer();
+        setErrorMsg(String(d.message || 'BSP 3D engine error'));
         setStatus('');
       } else if (d.type === 'webquake:quit') {
         onExitRef.current();
@@ -160,35 +199,57 @@ export function WebQuakeMode({
         }));
       }
     };
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, [compileAndSend]);
+    channel.port1.start();
+    // Transfer dedicated MessageChannel port into our opaque-origin sandboxed iframe
+    win.postMessage({ type: 'webquake:initPort' }, '*', [channel.port2]);
+  }, [clearBootTimer, compileAndSend]);
 
-  // Live-sync resolution mode changes into running WebQuake framebuffer
+  // Guard against offline/failed iframe engine load so users never hit an infinite spinner
   useEffect(() => {
-    const win = iframeRef.current?.contentWindow;
-    if (!win || !iframeReadyRef.current) return;
+    bootTimerRef.current = window.setTimeout(() => {
+      if (!bootedRef.current) {
+        setErrorMsg('BSP 3D engine timed out loading (offline or WebGL unavailable).');
+        setStatus('');
+      }
+    }, 15000);
+
+    return () => {
+      clearBootTimer();
+      const port = portRef.current;
+      if (port) {
+        try {
+          port.postMessage({ type: 'webquake:shutdown' });
+          port.close();
+        } catch {
+          // ignore teardown errors
+        }
+        portRef.current = null;
+      }
+    };
+  }, [clearBootTimer]);
+
+  // Live-sync resolution mode changes into running BSP 3D framebuffer
+  useEffect(() => {
+    const port = portRef.current;
+    if (!port || !iframeReadyRef.current) return;
     const spec = CRT_RESOLUTIONS.find((r) => r.id === resolutionMode);
-    win.postMessage(
-      {
-        type: 'webquake:resolution',
-        resolution: {
-          width: spec?.width ?? 640,
-          height: spec?.height ?? 480,
-          isNative: resolutionMode === 'native',
-        },
+    port.postMessage({
+      type: 'webquake:resolution',
+      resolution: {
+        width: spec?.width ?? 640,
+        height: spec?.height ?? 480,
+        isNative: resolutionMode === 'native',
       },
-      window.location.origin
-    );
+    });
   }, [resolutionMode]);
 
   const sendCmd = useCallback((cmd: string) => {
-    const win = iframeRef.current?.contentWindow;
-    if (!win) return;
-    win.postMessage({ type: 'webquake:cmd', cmd }, window.location.origin);
-    // Return keyboard focus to WebQuake iframe immediately so WASD works without an extra click
+    const port = portRef.current;
+    if (!port) return;
+    port.postMessage({ type: 'webquake:cmd', cmd });
+    // Return keyboard focus to iframe immediately so WASD works without an extra click
     (document.activeElement as HTMLElement | null)?.blur?.();
-    win.focus();
+    iframeRef.current?.contentWindow?.focus();
   }, []);
 
   const handleRebuildHere = useCallback(() => {
@@ -208,8 +269,15 @@ export function WebQuakeMode({
       <iframe
         ref={iframeRef}
         src="/webquake/host.html"
+        sandbox="allow-scripts allow-pointer-lock"
         title="BSP 3D Engine (WebQuake GPLv2)"
         className="webquake-iframe"
+        onLoad={attachSandboxChannel}
+        onError={() => {
+          clearBootTimer();
+          setErrorMsg('Failed to load BSP 3D engine frame.');
+          setStatus('');
+        }}
       />
       <div className="quake-crt-vignette" aria-hidden="true" />
 
@@ -232,6 +300,7 @@ export function WebQuakeMode({
           <button
             type="button"
             className={`game-btn${noclipOn ? ' active' : ''}`}
+            aria-pressed={noclipOn}
             onClick={() => sendCmd('noclip')}
           >
             {noclipOn ? 'NOCLIP: ON' : 'NOCLIP'}
@@ -246,27 +315,29 @@ export function WebQuakeMode({
       </div>
 
       {status && (
-        <div className="game-overlay-status">
+        <div className="game-overlay-status" role="status">
           <div>{status}</div>
           <div className="game-overlay-hint">CLICK VIEWPORT FOR MOUSELOOK · WASD MOVE · SPACE JUMP · ` CONSOLE</div>
         </div>
       )}
 
       {errorMsg && (
-        <div className="game-overlay-status game-overlay-error">
+        <div className="game-overlay-status game-overlay-error" role="alert">
           <div>BSP 3D ERROR: {errorMsg}</div>
-          <button type="button" className="game-btn" onClick={() => void compileAndSend(false)}>
-            RETRY BSP
-          </button>
+          <div className="action-row">
+            <button type="button" className="game-btn" onClick={() => void compileAndSend(false)}>
+              RETRY BSP
+            </button>
+            <button type="button" className="game-btn" onClick={onExit}>
+              EXIT 2D
+            </button>
+          </div>
         </div>
       )}
 
       <TouchGamePad
         onKeyState={(code, down) => {
-          iframeRef.current?.contentWindow?.postMessage(
-            { type: 'webquake:key', code, down },
-            window.location.origin
-          );
+          portRef.current?.postMessage({ type: 'webquake:key', code, down });
         }}
         actions={[
           { label: 'JUMP', code: 'Space' },
@@ -275,7 +346,7 @@ export function WebQuakeMode({
       />
 
       <div className="game-attribution">
-        © OpenStreetMap · © OpenMapTiles · AWS/USGS Terrain ·{' '}
+        © OpenStreetMap · © OpenMapTiles · OpenFreeMap · AWS/USGS Terrain ·{' '}
         <a href="/webquake/GNU.md" target="_blank" rel="noopener noreferrer">
           WebQuake GPLv2
         </a>

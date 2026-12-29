@@ -80,6 +80,7 @@ export function OwlFlyHUD({ mapRef, onOpenMenu, onExit }: OwlFlyHUDProps) {
         return;
       }
       if (e.code === 'Enter') {
+        if (e.isComposing || e.keyCode === 229) return;
         setLocked((l) => !l);
         return;
       }
@@ -214,6 +215,21 @@ export function OwlFlyHUD({ mapRef, onOpenMenu, onExit }: OwlFlyHUDProps) {
 
   const stallWarn = speed < 110;
   const horizonOffsetPx = pitchAngle * 3.0;
+
+  const holdKey = (code: string) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture errors
+      }
+      keysRef.current.add(code);
+    },
+    onPointerUp: () => keysRef.current.delete(code),
+    onPointerCancel: () => keysRef.current.delete(code),
+    onLostPointerCapture: () => keysRef.current.delete(code),
+  });
 
   return (
     <>
@@ -372,6 +388,28 @@ export function OwlFlyHUD({ mapRef, onOpenMenu, onExit }: OwlFlyHUDProps) {
                   ? `${coords.lat.toFixed(3)}, ${coords.lng.toFixed(3)}`
                   : 'VIPERS 13 · BANDITS 13'}
               </div>
+            </div>
+
+            {/* Touch-friendly flight controls for mobile & tablets */}
+            <div className="fs-controls owl-touch-controls" aria-label="Touch flight controls">
+              <button type="button" className="btn btn-sm fs-hold-btn" aria-label="Bank left" {...holdKey('ArrowLeft')}>
+                ◄
+              </button>
+              <button type="button" className="btn btn-sm fs-hold-btn" aria-label="Bank right" {...holdKey('ArrowRight')}>
+                ►
+              </button>
+              <button type="button" className="btn btn-sm fs-hold-btn" aria-label="Climb" {...holdKey('ArrowDown')}>
+                ▲
+              </button>
+              <button type="button" className="btn btn-sm fs-hold-btn" aria-label="Dive" {...holdKey('ArrowUp')}>
+                ▼
+              </button>
+              <button type="button" className="btn btn-sm fs-hold-btn" aria-label="Throttle up" {...holdKey('KeyW')}>
+                THR+
+              </button>
+              <button type="button" className="btn btn-sm fs-hold-btn" aria-label="Throttle down" {...holdKey('KeyS')}>
+                THR-
+              </button>
             </div>
           </div>
         </section>

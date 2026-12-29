@@ -314,10 +314,18 @@ export function FlightSimHUD({ mapRef, variant, onOpenMenu, onExit }: FlightSimH
   };
 
   const holdKey = (code: string) => ({
-    onPointerDown: () => keysRef.current.add(code),
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore pointer capture errors
+      }
+      keysRef.current.add(code);
+    },
     onPointerUp: () => keysRef.current.delete(code),
-    onPointerLeave: () => keysRef.current.delete(code),
     onPointerCancel: () => keysRef.current.delete(code),
+    onLostPointerCapture: () => keysRef.current.delete(code),
   });
 
   // Horizon sky plane tilts with -bank and shifts vertically with pitchAngle

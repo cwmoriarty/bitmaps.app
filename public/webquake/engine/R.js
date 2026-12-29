@@ -1,3 +1,8 @@
+/*
+ * Triang3l/WebQuake (GPLv2, see ../GNU.md)
+ * Modified by bitmaps.app (2026-12-25, 2026-12-27): distance fog, dynamic torch
+ * lighting adjustments, and viewmodel-free exploration support.
+ */
 R = {};
 
 // efrag

@@ -283,6 +283,38 @@ export function SimCity2000Mode({
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const cityRef = useRef<Sc2kCity | null>(null);
   const mountCenterRef = useRef(initialCenter);
+  const holdTimersRef = useRef<Map<string, number>>(new Map());
+  const cachedSizeRef = useRef<{ w: number; h: number }>({ w: 640, h: 480 });
+  const bldgMergeBufRef = useRef<Uint8Array>(new Uint8Array(0));
+
+  useEffect(() => {
+    const timers = holdTimersRef.current;
+    return () => {
+      for (const id of timers.values()) {
+        window.clearInterval(id);
+      }
+      timers.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const syncSize = () => {
+      const r = canvas.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        cachedSizeRef.current = {
+          w: Math.max(320, Math.round(r.width)),
+          h: Math.max(240, Math.round(r.height)),
+        };
+      }
+    };
+    syncSize();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(canvas);
+    return () => ro.disconnect();
+  }, []);
 
   const camRef = useRef({
     panX: 0,
@@ -402,14 +434,12 @@ export function SimCity2000Mode({
     return { tileW, tileH, elevH, project, centerX, centerY, halfN };
   }, []);
 
-  // Main SimCity 2000 Isometric Renderer
+  // Main Iso City 94 Isometric Renderer
   const drawCity = useCallback(() => {
     const canvas = canvasRef.current;
     const city = cityRef.current;
     if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const w = Math.max(320, Math.round(rect.width));
-    const h = Math.max(240, Math.round(rect.height));
+    const { w, h } = cachedSizeRef.current;
     const isNativeRes = resolutionMode === 'native';
     const target = isNativeRes
       ? getFramebufferMetrics('native', w, h)
@@ -457,10 +487,14 @@ export function SimCity2000Mode({
     const isRoadLike = (s: number) =>
       s === SURFACE_ROAD_MINOR || s === SURFACE_ROAD_MAJOR || s === SURFACE_HIGHWAY;
 
-    // Pre-pass in view space: group contiguous 2x2 same-building (or tall commercial) blocks
-    // into unified SimCity 2000 2x2 landmark skyscrapers!
-    // 0 = normal 1x1, 1 = covered back tile of a 2x2 building (skip), 2 = front-most anchor of a 2x2 building
-    const bldgMerge = new Uint8Array(N * N);
+    // Reuse preallocated merge buffer to avoid allocating N*N bytes on every pan frame
+    let bldgMerge = bldgMergeBufRef.current;
+    if (bldgMerge.length !== N * N) {
+      bldgMerge = new Uint8Array(N * N);
+      bldgMergeBufRef.current = bldgMerge;
+    } else {
+      bldgMerge.fill(0);
+    }
     if (!xrayMode) {
       const getBIdAtView = (rx: number, ry: number): number => {
         const [tx, ty] = unrotateTileCoord(rx, ry, N, rot);
@@ -1332,25 +1366,61 @@ export function SimCity2000Mode({
     };
 
     let touchDragging = false;
+    let touchMoved = false;
+    let touchStartX = 0;
+    let touchStartY = 0;
     let touchLastX = 0;
     let touchLastY = 0;
+    let pinchStartDist = 0;
+    let pinchStartZoom = 1;
     const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        touchDragging = false;
+        pinchStartDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        pinchStartZoom = camRef.current.zoom;
+        return;
+      }
       if (e.touches.length !== 1) return;
       touchDragging = true;
-      touchLastX = e.touches[0].clientX;
-      touchLastY = e.touches[0].clientY;
+      touchMoved = false;
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+      touchLastX = touchStartX;
+      touchLastY = touchStartY;
     };
     const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchStartDist > 0) {
+        const dist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        const nextZoom = Math.max(0.5, Math.min(2.2, pinchStartZoom * (dist / pinchStartDist)));
+        camRef.current.zoom = nextZoom;
+        setZoomUi(Number(nextZoom.toFixed(2)));
+        scheduleDraw();
+        return;
+      }
       if (!touchDragging || e.touches.length !== 1) return;
       const t = e.touches[0];
+      if (Math.hypot(t.clientX - touchStartX, t.clientY - touchStartY) > 6) {
+        touchMoved = true;
+      }
       camRef.current.panX += t.clientX - touchLastX;
       camRef.current.panY += t.clientY - touchLastY;
       touchLastX = t.clientX;
       touchLastY = t.clientY;
       scheduleDraw();
     };
-    const onTouchEnd = () => {
+    const onTouchEnd = (e: TouchEvent) => {
+      if (touchDragging && !touchMoved && tool === 'query' && e.changedTouches[0]) {
+        const ct = e.changedTouches[0];
+        onUp({ clientX: ct.clientX, clientY: ct.clientY } as MouseEvent);
+      }
       touchDragging = false;
+      if (e.touches.length < 2) pinchStartDist = 0;
     };
 
     canvas.addEventListener('mousedown', onDown);
@@ -1434,6 +1504,7 @@ export function SimCity2000Mode({
         <button
           type="button"
           className={`sc2k-tool${tool === 'pan' ? ' active' : ''}`}
+          aria-pressed={tool === 'pan'}
           onClick={() => setTool('pan')}
           title="Pan city"
         >
@@ -1442,6 +1513,7 @@ export function SimCity2000Mode({
         <button
           type="button"
           className={`sc2k-tool${tool === 'query' ? ' active' : ''}`}
+          aria-pressed={tool === 'query'}
           onClick={() => setTool('query')}
           title="Query tile elevation & OSM info"
         >
@@ -1462,6 +1534,7 @@ export function SimCity2000Mode({
         <button
           type="button"
           className={`sc2k-tool${showContours ? ' active' : ''}`}
+          aria-pressed={showContours}
           onClick={() => setShowContours((v) => !v)}
           title="Highlight terrain elevation slopes"
         >
@@ -1470,6 +1543,7 @@ export function SimCity2000Mode({
         <button
           type="button"
           className={`sc2k-tool${xrayMode ? ' active' : ''}`}
+          aria-pressed={xrayMode}
           onClick={() => setXrayMode((v) => !v)}
           title="Hide buildings to inspect terrain & roads"
         >
@@ -1499,10 +1573,10 @@ export function SimCity2000Mode({
         </div>
       )}
 
-      {/* SC2K Touch D-pad with continuous pan hold */}
+      {/* Iso City Touch D-pad with continuous pan hold (scoped to component ref, cleaned on unmount) */}
       <TouchGamePad
         onKeyState={(code, down) => {
-          const timers = (window as unknown as { __sc2kHold?: Map<string, number> }).__sc2kHold ??= new Map();
+          const timers = holdTimersRef.current;
           const prev = timers.get(code);
           if (prev !== undefined) {
             window.clearInterval(prev);
@@ -1528,11 +1602,13 @@ export function SimCity2000Mode({
       </div>
 
       {status && (
-        <div className="game-overlay-status">
+        <div className="game-overlay-status" role="status">
           <div>{status}</div>
           <div className="game-overlay-hint">DRAG TO PAN · WHEEL ZOOM · Q/E ROTATE 90° · QUERY ? FOR 3DEP/OSM INFO</div>
         </div>
       )}
+
+      <div className="game-attribution">© OpenStreetMap · © OpenMapTiles · OpenFreeMap · AWS/USGS Terrain</div>
     </div>
   );
 }

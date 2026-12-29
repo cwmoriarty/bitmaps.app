@@ -729,7 +729,7 @@ export function compileOsmWorldToQuakeBsp(
     const e1 = sub3(pts[1], pts[0]);
     const e2 = sub3(pts[2], pts[0]);
     const c = cross3(e1, e2);
-    const ordered = dot3(c, outwardNormal) > 0 ? [...pts].reverse() : pts;
+    const ordered = dot3(c, outwardNormal) > 0 ? pts.toReversed() : pts;
 
     const pDist = dot3(outwardNormal, ordered[0]);
     const { planeNum, side } = addPlane(outwardNormal[0], outwardNormal[1], outwardNormal[2], pDist);

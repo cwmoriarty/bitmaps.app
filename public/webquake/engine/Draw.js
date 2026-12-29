@@ -1,3 +1,8 @@
+/*
+ * Triang3l/WebQuake (GPLv2, see ../GNU.md)
+ * Modified by bitmaps.app (2026-12-25, 2026-12-27): nearest-neighbor crisp 2D HUD
+ * scaling and clean-room procedural SBAR/face rendering support.
+ */
 Draw = {};
 
 Draw.CharToConback = function(num, dest)

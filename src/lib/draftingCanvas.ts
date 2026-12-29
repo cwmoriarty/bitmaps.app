@@ -10,6 +10,20 @@ let parkMaskCanvas: HTMLCanvasElement | null = null;
 let scratchCanvas: HTMLCanvasElement | null = null;
 let innerScratchCanvas: HTMLCanvasElement | null = null;
 
+/** Releases full-viewport offscreen canvases when leaving drafting modes (~40-60 MB freed on retina/mobile). */
+export function releaseDraftingBuffers(): void {
+  for (const c of [waterMaskCanvas, parkMaskCanvas, scratchCanvas, innerScratchCanvas]) {
+    if (c) {
+      c.width = 0;
+      c.height = 0;
+    }
+  }
+  waterMaskCanvas = null;
+  parkMaskCanvas = null;
+  scratchCanvas = null;
+  innerScratchCanvas = null;
+}
+
 function ensureOffscreen(
   current: HTMLCanvasElement | null,
   w: number,

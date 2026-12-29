@@ -1156,7 +1156,7 @@ export function MapView({
   displayMode,
   resolutionMode,
   ansiMode,
-  crtScanlines = false,
+  crtScanlines: _crtScanlines = false,
   suspended = false,
   showTrainStations,
   showSlopeShading = false,
@@ -1546,6 +1546,7 @@ export function MapView({
 
     const pointers = new Map<number, { x: number; y: number }>();
     let dragStart: { x: number; y: number } | null = null;
+    let cachedDragScale = { sx: 1, sy: 1 };
     let dragOffset = { dx: 0, dy: 0 };
     let dragging = false;
     let pinchStartDist = 0;
@@ -1569,6 +1570,11 @@ export function MapView({
 
       if (pointers.size === 1) {
         dragStart = { x: e.clientX, y: e.clientY };
+        const rect = host.getBoundingClientRect();
+        cachedDragScale = {
+          sx: rect.width / Math.max(1, host.clientWidth),
+          sy: rect.height / Math.max(1, host.clientHeight),
+        };
         dragOffset = { dx: 0, dy: 0 };
         dragging = false;
       } else if (pointers.size === 2) {
@@ -1607,11 +1613,8 @@ export function MapView({
       }
 
       if (pointers.size !== 1 || !dragStart) return;
-      const rect = host.getBoundingClientRect();
-      const sx = rect.width / Math.max(1, host.clientWidth);
-      const sy = rect.height / Math.max(1, host.clientHeight);
-      const rawDx = (e.clientX - dragStart.x) / sx;
-      const rawDy = (e.clientY - dragStart.y) / sy;
+      const rawDx = (e.clientX - dragStart.x) / cachedDragScale.sx;
+      const rawDy = (e.clientY - dragStart.y) / cachedDragScale.sy;
 
       if (!dragging && Math.hypot(rawDx, rawDy) >= 4) {
         dragging = true;
@@ -1694,7 +1697,8 @@ export function MapView({
         e.target instanceof HTMLTextAreaElement ||
         e.metaKey ||
         e.ctrlKey ||
-        e.altKey
+        e.altKey ||
+        document.querySelector('[role="dialog"], .drawer, .poster-modal')
       ) {
         return;
       }
@@ -1835,6 +1839,7 @@ export function MapView({
       map.off('idle', onIdle);
       map.off('resize', onResize);
       window.removeEventListener('resize', onResize);
+      void import('../lib/elevation').then((m) => m.releaseElevationBuffers()).catch(() => {});
     };
   }, [
     showTerrainOverlay,
@@ -1863,6 +1868,7 @@ export function MapView({
     let settleTimer = 0;
     let disposed = false;
     let renderDraftingFn: typeof import('../lib/draftingCanvas').renderDraftingMap | null = null;
+    let releaseDraftingFn: (() => void) | null = null;
 
     canvas.dataset.ready = '0';
 
@@ -1963,6 +1969,7 @@ export function MapView({
     void import('../lib/draftingCanvas').then((mod) => {
       if (disposed) return;
       renderDraftingFn = mod.renderDraftingMap;
+      releaseDraftingFn = mod.releaseDraftingBuffers;
       scheduleSettle(0);
     });
     map.on('movestart', onMoveStart);
@@ -1983,6 +1990,9 @@ export function MapView({
       map.off('sourcedata', onSourceData);
       map.off('resize', onResize);
       window.removeEventListener('resize', onResize);
+      releaseDraftingFn?.();
+      canvas.width = 0;
+      canvas.height = 0;
     };
   }, [showNativeDraftingOverlay, stylePreset, colorScheme, route, measurePoints]);
 
@@ -2007,6 +2017,7 @@ export function MapView({
     let settleTimer = 0;
     let disposed = false;
     let renderGameFn: typeof import('../lib/gameViewCanvas').renderClassicGameMap | null = null;
+    let releaseGameFn: (() => void) | null = null;
 
     canvas.dataset.ready = '0';
 
@@ -2086,6 +2097,7 @@ export function MapView({
     void import('../lib/gameViewCanvas').then((mod) => {
       if (disposed) return;
       renderGameFn = mod.renderClassicGameMap;
+      releaseGameFn = mod.releaseGameViewBuffers;
       scheduleSettle(0);
     });
     map.on('movestart', onMoveStart);
@@ -2106,6 +2118,9 @@ export function MapView({
       map.off('sourcedata', onSourceData);
       map.off('resize', onResize);
       window.removeEventListener('resize', onResize);
+      releaseGameFn?.();
+      canvas.width = 0;
+      canvas.height = 0;
     };
   }, [showClassicGameOverlay, stylePreset, resolutionMode, route, measurePoints]);
 
@@ -2118,6 +2133,22 @@ export function MapView({
       hwGpuRef.current = null;
     }
   }, [useUnifiedFramebuffer]);
+
+  // Guarantee GPU WebGL context & glyph stamp canvas cache release on MapView unmount
+  useEffect(() => {
+    const stamps = stampCacheRef.current;
+    return () => {
+      if (hwGpuRef.current) {
+        hwGpuRef.current.dispose();
+        hwGpuRef.current = null;
+      }
+      for (const c of stamps.values()) {
+        c.width = 0;
+        c.height = 0;
+      }
+      stamps.clear();
+    };
+  }, []);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -2214,13 +2245,17 @@ export function MapView({
         vramStageRef.current.style.transform = 'translate3d(0, 0, 0)';
       }
 
-      if (!animateScan || isFlightSimPreset) {
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (!animateScan || isFlightSimPreset || reducedMotion) {
         gpu.render(src, cols, rows, displayMode, lut, {
           tickStep,
           tickRgb,
           scanlines: false,
           beamY: -1,
           beamRgb,
+          uploadSource: true,
         });
         syncLabels(forceLabels);
         return;
@@ -2236,7 +2271,7 @@ export function MapView({
         const y0 = band * bandRows;
         const y1 = Math.min(rows, y0 + bandRows);
         const showBeam = band + 1 < totalBands && y1 < rows && stylePreset !== 'webmaps2005';
-        // Extend top of scissor by 1px so each band cleanly erases the previous band's 1px raster beam line
+        // Upload source texture once on band 0 (avoids 5 redundant GPU texSubImage2D copies)
         gpu.render(src, cols, rows, displayMode, lut, {
           tickStep,
           tickRgb,
@@ -2245,6 +2280,7 @@ export function MapView({
           beamRgb,
           clipY0: Math.max(0, y0 - 1),
           clipY1: y1,
+          uploadSource: band === 0,
         });
         band += 1;
         if (band < totalBands) {
@@ -2393,7 +2429,7 @@ export function MapView({
       map.off('resize', onResize);
       window.removeEventListener('resize', onResize);
     };
-  }, [useUnifiedFramebuffer, displayMode, resolutionMode, stylePreset, colorScheme, isFlightSimPreset, crtScanlines]);
+  }, [useUnifiedFramebuffer, displayMode, resolutionMode, stylePreset, colorScheme, isFlightSimPreset]);
 
   // HD-only labels: full-DPI 1-bit IBM PC BIOS bitmap glyphs (or mixed-case Arial/Georgia for 2005 Web Maps / Encarta 98)
   useEffect(() => {
@@ -3312,7 +3348,10 @@ export function MapView({
         vramStageRef.current.style.transform = 'translate3d(0, 0, 0)';
       }
 
-      if (!animateScan || isFlightSimPreset) {
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (!animateScan || isFlightSimPreset || reducedMotion) {
         outCtx.putImageData(img, 0, 0);
         return;
       }
@@ -3474,9 +3513,6 @@ export function MapView({
     colorScheme,
     isFlightSimPreset,
     showTrainStations,
-    selectedPlace,
-    savedPlaces,
-    userLocation,
   ]);
 
   // Harvard SYMAP / BASIC 132-column tractor-feed line printer mode (no double-overdraw, cleared label margins, sprocket holes)
@@ -3614,6 +3650,19 @@ export function MapView({
       outCtx.font = basicFontSpec;
       outCtx.textBaseline = 'top';
 
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (reducedMotion) {
+        for (let r = 0; r < lines.length; r++) {
+          drawRowPaper(r);
+          outCtx.font = basicFontSpec;
+          outCtx.fillStyle = '#1f2421';
+          outCtx.fillText(lines[r], sheetX + marginSprocket, r * cellH + 1);
+        }
+        return;
+      }
+
       timerId = window.setInterval(() => {
         if (currentRow >= lines.length) {
           window.clearInterval(timerId);
@@ -3656,7 +3705,7 @@ export function MapView({
       map.off('resize', onForcePrint);
       window.removeEventListener('resize', onForcePrint);
     };
-  }, [stylePreset, ansiMode, colorScheme, showTrainStations]);
+  }, [stylePreset, ansiMode, colorScheme, showTrainStations, suspended, displayMode, resolutionMode]);
 
   // Render route polyline using palette-accurate colors & square/miter vector joins
   useEffect(() => {
@@ -3888,7 +3937,21 @@ export function MapView({
         © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>
         {' · '}
         <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>
-        {(showContours || showSlopeShading || stylePreset === 'topo' || stylePreset === 'topoquad' || stylePreset === 'vfrchart' || stylePreset === 'usgsimagery' || stylePreset === 'usgsshaded') && (
+        {!(stylePreset === 'pmtiles' && pmtilesUrl) && (
+          <>
+            {' · '}
+            <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a>
+          </>
+        )}
+        {(showContours ||
+          showSlopeShading ||
+          measureOpen ||
+          stylePreset === 'realmatlas' ||
+          stylePreset === 'topo' ||
+          stylePreset === 'topoquad' ||
+          stylePreset === 'vfrchart' ||
+          stylePreset === 'usgsimagery' ||
+          stylePreset === 'usgsshaded') && (
           <>
             {' · '}
             <span>AWS/USGS Terrain</span>

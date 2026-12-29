@@ -1,3 +1,8 @@
+/*
+ * Triang3l/WebQuake (GPLv2, see ../GNU.md)
+ * Modified by bitmaps.app (2026-12-25, 2026-12-27): WebGL context attributes,
+ * nearest-neighbor texture filtering defaults, and clean context teardown hooks.
+ */
 GL = {};
 
 GL.textures = [];

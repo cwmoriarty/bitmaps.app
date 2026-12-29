@@ -56,6 +56,7 @@ import {
   fetchIpGeolocation,
   fetchRoute,
   formatDistance,
+  getCachedIpGeolocation,
   haversineMeters,
   reverseGeocode,
   searchPlaces,
@@ -83,6 +84,7 @@ import {
   isWorkstationHudPreset,
   MAX_RESOLUTION_FOR_DISPLAY,
   parsePresetFromSlug,
+  PRESET_SHORT_LABELS,
   PRESET_URL_SLUGS,
   type DisplayMode,
   type LngLat,
@@ -161,9 +163,10 @@ function readInitialUrlParams() {
     Number.isFinite(rawLon) &&
     Math.abs(rawLon) <= 180;
 
+  const cachedIpCenter = !hasCoords && !query ? getCachedIpGeolocation() : null;
   const center: LngLat = hasCoords
     ? { lat: rawLat, lng: rawLon }
-    : { lat: 40.7128, lng: -74.006 };
+    : cachedIpCenter ?? { lat: 40.7128, lng: -74.006 };
   const zoom =
     Number.isFinite(rawZoom) && rawZoom >= 1 && rawZoom <= 22 ? rawZoom : hasCoords ? 14 : 12;
   const bearing = Number.isFinite(rawBearing) ? ((rawBearing % 360) + 360) % 360 : 0;
@@ -267,10 +270,21 @@ export function App() {
   const initialUrl = useRef(readInitialUrlParams()).current;
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const gpsErrorTimerRef = useRef<number | null>(null);
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2200);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setToastMsg(null);
+    }, 2200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (gpsErrorTimerRef.current !== null) window.clearTimeout(gpsErrorTimerRef.current);
+    };
   }, []);
   // Defer writing initial fallback NYC URL until IP geo resolves (when landing on clean `/`)
   const [urlSyncReady, setUrlSyncReady] = useState<boolean>(
@@ -480,9 +494,27 @@ export function App() {
     });
   }, [showToast]);
 
+  const handleShareLink = useCallback(() => {
+    const shareTitle = `${PRESET_SHORT_LABELS[stylePreset]} — bitmaps.app`;
+    const isCoarse =
+      typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+    if (isCoarse && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      void navigator
+        .share({ title: shareTitle, url: window.location.href })
+        .catch((err: unknown) => {
+          if ((err as { name?: string })?.name !== 'AbortError') {
+            handleCopyLink();
+          }
+        });
+      return;
+    }
+    handleCopyLink();
+  }, [stylePreset, handleCopyLink]);
+
   // Global keyboard shortcuts: '/' or Cmd/Ctrl+K focuses search, 'M' toggles Modes dialog
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
+      if (posterOpen) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setHasInteracted(true);
@@ -501,6 +533,7 @@ export function App() {
         return;
       }
       if (e.key === '/') {
+        if (drawerOpen) return;
         e.preventDefault();
         setHasInteracted(true);
         const el = document.getElementById('map-search-input') as HTMLInputElement | null;
@@ -514,7 +547,7 @@ export function App() {
     };
     window.addEventListener('keydown', onGlobalKey);
     return () => window.removeEventListener('keydown', onGlobalKey);
-  }, [stylePreset]);
+  }, [stylePreset, drawerOpen, posterOpen]);
 
   // Selecting a graphics adapter (*GA / Mono / Native) defaults resolution to the highest resolution that mode supports
   const handleSelectDisplayMode = useCallback((nextDisplay: DisplayMode) => {
@@ -682,6 +715,49 @@ export function App() {
   const activeTargetLabel = formatPlaceUrlLabel(activeTargetPlace);
   const lastUrlRef = useRef('');
   const lastUrlModeSigRef = useRef('');
+  const isPoppingHistoryRef = useRef(false);
+
+  // Keep browser tab title & assistive-tech page title synchronized with active mode and target place
+  useEffect(() => {
+    const modeTitle = PRESET_SHORT_LABELS[stylePreset];
+    document.title = activeTargetLabel
+      ? `${modeTitle} — ${activeTargetLabel} | bitmaps.app`
+      : `${modeTitle} | bitmaps.app`;
+  }, [stylePreset, activeTargetLabel]);
+
+  // Browser Back / Forward navigation restores explored modes, adapters, and places
+  useEffect(() => {
+    const onPopState = () => {
+      isPoppingHistoryRef.current = true;
+      const parsed = readInitialUrlParams();
+      prevPresetRef.current = parsed.preset;
+      setStylePreset(parsed.preset);
+      setDisplayMode(parsed.display);
+      setResolutionMode(parsed.res);
+      setAnsiMode(parsed.ansi);
+      setCrtScanlines(parsed.scanlines);
+      setShowTrainStations(parsed.showTrains);
+      setShowSlopeShading(parsed.showSlope);
+      setShowContours(parsed.showContours);
+      setSelectedPlace(parsed.initialPlace);
+      setMapCenter(parsed.center);
+      setMapZoom(parsed.zoom);
+      setMapBearing(parsed.bearing);
+      setMapPitch(parsed.pitch);
+      mapRef.current?.jumpTo({
+        center: [parsed.center.lng, parsed.center.lat],
+        zoom: parsed.zoom,
+        bearing: parsed.bearing,
+        pitch: parsed.pitch,
+      });
+      lastUrlRef.current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      window.setTimeout(() => {
+        isPoppingHistoryRef.current = false;
+      }, 0);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const handleMapViewChange = useCallback(
     ({ lng, lat, zoom, bearing, pitch }: { lng: number; lat: number; zoom: number; bearing: number; pitch: number }) => {
@@ -693,15 +769,18 @@ export function App() {
     []
   );
 
-  // Sync visual params + target address (q) + LAT/LON/zoom/bearing/pitch/theme to URL query string
-  // Debounces rapid camera updates (250ms) so browser history.replaceState never hits Safari's 100/30s limit
+  // Sync visual params + target address (q) + LAT/LON/zoom/bearing/pitch/theme to URL query string.
+  // Push browser history entries on discrete mode/place transitions (supporting Back/Forward);
+  // debounce & replaceState rapid camera pan/zoom settles to stay well under Safari's 100/30s limit.
   useEffect(() => {
     if (!urlSyncReady && !hasInteracted) return;
+    if (isPoppingHistoryRef.current) return;
     const modeSig = `${stylePreset}|${displayMode}|${resolutionMode}|${ansiMode}|${crtScanlines}|${showTrainStations}|${showSlopeShading}|${showContours}|${storedColorScheme ?? ''}|${activeTargetLabel ?? ''}`;
+    const hadPreviousMode = lastUrlModeSigRef.current.length > 0;
     const isModeChange = modeSig !== lastUrlModeSigRef.current;
     lastUrlModeSigRef.current = modeSig;
 
-    const commitUrl = () => {
+    const commitUrl = (shouldPush: boolean) => {
       const params = new URLSearchParams(window.location.search);
       params.delete('lng');
       params.delete('zoom');
@@ -751,17 +830,21 @@ export function App() {
       if (nextUrl === lastUrlRef.current) return;
       lastUrlRef.current = nextUrl;
       try {
-        window.history.replaceState(null, '', nextUrl);
+        if (shouldPush) {
+          window.history.pushState(null, '', nextUrl);
+        } else {
+          window.history.replaceState(null, '', nextUrl);
+        }
       } catch {
         // Ignore SecurityError if browser history rate limit is ever hit
       }
     };
 
     if (isModeChange) {
-      commitUrl();
+      commitUrl(hadPreviousMode && hasInteracted);
       return;
     }
-    const timer = window.setTimeout(commitUrl, 250);
+    const timer = window.setTimeout(() => commitUrl(false), 250);
     return () => window.clearTimeout(timer);
   }, [
     stylePreset,
@@ -1023,9 +1106,16 @@ export function App() {
   );
 
   const handleLocateAndRecenter = useCallback(() => {
+    const showGpsErr = (msg: string) => {
+      setGpsError(msg);
+      if (gpsErrorTimerRef.current !== null) window.clearTimeout(gpsErrorTimerRef.current);
+      gpsErrorTimerRef.current = window.setTimeout(() => {
+        gpsErrorTimerRef.current = null;
+        setGpsError(null);
+      }, 4000);
+    };
     if (!navigator.geolocation) {
-      setGpsError('GPS unavailable.');
-      window.setTimeout(() => setGpsError(null), 4000);
+      showGpsErr('GPS unavailable.');
       return;
     }
 
@@ -1049,8 +1139,7 @@ export function App() {
       },
       () => {
         setLocatingGps(false);
-        setGpsError('GPS blocked. Check location permission.');
-        window.setTimeout(() => setGpsError(null), 4000);
+        showGpsErr('GPS blocked. Check location permission.');
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
@@ -1138,6 +1227,7 @@ export function App() {
       data-scanlines={crtScanlines ? '1' : '0'}
       style={appShellStyle}
     >
+      <main className="app-main" aria-label="Interactive map workspace">
       <MapView
         stylePreset={stylePreset}
         displayMode={effectiveDisplayMode}
@@ -1226,6 +1316,10 @@ export function App() {
               onOpenDirections={() => {
                 markInteracted();
                 handleOpenDirectionsTo();
+              }}
+              onShare={() => {
+                markInteracted();
+                handleShareLink();
               }}
             />
           )}
@@ -1457,6 +1551,7 @@ export function App() {
               onMoveCenter={handleMoveGameCenter}
               onOpenMenu={handleOpenGameMenu}
               onExit={handleExitWorldSim}
+              onInteract={markInteracted}
             />
           )}
           {stylePreset === 'doom1' && (
@@ -1484,6 +1579,7 @@ export function App() {
           </Suspense>
         </ErrorBoundary>
       )}
+      </main>
 
       {/* Saved places & settings drawer */}
       <SavedDrawer

@@ -76,6 +76,19 @@ let waterMaskCanvas: HTMLCanvasElement | null = null;
 let parkMaskCanvas: HTMLCanvasElement | null = null;
 let scratchCanvas: HTMLCanvasElement | null = null;
 
+/** Releases full-viewport offscreen buffers when leaving classic game views to stay under mobile RAM caps. */
+export function releaseGameViewBuffers(): void {
+  for (const c of [waterMaskCanvas, parkMaskCanvas, scratchCanvas]) {
+    if (c) {
+      c.width = 0;
+      c.height = 0;
+    }
+  }
+  waterMaskCanvas = null;
+  parkMaskCanvas = null;
+  scratchCanvas = null;
+}
+
 function ensureOffscreen(
   existing: HTMLCanvasElement | null,
   w: number,
@@ -189,29 +202,6 @@ function compositeTiledRegion(
       [-r, -r], [r, -r], [-r, r], [r, r],
     ];
     if (pass.innerOnly) {
-      // Paint ring inside the mask edge: fill rect -> punch shifted mask -> clip to mask
-      scCtx.fillStyle = pass.color;
-      scCtx.fillRect(0, 0, w, h);
-      scCtx.globalCompositeOperation = 'destination-out';
-      for (const [dx, dy] of dirs) {
-        scCtx.drawImage(mask, dx, dy);
-      }
-      // Invert: keep only pixels inside mask that border outside
-      scCtx.globalCompositeOperation = 'source-over';
-      scCtx.clearRect(0, 0, w, h);
-      scCtx.drawImage(mask, 0, 0);
-      scCtx.globalCompositeOperation = 'source-out';
-      scCtx.fillStyle = pass.color;
-      scCtx.fillRect(0, 0, w, h);
-      // Actually simpler: draw inverted mask shifted onto target clipped to mask
-      scCtx.globalCompositeOperation = 'source-over';
-      scCtx.clearRect(0, 0, w, h);
-      scCtx.fillStyle = pass.color;
-      scCtx.fillRect(0, 0, w, h);
-      scCtx.globalCompositeOperation = 'destination-out';
-      scCtx.drawImage(mask, 0, 0);
-      // Now scratch holds OUTSIDE colored; blur/shift it inward via temp? Use simple outer ring + clip!
-      scCtx.globalCompositeOperation = 'source-over';
       continue;
     }
     for (const [dx, dy] of dirs) {
@@ -1263,38 +1253,7 @@ export function renderClassicGameMap(
         }
       }
 
-      if (preset === 'marioworld') {
-    // Iconic SMW overworld sandy dirt paths + bold yellow/red circular level stage nodes!
-    drawRoad(minorFeats, 500, '#603810', 4, '#f0cc78', 2);
-    drawRoad(majorFeats, 350, '#48280c', 6, '#f8d880', 4, [3, 3], '#d89c44');
-    drawRoad(hwyFeats, 220, '#381c08', 8, '#ffe478', 5, [5, 4], '#e84830');
-
-    // Stamp iconic SMW circular yellow (normal stage) & red (2-exit secret stage) level dots!
-    const placedDots: Array<[number, number]> = [];
-    const candidates = [...hwyFeats.slice(0, 40), ...majorFeats.slice(0, 40)];
-    for (let i = 0; i < candidates.length && placedDots.length < 22; i++) {
-      const line = extractLineStrings(candidates[i].geometry)[0];
-      if (!line || line.length < 2) continue;
-      const mid = line[Math.floor(line.length * 0.5)];
-      proj(mid[0], mid[1], pt);
-      const dx = Math.round(pt[0]);
-      const dy = Math.round(pt[1]);
-      if (dx < 24 || dx > w - 24 || dy < 38 || dy > h - 28) continue;
-      if (placedDots.some(([ox, oy]) => (ox - dx) ** 2 + (oy - dy) ** 2 < 46 * 46)) continue;
-      placedDots.push([dx, dy]);
-      const isRed = i % 3 === 0;
-      // Classic flat beveled oval SMW stage tile on the path
-      ctx.fillStyle = '#181818';
-      ctx.fillRect(dx - 6, dy - 4, 12, 8);
-      ctx.fillRect(dx - 5, dy - 5, 10, 10);
-      ctx.fillStyle = isRed ? '#b81c14' : '#c88c10';
-      ctx.fillRect(dx - 5, dy - 3, 10, 6);
-      ctx.fillStyle = isRed ? '#ff4430' : '#ffe828';
-      ctx.fillRect(dx - 4, dy - 4, 8, 6);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(dx - 3, dy - 3, 3, 2);
-    }
-  } else if (preset === 'gta2') {
+      if (preset === 'gta2') {
         // True GTA 1/2 radial top-down 2.5D perspective rooftop extrusion!
         const vcx = w * 0.5;
         const vcy = h * 0.5;
