@@ -2030,7 +2030,12 @@ export interface VirtualScreenMetrics {
 
 export function getNativePixelRatio(): number {
   if (typeof window === 'undefined') return 1;
-  return Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+  const raw = Math.max(1, window.devicePixelRatio || 1);
+  // Cap mobile/touch Retina devices at 2x to prevent 9x DPR=3 framebuffer GPU memory spikes on iOS Safari
+  const isCompactTouch =
+    window.innerWidth <= 900 ||
+    (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+  return Math.min(isCompactTouch ? 2 : 3, raw);
 }
 
 /**

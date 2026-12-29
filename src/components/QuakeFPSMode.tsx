@@ -1427,6 +1427,7 @@ export function QuakeFPSMode({
   const hudCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const faceCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [loading, setLoading] = useState(true);
+  const [contextLost, setContextLost] = useState(false);
   const [flyMode, setFlyMode] = useState(false);
   const [hudStats, setHudStats] = useState({
     health: 100,
@@ -1836,6 +1837,7 @@ export function QuakeFPSMode({
     let cachedHostW = glCanvas.clientWidth || window.innerWidth;
     let cachedHostH = glCanvas.clientHeight || window.innerHeight;
     let lastImgRendering = '';
+    let glLost = false;
 
     const ro = new ResizeObserver(() => {
       cachedHostW = glCanvas.clientWidth || window.innerWidth;
@@ -1843,8 +1845,46 @@ export function QuakeFPSMode({
     });
     ro.observe(glCanvas);
 
+    const scheduleFrame = (resetClock = false) => {
+      if (disposed || document.hidden || glLost || rafId !== 0) return;
+      if (resetClock) lastTime = performance.now();
+      rafId = window.requestAnimationFrame(frame);
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId !== 0) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        keys.clear();
+      } else {
+        scheduleFrame(true);
+      }
+    };
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      glLost = true;
+      setContextLost(true);
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+    const onContextRestored = () => {
+      glLost = false;
+      setContextLost(false);
+      scheduleFrame(true);
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    glCanvas.addEventListener('webglcontextlost', onContextLost, false);
+    glCanvas.addEventListener('webglcontextrestored', onContextRestored, false);
+
     const frame = (now: number) => {
-      if (disposed) return;
+      rafId = 0;
+      if (disposed || document.hidden || glLost) return;
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
       const tSec = now * 0.001;
@@ -2233,15 +2273,18 @@ export function QuakeFPSMode({
         }
       }
 
-      rafId = window.requestAnimationFrame(frame);
+      scheduleFrame();
     };
 
-    rafId = window.requestAnimationFrame(frame);
+    scheduleFrame();
 
     return () => {
       disposed = true;
       ro.disconnect();
-      window.cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      glCanvas.removeEventListener('webglcontextlost', onContextLost);
+      glCanvas.removeEventListener('webglcontextrestored', onContextRestored);
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('blur', onWindowBlur);
@@ -2295,6 +2338,11 @@ export function QuakeFPSMode({
       </div>
 
       {loading && <div className="game-center-banner">BUILDING OSM + DEM TERRAIN...</div>}
+      {contextLost && (
+        <div className="game-center-banner" role="alert">
+          WEBGL CONTEXT LOST — RESTORING...
+        </div>
+      )}
 
       <TouchGamePad
         onKeyState={(code, down) => {

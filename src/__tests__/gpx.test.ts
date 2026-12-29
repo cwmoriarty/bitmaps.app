@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { haversineMeters } from '../lib/api';
-import { buildGpxXml, computePolygonAreaSqM, parseGpxXml } from '../lib/gpx';
+import {
+  buildGpxXml,
+  computeHysteresisElevationGainLoss,
+  computePolygonAreaSqM,
+  parseGpxXml,
+} from '../lib/gpx';
 
 describe('GPX parser, serializer, and geodesic measurements', () => {
   it('round-trips a multi-point GPX track with XML-escaped title and elevations', () => {
@@ -47,5 +52,38 @@ describe('GPX parser, serializer, and geodesic measurements', () => {
     ]);
     expect(area).toBeGreaterThan(990000);
     expect(area).toBeLessThan(1010000);
+  });
+
+  it('filters 1-2m DEM jitter via hysteresis deadband while preserving true climbs', () => {
+    // Oscillating +/-1.5m noise on flat ground must report 0 gain/loss
+    const noisyFlat = [100, 101.4, 99.8, 101.5, 99.5, 101.2, 100.1];
+    const flatRes = computeHysteresisElevationGainLoss(noisyFlat, 3.0);
+    expect(flatRes.gainM).toBe(0);
+    expect(flatRes.lossM).toBe(0);
+
+    // Real 50m climb followed by 20m descent with small noise ripples
+    const climb = [100, 101, 110, 109, 125, 124, 150, 149, 140, 130];
+    const climbRes = computeHysteresisElevationGainLoss(climb, 3.0);
+    expect(climbRes.gainM).toBeCloseTo(50, 1);
+    expect(climbRes.lossM).toBeCloseTo(20, 1);
+  });
+
+  it('handles UTF-8 BOM, namespace-prefixed GPX elements, and large-track decimation', () => {
+    const bomNs =
+      '\uFEFF<?xml version="1.0"?><gpx:gpx xmlns:gpx="http://www.topografix.com/GPX/1/1"><gpx:trk><gpx:name>Ridge</gpx:name><gpx:trkseg><gpx:trkpt lat="44.1" lon="-71.2"><gpx:ele>900</gpx:ele></gpx:trkpt><gpx:trkpt lat="44.2" lon="-71.3"><gpx:ele>1100</gpx:ele></gpx:trkpt></gpx:trkseg></gpx:trk></gpx:gpx>';
+    const parsed = parseGpxXml(bomNs);
+    expect(parsed.name).toBe('Ridge');
+    expect(parsed.points).toHaveLength(2);
+    expect(parsed.points[1].elevM).toBe(1100);
+
+    // 4,000-point track decimates cleanly to <= 2,500 while preserving exact start and end
+    const pts = Array.from({ length: 4000 }, (_, i) => ({
+      lat: 42.0 + i * 0.0001,
+      lng: -71.0 - i * 0.0001,
+    }));
+    const big = parseGpxXml(buildGpxXml('Ultra', pts));
+    expect(big.points.length).toBeLessThanOrEqual(2500);
+    expect(big.points[0].lat).toBeCloseTo(42.0, 5);
+    expect(big.points[big.points.length - 1].lat).toBeCloseTo(42.3999, 5);
   });
 });

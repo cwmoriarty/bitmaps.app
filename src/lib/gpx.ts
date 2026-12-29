@@ -26,10 +26,69 @@ export interface ParsedGpx {
   points: Array<LngLat & { elevM?: number }>;
 }
 
+const MAX_IMPORTED_GPX_POINTS = 2500;
+
+function queryTagAnyNs(root: Document | Element, localName: string): Element[] {
+  const byNs =
+    typeof root.getElementsByTagNameNS === 'function'
+      ? Array.from(root.getElementsByTagNameNS('*', localName))
+      : [];
+  if (byNs.length > 0) return byNs;
+  const direct = Array.from(root.getElementsByTagName(localName));
+  if (direct.length > 0) return direct;
+  const target = localName.toLowerCase();
+  const suffix = `:${target}`;
+  return Array.from(root.getElementsByTagName('*')).filter((el) => {
+    const ln = (el.localName || '').toLowerCase();
+    const tn = (el.tagName || '').toLowerCase();
+    return ln === target || tn === target || tn.endsWith(suffix);
+  });
+}
+
+function decimatePointsPreservingEnds<T>(pts: T[], maxCount: number): T[] {
+  if (pts.length <= maxCount) return pts;
+  const out: T[] = [pts[0]];
+  const step = (pts.length - 1) / (maxCount - 1);
+  for (let i = 1; i < maxCount - 1; i++) {
+    out.push(pts[Math.round(i * step)]);
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+
+/**
+ * Computes cumulative elevation gain/loss using a hysteresis deadband (default 3.0 m)
+ * so 1-2 m DEM/GPS quantization noise does not inflate climbing totals.
+ */
+export function computeHysteresisElevationGainLoss(
+  elevations: ReadonlyArray<number>,
+  thresholdM = 3.0
+): { gainM: number; lossM: number } {
+  if (elevations.length < 2) return { gainM: 0, lossM: 0 };
+  let anchor = elevations[0];
+  let gainM = 0;
+  let lossM = 0;
+
+  for (let i = 1; i < elevations.length; i++) {
+    const z = elevations[i];
+    const diff = z - anchor;
+    if (diff >= thresholdM) {
+      gainM += diff;
+      anchor = z;
+    } else if (diff <= -thresholdM) {
+      lossM += -diff;
+      anchor = z;
+    }
+  }
+
+  return { gainM, lossM };
+}
+
 /** Parse GPX 1.0/1.1 tracks (<trkpt>), routes (<rtept>), or waypoints (<wpt>). */
 export function parseGpxXml(xmlText: string): ParsedGpx {
+  const cleaned = xmlText.replace(/^\uFEFF/, '').trim();
   const parser = new DOMParser();
-  const doc = parser.parseFromString(xmlText, 'application/xml');
+  const doc = parser.parseFromString(cleaned, 'application/xml');
   const parseErr = doc.querySelector('parsererror');
   if (parseErr) {
     throw new Error('Invalid GPX XML file.');
@@ -38,30 +97,31 @@ export function parseGpxXml(xmlText: string): ParsedGpx {
   const nameNode =
     doc.querySelector('trk > name') ||
     doc.querySelector('rte > name') ||
-    doc.querySelector('metadata > name');
+    doc.querySelector('metadata > name') ||
+    queryTagAnyNs(doc, 'name')[0];
   const name = (nameNode?.textContent || 'Imported Track').trim();
 
-  let nodes = Array.from(doc.querySelectorAll('trkpt'));
-  if (nodes.length === 0) nodes = Array.from(doc.querySelectorAll('rtept'));
-  if (nodes.length === 0) nodes = Array.from(doc.querySelectorAll('wpt'));
+  let nodes = queryTagAnyNs(doc, 'trkpt');
+  if (nodes.length === 0) nodes = queryTagAnyNs(doc, 'rtept');
+  if (nodes.length === 0) nodes = queryTagAnyNs(doc, 'wpt');
 
-  const points: Array<LngLat & { elevM?: number }> = [];
+  const rawPoints: Array<LngLat & { elevM?: number }> = [];
   for (const el of nodes) {
     const lat = Number.parseFloat(el.getAttribute('lat') || '');
     const lng = Number.parseFloat(el.getAttribute('lon') || '');
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
       continue;
     }
-    const eleText = el.querySelector('ele')?.textContent;
+    const eleText = queryTagAnyNs(el, 'ele')[0]?.textContent;
     const ele = eleText ? Number.parseFloat(eleText) : Number.NaN;
-    points.push(Number.isFinite(ele) ? { lat, lng, elevM: ele } : { lat, lng });
+    rawPoints.push(Number.isFinite(ele) ? { lat, lng, elevM: ele } : { lat, lng });
   }
 
-  if (points.length === 0) {
+  if (rawPoints.length === 0) {
     throw new Error('No track or route points found in GPX file.');
   }
 
-  return { name, points };
+  return { name, points: decimatePointsPreservingEnds(rawPoints, MAX_IMPORTED_GPX_POINTS) };
 }
 
 function escapeXml(s: string): string {
@@ -234,8 +294,6 @@ export async function samplePathElevationProfile(
   const samples: ProfileSample[] = [];
   let minElevM = Infinity;
   let maxElevM = -Infinity;
-  let gainM = 0;
-  let lossM = 0;
   let maxSlopeDeg = 0;
   let lastValidElev: number | null = null;
 
@@ -256,12 +314,16 @@ export async function samplePathElevationProfile(
       gradePct = (dz / dd) * 100;
       const slopeDeg = (Math.atan(Math.abs(dz) / dd) * 180) / Math.PI;
       if (slopeDeg > maxSlopeDeg) maxSlopeDeg = slopeDeg;
-      if (dz > 0) gainM += dz;
-      else lossM += -dz;
     }
 
     samples.push({ distM: pt.distM, elevM, gradePct, lng: pt.lng, lat: pt.lat });
   }
+
+  // Apply 3.0 m hysteresis deadband so 1-2 m DEM noise does not inflate gain/loss totals
+  const { gainM, lossM } = computeHysteresisElevationGainLoss(
+    samples.map((s) => s.elevM),
+    3.0
+  );
 
   if (!Number.isFinite(minElevM)) minElevM = 0;
   if (!Number.isFinite(maxElevM)) maxElevM = 0;

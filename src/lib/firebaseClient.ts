@@ -16,9 +16,12 @@ import {
   deleteDoc,
   doc,
   getFirestore,
+  initializeFirestore,
   limit,
   onSnapshot,
   orderBy,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   query,
   setDoc,
   type Firestore,
@@ -56,7 +59,14 @@ function ensureInitialized(): boolean {
     }
   }
   auth = getAuth(app);
-  db = getFirestore(app);
+  try {
+    db = initializeFirestore(app, {
+      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+    });
+  } catch {
+    // Fallback cleanly in private browsing or already-initialized hot-reload contexts
+    db = getFirestore(app);
+  }
   return true;
 }
 

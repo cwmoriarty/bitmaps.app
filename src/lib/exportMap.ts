@@ -758,11 +758,45 @@ function drawCropAndOverlapMarks(
   }
 }
 
+function drawPhysicalScaleCheckBar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  actualDpi: number
+): void {
+  const oneInchPx = Math.max(40, Math.round(actualDpi));
+  const barH = Math.max(8, Math.round(actualDpi * 0.075));
+  const fontPx = Math.max(10, Math.round(actualDpi * 0.08));
+
+  ctx.save();
+  ctx.strokeStyle = '#18201b';
+  ctx.fillStyle = '#18201b';
+  ctx.lineWidth = Math.max(1.2, actualDpi * 0.01);
+
+  // Outer 1.0 inch / 25.4 mm verification bar with half-inch fill and quarter-inch ticks
+  ctx.strokeRect(x, y, oneInchPx, barH);
+  ctx.fillRect(x, y, oneInchPx * 0.5, barH);
+  ctx.beginPath();
+  for (const frac of [0, 0.25, 0.5, 0.75, 1]) {
+    const tx = x + oneInchPx * frac;
+    ctx.moveTo(tx, y - barH * 0.45);
+    ctx.lineTo(tx, y + barH);
+  }
+  ctx.stroke();
+
+  ctx.font = `600 ${fontPx}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('100% SCALE CHECK: 1 IN (25.4 MM)', x + oneInchPx + Math.round(actualDpi * 0.08), y + barH * 0.5);
+  ctx.restore();
+}
+
 function renderIndexCoverPage(
   pageCanvas: HTMLCanvasElement,
   master: HTMLCanvasElement,
   plan: TiledPosterPlan,
-  opts: PosterExportOptions
+  opts: PosterExportOptions,
+  actualDpi: number
 ): void {
   const ctx = pageCanvas.getContext('2d');
   if (!ctx) return;
@@ -835,9 +869,10 @@ function renderIndexCoverPage(
   ctx.fillText(
     'Print at 100% scale (Actual Size). Trim outer crop marks and align dashed overlap edges.',
     m,
-    h - Math.round(m * 0.5),
+    h - Math.round(m * 0.78),
     w - m * 2
   );
+  drawPhysicalScaleCheckBar(ctx, m, h - Math.round(m * 0.52), actualDpi);
 }
 
 /**
@@ -886,7 +921,7 @@ export async function exportPosterPdf(
   const pages: PdfRasterPage[] = [];
 
   if (isMulti && opts.includeIndex !== false) {
-    renderIndexCoverPage(pageCanvas, master, plan, opts);
+    renderIndexCoverPage(pageCanvas, master, plan, opts, actualDpi);
     const jpegBytes = await canvasToJpegBytes(pageCanvas, 0.9);
     pages.push({
       widthPt: plan.pageWPt,
@@ -925,6 +960,15 @@ export async function exportPosterPdf(
       drawMarks,
       drawLabels
     );
+
+    if (!isMulti || tile.index === 1) {
+      drawPhysicalScaleCheckBar(
+        pCtx,
+        marginPx,
+        pageH - Math.max(18, Math.round(marginPx * 0.65)),
+        actualDpi
+      );
+    }
 
     const jpegBytes = await canvasToJpegBytes(pageCanvas, 0.92);
     pages.push({

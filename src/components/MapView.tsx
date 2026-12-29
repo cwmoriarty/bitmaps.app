@@ -1163,6 +1163,9 @@ export function MapView({
   const labelsCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const [isPanning, setIsPanning] = useState(false);
+  const [mapNotice, setMapNotice] = useState<{ kind: 'error' | 'offline'; text: string; reloadable?: boolean } | null>(
+    () => (typeof navigator !== 'undefined' && navigator.onLine === false ? { kind: 'offline', text: 'Offline — showing cached tiles' } : null)
+  );
 
   const onMapClickRef = useRef(onMapClick);
   const onMapCenterChangeRef = useRef(onMapCenterChange);
@@ -1212,33 +1215,66 @@ export function MapView({
       containerRef.current.clientHeight || window.innerHeight
     );
 
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: resolveMapStyle(
-        stylePreset,
-        displayMode,
-        colorScheme,
-        pmtilesUrl,
-        resolutionMode,
-        initMetrics.pixelRatio
-      ),
-      center: [initialCenter.lng, initialCenter.lat],
-      zoom: initialZoom,
-      bearing: initialBearing,
-      pitch: initialPitch,
-      dragPan: false,
-      scrollZoom: false,
-      doubleClickZoom: false,
-      touchZoomRotate: false,
-      keyboard: false,
-      dragRotate: true,
-      fadeDuration: 0,
-      pixelRatio: initMetrics.pixelRatio,
-      canvasContextAttributes: { antialias: false, preserveDrawingBuffer: true },
-      attributionControl: false,
-    });
+    let map: MapLibreMap;
+    try {
+      map = new maplibregl.Map({
+        container: containerRef.current,
+        style: resolveMapStyle(
+          stylePreset,
+          displayMode,
+          colorScheme,
+          pmtilesUrl,
+          resolutionMode,
+          initMetrics.pixelRatio
+        ),
+        center: [initialCenter.lng, initialCenter.lat],
+        zoom: initialZoom,
+        bearing: initialBearing,
+        pitch: initialPitch,
+        dragPan: false,
+        scrollZoom: false,
+        doubleClickZoom: false,
+        touchZoomRotate: false,
+        keyboard: false,
+        dragRotate: true,
+        fadeDuration: 0,
+        pixelRatio: initMetrics.pixelRatio,
+        canvasContextAttributes: { antialias: false, preserveDrawingBuffer: true },
+        attributionControl: false,
+      });
+    } catch {
+      setMapNotice({
+        kind: 'error',
+        text: 'WebGL unavailable. Enable hardware acceleration and reload.',
+        reloadable: true,
+      });
+      return;
+    }
 
     installPixelVectorShaders(map, displayMode !== 'native' || resolutionMode !== 'native');
+
+    const mapCanvas = map.getCanvas();
+    const onWebglContextLost = (e: Event) => {
+      e.preventDefault();
+      setMapNotice({ kind: 'error', text: 'Graphics context paused — restoring map...', reloadable: true });
+    };
+    const onWebglContextRestored = () => {
+      setMapNotice(null);
+      map.resize();
+      map.triggerRepaint();
+    };
+    mapCanvas.addEventListener('webglcontextlost', onWebglContextLost, false);
+    mapCanvas.addEventListener('webglcontextrestored', onWebglContextRestored, false);
+
+    const onOffline = () => {
+      setMapNotice({ kind: 'offline', text: 'Offline — showing cached tiles' });
+    };
+    const onOnline = () => {
+      setMapNotice((prev) => (prev?.kind === 'offline' ? null : prev));
+      map.triggerRepaint();
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
 
     const enforceMercator = () => {
       if (map.isStyleLoaded()) {
@@ -1246,9 +1282,26 @@ export function MapView({
       }
     };
     map.on('style.load', enforceMercator);
+    let consecutiveTileErrors = 0;
     map.on('error', (ev) => {
       if (ev?.error) {
         console.warn('[MapLibre]', ev.error.message || ev.error);
+        consecutiveTileErrors += 1;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setMapNotice({ kind: 'offline', text: 'Offline — showing cached tiles' });
+        } else if (consecutiveTileErrors >= 3) {
+          setMapNotice((prev) =>
+            prev?.kind === 'error'
+              ? prev
+              : { kind: 'offline', text: 'Map tiles temporarily unavailable' }
+          );
+        }
+      }
+    });
+    map.on('idle', () => {
+      consecutiveTileErrors = 0;
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        setMapNotice((prev) => (prev?.kind === 'offline' ? null : prev));
       }
     });
 
@@ -1340,6 +1393,10 @@ export function MapView({
 
     return () => {
       window.clearTimeout(viewReportTimer);
+      mapCanvas.removeEventListener('webglcontextlost', onWebglContextLost);
+      mapCanvas.removeEventListener('webglcontextrestored', onWebglContextRestored);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
       map.off('style.load', enforceMercator);
       map.remove();
       mapRef.current = null;
@@ -3484,6 +3541,24 @@ export function MapView({
           <span className="arc-tic bl">⊞</span>
           <span className="arc-tic br">⊞</span>
           <div className="arc-prompt">WORKSTATION: ARCS HYDRO ROADS BNDY_</div>
+        </div>
+      )}
+      {mapNotice && !suspended && (
+        <div
+          className={`map-status-banner map-status-${mapNotice.kind}`}
+          role={mapNotice.kind === 'error' ? 'alert' : 'status'}
+          aria-live={mapNotice.kind === 'error' ? 'assertive' : 'polite'}
+        >
+          <span>{mapNotice.text}</span>
+          {mapNotice.reloadable && (
+            <button
+              type="button"
+              className="map-status-btn"
+              onClick={() => window.location.reload()}
+            >
+              Reload
+            </button>
+          )}
         </div>
       )}
       <div className="osm-attribution">

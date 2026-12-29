@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { formatDistance, formatDuration, searchPlaces } from '../lib/api';
+import { formatDistance, formatDuration, parseCoordinateQuery, searchPlaces } from '../lib/api';
 import type { LngLat, Place, RouteResult, TravelMode } from '../types/map';
 import { PixelIcon } from './PixelIcon';
 
@@ -95,6 +95,12 @@ export function NavigationPanel({
       return;
     }
 
+    const coordPlace = parseCoordinateQuery(value);
+    if (coordPlace) {
+      setSuggestions({ field, items: [coordPlace] });
+      return;
+    }
+
     const controller = new AbortController();
     searchAbortRef.current = controller;
     searchTimerRef.current = window.setTimeout(async () => {
@@ -114,28 +120,18 @@ export function NavigationPanel({
   function submitFieldOnEnter(field: 'origin' | 'dest', text: string) {
     const trimmed = text.trim();
     if (!trimmed) return;
-    const coordMatch = trimmed.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
-    if (coordMatch) {
-      const lat = Number.parseFloat(coordMatch[1]);
-      const lng = Number.parseFloat(coordMatch[2]);
-      if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
-        const place: Place = {
-          id: `coord-${lat.toFixed(5)}-${lng.toFixed(5)}`,
-          name: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
-          subtitle: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
-          coords: { lat, lng },
-        };
-        if (field === 'origin') {
-          onChangeOrigin(place);
-          setOriginText(place.name);
-        } else {
-          onChangeDestination(place);
-          setDestText(place.name);
-        }
-        setEditingField(null);
-        setSuggestions(null);
-        return;
+    const coordPlace = parseCoordinateQuery(trimmed);
+    if (coordPlace) {
+      if (field === 'origin') {
+        onChangeOrigin(coordPlace);
+        setOriginText(coordPlace.name);
+      } else {
+        onChangeDestination(coordPlace);
+        setDestText(coordPlace.name);
       }
+      setEditingField(null);
+      setSuggestions(null);
+      return;
     }
     if (suggestions && suggestions.field === field && suggestions.items.length > 0) {
       const first = suggestions.items[0];

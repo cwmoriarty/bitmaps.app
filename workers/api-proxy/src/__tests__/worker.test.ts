@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import worker, { type Env } from '../index';
+import worker, { resolveRouteUpstreams, type Env } from '../index';
 
 function makeEnv(overrides: Partial<Env> = {}): Env {
   return {
@@ -173,5 +173,46 @@ describe('bitmaps-api-proxy Cloudflare Worker', () => {
     expect(rangeHit.status).toBe(206);
     expect(rangeHit.headers.get('X-Cache')).toBe('HIT');
     expect(fakeBucket.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('routes cycling and foot profiles to dedicated bike/foot graphs and fails over on primary error', async () => {
+    const env = makeEnv();
+    const bike = resolveRouteUpstreams('cycling', '-71.0589,42.3601;-71.0922,42.3598', env);
+    expect(bike.primary).toContain('routing.openstreetmap.de/routed-bike/route/v1/driving/');
+    const foot = resolveRouteUpstreams('foot', '-71.0589,42.3601;-71.0922,42.3598', env);
+    expect(foot.primary).toContain('routing.openstreetmap.de/routed-foot/route/v1/driving/');
+
+    // Custom self-hosted OSRM URL is preserved untouched
+    const custom = resolveRouteUpstreams(
+      'cycling',
+      '-71.0589,42.3601;-71.0922,42.3598',
+      makeEnv({ OSRM_BASE_URL: 'https://osrm.internal.example' })
+    );
+    expect(custom.primary).toContain('https://osrm.internal.example/route/v1/cycling/');
+
+    // Verify automatic failover when primary upstream returns 503
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('down', { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: 'Ok', routes: [{ distance: 1200, duration: 300 }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await worker.fetch(
+      new Request(
+        'https://api.bitmaps.app/api/route?profile=foot&coords=-71.0589,42.3601;-71.0922,42.3598',
+        { headers: { 'CF-Connecting-IP': '1.2.3.12' } }
+      ),
+      env,
+      makeCtx()
+    );
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[0][0])).toContain('routed-foot');
+    expect(String(fetchMock.mock.calls[1][0])).toContain('router.project-osrm.org');
   });
 });

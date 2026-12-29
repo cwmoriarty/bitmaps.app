@@ -761,10 +761,32 @@ export function DoomMode({
       drawDoomPixelText(ctx, 'AUTOMAP [TAB]', 8, 18, Math.max(1, Math.round(resW / 320)), '#e8c448', '#fff296', 'left');
     };
 
-    const renderFrame = (now: number) => {
+    let disposed = false;
+
+    const scheduleDoomFrame = (resetClock = false) => {
+      if (disposed || document.hidden || rafId !== 0) return;
+      if (resetClock) lastTs = performance.now();
       rafId = requestAnimationFrame(renderFrame);
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId !== 0) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else {
+        scheduleDoomFrame(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    const renderFrame = (now: number) => {
+      rafId = 0;
+      if (disposed || document.hidden) return;
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
       lastTs = now;
+      scheduleDoomFrame();
       const timeSec = now * 0.001;
 
       const sectors = sectorRef.current;
@@ -1071,8 +1093,12 @@ export function DoomMode({
       drawWeaponAndHud(timeSec, true);
     };
 
-    rafId = requestAnimationFrame(renderFrame);
-    return () => cancelAnimationFrame(rafId);
+    scheduleDoomFrame();
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (rafId !== 0) cancelAnimationFrame(rafId);
+    };
   }, [loadChunk, onMoveCenter, resolutionMode]);
 
   return (

@@ -64,6 +64,129 @@ export async function fetchIpGeolocation(signal?: AbortSignal): Promise<LngLat |
   return null;
 }
 
+function parseDmsPart(raw: string): { value: number; hemi: 'N' | 'S' | 'E' | 'W' | null } | null {
+  const s = raw.trim();
+  if (!s) return null;
+  let hemi: 'N' | 'S' | 'E' | 'W' | null = null;
+  let core = s;
+
+  const lead = /^([NSEWnsew])\s+(.+)$/.exec(core) || /^([NSEWnsew])(\d.*)$/.exec(core);
+  if (lead) {
+    hemi = lead[1].toUpperCase() as 'N' | 'S' | 'E' | 'W';
+    core = lead[2].trim();
+  } else {
+    const trail = /^(.+?)\s*([NSEWnsew])$/.exec(core);
+    if (trail) {
+      core = trail[1].trim();
+      hemi = trail[2].toUpperCase() as 'N' | 'S' | 'E' | 'W';
+    }
+  }
+
+  // Decimal degrees (optional ° symbol): e.g. -71.0589 or 42.3601°
+  const decMatch = /^([+-]?\d+(?:\.\d+)?)\s*°?$/.exec(core);
+  if (decMatch) {
+    let val = Number.parseFloat(decMatch[1]);
+    if (!Number.isFinite(val)) return null;
+    if (hemi === 'S' || hemi === 'W') val = -Math.abs(val);
+    else if (hemi === 'N' || hemi === 'E') val = Math.abs(val);
+    return { value: val, hemi };
+  }
+
+  // DMS or DDM: 42°21'36.2", 42° 21.6', 42d 21m 36s
+  const dmsMatch =
+    /^([+-]?\d+(?:\.\d+)?)\s*(?:°|d|\s)\s*(\d+(?:\.\d+)?)\s*(?:'|′|m)?(?:\s*(\d+(?:\.\d+)?)\s*(?:"|″|''|s)?)?$/i.exec(
+      core
+    );
+  if (!dmsMatch) return null;
+
+  const degRaw = Number.parseFloat(dmsMatch[1]);
+  const min = Number.parseFloat(dmsMatch[2]);
+  const sec = dmsMatch[3] ? Number.parseFloat(dmsMatch[3]) : 0;
+  if (!Number.isFinite(degRaw) || !Number.isFinite(min) || !Number.isFinite(sec)) return null;
+  if (min < 0 || min >= 60 || sec < 0 || sec >= 60) return null;
+
+  const sign = hemi === 'S' || hemi === 'W' ? -1 : hemi === 'N' || hemi === 'E' ? 1 : degRaw < 0 ? -1 : 1;
+  const val = sign * (Math.abs(degRaw) + min / 60 + sec / 3600);
+  return { value: val, hemi };
+}
+
+/**
+ * Parses direct geographic coordinates locally (zero network required, works offline):
+ * - Decimal degrees: `42.3601, -71.0589`, `42.3601 -71.0589`, `42.3601; -71.0589`
+ * - Cardinal letters: `42.3601°N 71.0589°W`, `N42.3601 W71.0589`
+ * - DDM / DMS: `42°21.6'N 71°03.5'W`, `42°21'36"N 71°03'32"W`
+ * - geo: URI: `geo:42.3601,-71.0589?z=14`
+ */
+export function parseCoordinateQuery(raw: string): Place | null {
+  let cleaned = raw.trim();
+  if (!cleaned) return null;
+
+  // Handle geo:lat,lon[,alt][;params][?query]
+  if (/^geo:/i.test(cleaned)) {
+    cleaned = cleaned.replace(/^geo:/i, '').split(/[;?]/)[0].trim();
+  }
+
+  let partA = '';
+  let partB = '';
+
+  const sepMatch = /^(.+?)\s*[,;/]\s*(.+)$/.exec(cleaned);
+  if (sepMatch) {
+    partA = sepMatch[1].trim();
+    partB = sepMatch[2].trim();
+  } else {
+    // Split after hemisphere letter (e.g. "42°21'36\"N 71°03'32\"W") or between two whitespace-separated numbers
+    const hemiSplit = /^(.+?[NSEWnsew])\s+(.+)$/.exec(cleaned);
+    if (hemiSplit) {
+      partA = hemiSplit[1].trim();
+      partB = hemiSplit[2].trim();
+    } else {
+      const wsDec = /^([+-]?\d+(?:\.\d+)?°?)\s+([+-]?\d+(?:\.\d+)?°?)$/.exec(cleaned);
+      if (wsDec) {
+        partA = wsDec[1];
+        partB = wsDec[2];
+      } else {
+        const prefixSplit = /^([NSEWnsew]\s*\d[^\s]*)\s+([NSEWnsew]\s*\d[^\s]*)$/.exec(cleaned);
+        if (prefixSplit) {
+          partA = prefixSplit[1];
+          partB = prefixSplit[2];
+        } else {
+          return null;
+        }
+      }
+    }
+  }
+
+  const a = parseDmsPart(partA);
+  const b = parseDmsPart(partB);
+  if (!a || !b) return null;
+
+  let lat = a.value;
+  let lng = b.value;
+
+  // Reject contradictory hemispheres (e.g. both N/S or both E/W)
+  const aIsLat = a.hemi === 'N' || a.hemi === 'S';
+  const aIsLng = a.hemi === 'E' || a.hemi === 'W';
+  const bIsLat = b.hemi === 'N' || b.hemi === 'S';
+  const bIsLng = b.hemi === 'E' || b.hemi === 'W';
+  if ((aIsLat && bIsLat) || (aIsLng && bIsLng)) return null;
+  if (aIsLng && bIsLat) {
+    lat = b.value;
+    lng = a.value;
+  }
+
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return null;
+  }
+
+  const label = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+  return {
+    id: `coords-${lat.toFixed(5)}-${lng.toFixed(5)}`,
+    name: label,
+    subtitle: 'LAT / LON Coordinates',
+    coords: { lat, lng },
+  };
+}
+
 export async function searchPlaces(
   query: string,
   bias?: LngLat,
@@ -71,6 +194,15 @@ export async function searchPlaces(
 ): Promise<Place[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
+
+  const coordPlace = parseCoordinateQuery(trimmed);
+  if (coordPlace) {
+    return [coordPlace];
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error('Offline — enter lat, lon coordinates to jump directly.');
+  }
 
   const params = new URLSearchParams({ q: trimmed, limit: '6' });
   if (bias) {
@@ -81,6 +213,9 @@ export async function searchPlaces(
   const url = `${PROXY_BASE}/api/geocode?${params.toString()}`;
 
   const res = await fetch(url, { signal });
+  if (res.status === 429) {
+    throw new Error('Search rate-limited — try again shortly.');
+  }
   if (!res.ok) {
     throw new Error(`Search failed (${res.status})`);
   }

@@ -770,7 +770,8 @@ export function App() {
     return subscribeAuth(setUser);
   }, []);
 
-  // Firestore sync when signed in; fallback to localStorage when signed out
+  // Firestore sync when signed in (with local cache mirror so offline reloads never lose saved places);
+  // fallback to localStorage when signed out.
   useEffect(() => {
     if (!user) {
       setSavedPlaces(loadLocal<SavedPlace>(LOCAL_SAVED_KEY));
@@ -778,8 +779,14 @@ export function App() {
       return;
     }
 
-    const unsubSaved = subscribeSavedPlaces(user.uid, setSavedPlaces);
-    const unsubRecent = subscribeRecentSearches(user.uid, setRecentSearches);
+    const unsubSaved = subscribeSavedPlaces(user.uid, (items) => {
+      setSavedPlaces(items);
+      saveLocal(LOCAL_SAVED_KEY, items);
+    });
+    const unsubRecent = subscribeRecentSearches(user.uid, (items) => {
+      setRecentSearches(items);
+      saveLocal(LOCAL_RECENT_KEY, items);
+    });
     return () => {
       unsubSaved();
       unsubRecent();

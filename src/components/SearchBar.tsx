@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { searchPlaces } from '../lib/api';
+import { parseCoordinateQuery, searchPlaces } from '../lib/api';
 import {
   PRESET_SHORT_LABELS,
   type DisplayMode,
@@ -23,23 +23,6 @@ interface SearchBarProps {
   onLocateGps: () => void;
   onOpenDirections: () => void;
   onUserInteract?: () => void;
-}
-
-function parseLatLonInput(raw: string): Place | null {
-  const m = raw.trim().match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/);
-  if (!m) return null;
-  const lat = Number.parseFloat(m[1]);
-  const lng = Number.parseFloat(m[2]);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
-    return null;
-  }
-  const label = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-  return {
-    id: `coords-${lat.toFixed(5)}-${lng.toFixed(5)}`,
-    name: label,
-    subtitle: 'LAT / LON Coordinates',
-    coords: { lat, lng },
-  };
 }
 
 const MODE_PLACEHOLDERS: Partial<Record<MapStylePreset, string>> = {
@@ -120,7 +103,7 @@ export function SearchBar({
       return;
     }
 
-    const coordPlace = parseLatLonInput(trimmed);
+    const coordPlace = parseCoordinateQuery(trimmed);
     if (coordPlace) {
       setResults([coordPlace]);
       setError(null);
@@ -139,7 +122,8 @@ export function SearchBar({
         setOpen(true);
       } catch (err) {
         if ((err as Error).name !== 'AbortError') {
-          setError('Search unavailable right now.');
+          const msg = (err as Error).message;
+          setError(msg && (msg.includes('Offline') || msg.includes('rate-limited')) ? msg : 'Search unavailable right now.');
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -167,7 +151,7 @@ export function SearchBar({
   const handleSubmitQuery = async () => {
     const trimmed = query.trim();
     if (!trimmed) return;
-    const coordPlace = parseLatLonInput(trimmed);
+    const coordPlace = parseCoordinateQuery(trimmed);
     if (coordPlace) {
       onSelectPlace(coordPlace, trimmed);
       setOpen(false);

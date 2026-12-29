@@ -2,6 +2,8 @@ export interface Env {
   ALLOWED_ORIGINS: string;
   PHOTON_BASE_URL: string;
   OSRM_BASE_URL: string;
+  OSRM_BIKE_BASE_URL?: string;
+  OSRM_FOOT_BASE_URL?: string;
   RATE_LIMIT_PER_MINUTE?: string;
   GEOCODER_API_KEY?: string;
   GEOCODER_AUTH_HEADER?: string;
@@ -10,6 +12,81 @@ export interface Env {
   API_RATE_LIMITER?: RateLimit;
   TILE_RATE_LIMITER?: RateLimit;
   TILES_BUCKET?: R2Bucket;
+}
+
+const DEFAULT_OSRM_CAR = 'https://routing.openstreetmap.de/routed-car';
+const DEFAULT_OSRM_BIKE = 'https://routing.openstreetmap.de/routed-bike';
+const DEFAULT_OSRM_FOOT = 'https://routing.openstreetmap.de/routed-foot';
+const FALLBACK_OSRM_DEMO = 'https://router.project-osrm.org';
+
+/**
+ * Resolves profile-accurate OSRM routing endpoints.
+ * The public `router.project-osrm.org` demo only hosts a car graph, so cycling and foot
+ * requests route to dedicated FOSSGIS OpenStreetMap.de bike/foot instances unless custom
+ * self-hosted OSRM URLs are configured.
+ */
+export function resolveRouteUpstreams(
+  profile: string,
+  qCoords: string,
+  env: Env
+): { primary: string; fallback?: string } {
+  const qs = 'overview=full&geometries=geojson&steps=true';
+  const configuredBase = (env.OSRM_BASE_URL || FALLBACK_OSRM_DEMO).replace(/\/+$/, '');
+  const isPublicDefault =
+    configuredBase === FALLBACK_OSRM_DEMO || configuredBase === DEFAULT_OSRM_CAR;
+
+  const formatEndpoint = (base: string, prof: string): string => {
+    const clean = base.replace(/\/+$/, '');
+    const pathProfile = clean.includes('routing.openstreetmap.de/routed-') ? 'driving' : prof;
+    return `${clean}/route/v1/${pathProfile}/${qCoords}?${qs}`;
+  };
+
+  if (profile === 'cycling') {
+    if (env.OSRM_BIKE_BASE_URL) {
+      return {
+        primary: formatEndpoint(env.OSRM_BIKE_BASE_URL, 'cycling'),
+        fallback: formatEndpoint(DEFAULT_OSRM_BIKE, 'cycling'),
+      };
+    }
+    if (isPublicDefault) {
+      return {
+        primary: formatEndpoint(DEFAULT_OSRM_BIKE, 'cycling'),
+        fallback: formatEndpoint(FALLBACK_OSRM_DEMO, 'cycling'),
+      };
+    }
+    return { primary: formatEndpoint(configuredBase, 'cycling') };
+  }
+
+  if (profile === 'foot') {
+    if (env.OSRM_FOOT_BASE_URL) {
+      return {
+        primary: formatEndpoint(env.OSRM_FOOT_BASE_URL, 'foot'),
+        fallback: formatEndpoint(DEFAULT_OSRM_FOOT, 'foot'),
+      };
+    }
+    if (isPublicDefault) {
+      return {
+        primary: formatEndpoint(DEFAULT_OSRM_FOOT, 'foot'),
+        fallback: formatEndpoint(FALLBACK_OSRM_DEMO, 'foot'),
+      };
+    }
+    return { primary: formatEndpoint(configuredBase, 'foot') };
+  }
+
+  // driving
+  if (configuredBase === DEFAULT_OSRM_CAR) {
+    return {
+      primary: formatEndpoint(DEFAULT_OSRM_CAR, 'driving'),
+      fallback: formatEndpoint(FALLBACK_OSRM_DEMO, 'driving'),
+    };
+  }
+  if (configuredBase === FALLBACK_OSRM_DEMO) {
+    return {
+      primary: formatEndpoint(FALLBACK_OSRM_DEMO, 'driving'),
+      fallback: formatEndpoint(DEFAULT_OSRM_CAR, 'driving'),
+    };
+  }
+  return { primary: formatEndpoint(configuredBase, 'driving') };
 }
 
 const ALLOWED_PROFILES = new Set(['driving', 'cycling', 'foot']);
@@ -126,7 +203,8 @@ async function proxyJsonWithEdgeCache(
   ttlSeconds: number,
   corsHeaders: Record<string, string>,
   ctx: ExecutionContext,
-  extraHeaders?: Record<string, string>
+  extraHeaders?: Record<string, string>,
+  fallbackUpstreamUrl?: string
 ): Promise<Response> {
   const cache = caches.default;
   const cacheKey = new Request(cacheUrl, { method: 'GET' });
@@ -135,17 +213,30 @@ async function proxyJsonWithEdgeCache(
     return withCors(cached, corsHeaders, 'HIT');
   }
 
-  let upstream: Response;
-  try {
-    upstream = await fetch(upstreamUrl, {
-      headers: {
-        'User-Agent': USER_AGENT,
-        Accept: 'application/json',
-        ...extraHeaders,
-      },
-      signal: AbortSignal.timeout(4500),
-    });
-  } catch {
+  const attemptFetch = async (targetUrl: string): Promise<Response | null> => {
+    try {
+      return await fetch(targetUrl, {
+        headers: {
+          'User-Agent': USER_AGENT,
+          Accept: 'application/json',
+          ...extraHeaders,
+        },
+        signal: AbortSignal.timeout(4500),
+      });
+    } catch {
+      return null;
+    }
+  };
+
+  let upstream = await attemptFetch(upstreamUrl);
+  if ((!upstream || !upstream.ok) && fallbackUpstreamUrl && fallbackUpstreamUrl !== upstreamUrl) {
+    const fallbackRes = await attemptFetch(fallbackUpstreamUrl);
+    if (fallbackRes && (fallbackRes.ok || !upstream)) {
+      upstream = fallbackRes;
+    }
+  }
+
+  if (!upstream) {
     return jsonError(504, 'Upstream service timed out.', corsHeaders);
   }
 
@@ -338,7 +429,6 @@ export default {
     }
 
     const photonBase = (env.PHOTON_BASE_URL || 'https://photon.komoot.io').replace(/\/+$/, '');
-    const osrmBase = (env.OSRM_BASE_URL || 'https://router.project-osrm.org').replace(/\/+$/, '');
     const geocoderAuth = buildUpstreamAuthHeaders(env.GEOCODER_API_KEY, env.GEOCODER_AUTH_HEADER);
     const routingAuth = buildUpstreamAuthHeaders(env.ROUTING_API_KEY, env.ROUTING_AUTH_HEADER);
 
@@ -409,9 +499,9 @@ export default {
         return jsonError(400, 'Route coordinates out of range.', corsHeaders);
       }
       const qCoords = `${lon1.toFixed(4)},${lat1.toFixed(4)};${lon2.toFixed(4)},${lat2.toFixed(4)}`;
-      const upstream = `${osrmBase}/route/v1/${profile}/${qCoords}?overview=full&geometries=geojson&steps=true`;
+      const { primary, fallback } = resolveRouteUpstreams(profile, qCoords, env);
       const cacheUrl = `https://api.bitmaps.app/__cache/route/${profile}/${qCoords}`;
-      return proxyJsonWithEdgeCache(cacheUrl, upstream, 900, corsHeaders, ctx, routingAuth);
+      return proxyJsonWithEdgeCache(cacheUrl, primary, 900, corsHeaders, ctx, routingAuth, fallback);
     }
 
     return jsonError(404, 'Not found', corsHeaders);
