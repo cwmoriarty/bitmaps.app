@@ -5,6 +5,7 @@ import { TouchGamePad } from './TouchGamePad';
 import { extractOsmWorld, type OsmWorldData } from '../lib/osmWorld';
 import { compileOsmWorldToQuakeBsp, QUAKE_UNITS_PER_METER } from '../lib/quakeBspCompiler';
 import { buildQuakeBaseVfs } from '../lib/quakeAssetsBuilder';
+import { loadQuakeRealTexturePack } from '../lib/quakeTextures';
 
 interface WebQuakeModeProps {
   mapRef: React.MutableRefObject<maplibregl.Map | null>;
@@ -64,8 +65,11 @@ export function WebQuakeMode({
       setStatus(isReload ? 'Rebuilding Quake 1 BSP around current position...' : 'Compiling OSM + 3DEP DEM into Quake 1 BSP v29...');
       try {
         const c = targetCenter ?? [mountCenterRef.current.lng, mountCenterRef.current.lat];
-        const world = await extractOsmWorld(map, c[0], c[1], { radiusM: 120, gridSize: 64, maxBuildings: 96, targetZoom: 16.0 });
-        const compiled = compileOsmWorldToQuakeBsp(world);
+        const [world, texPack] = await Promise.all([
+          extractOsmWorld(map, c[0], c[1], { radiusM: 120, gridSize: 64, maxBuildings: 96, targetZoom: 16.0 }),
+          loadQuakeRealTexturePack(),
+        ]);
+        const compiled = compileOsmWorldToQuakeBsp(world, texPack);
         worldRef.current = world;
         const placeName = world.labels.find((l) => l.kind === 'place')?.name || world.labels[0]?.name || 'BITMAPS';
         setHudStats({
@@ -207,6 +211,7 @@ export function WebQuakeMode({
         title="BSP 3D Engine (WebQuake GPLv2)"
         className="webquake-iframe"
       />
+      <div className="quake-crt-vignette" aria-hidden="true" />
 
       <div className="game-top-bar">
         <button type="button" className="game-btn" onClick={onOpenMenu}>

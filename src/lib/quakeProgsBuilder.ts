@@ -50,6 +50,8 @@ const OP = {
   call2: 53,
   call3: 54,
   lt: 22,
+  gt: 23,
+  ge: 21,
   bitand: 64,
   bitor: 65,
 } as const;
@@ -309,17 +311,17 @@ export function buildCleanRoomProgsDat(): ArrayBuffer {
   // Constants
   const c0 = allocFloat(0);
   const c1 = allocFloat(1);
+  const c2 = allocFloat(2);
   const c3 = allocFloat(3);
-  const c25 = allocFloat(25);
-  const c32 = allocFloat(32);
-  const c40 = allocFloat(40);
-  const c50 = allocFloat(50);
+  const c5 = allocFloat(5);
   const c100 = allocFloat(100);
   const c270 = allocFloat(270);
   const c512 = allocFloat(512);   // FL_ONGROUND
-  const c4096 = allocFloat(4096); // FL_JUMPRELEASED
-  const c9255 = allocFloat(1 | 2 | 4 | 32 | 1024 | 8192); // SG|SSG|NG|RL|IT_ROCKETS|IT_ARMOR1
+  const c4096 = allocFloat(4096); // FL_JUMPRELEASED & IT_AXE
+  const cAxeItems = allocFloat(4096 | 8192); // IT_AXE | IT_ARMOR1 (AXE ONLY - NO OTHER WEAPONS!)
   const cNeg2000 = allocFloat(-2000);
+  const cSwingStep = allocFloat(0.065);
+  const cSwingCooldown = allocFloat(0.08);
 
   const cVecZero = allocVec(0, 0, 0);
   const cViewOfs = allocVec(0, 0, 22);
@@ -327,10 +329,12 @@ export function buildCleanRoomProgsDat(): ArrayBuffer {
   const cPlayerMaxs = allocVec(16, 16, 32);
 
   const sLightNormal = allocInt(internString('m'));
+  const sLightTorchFlicker = allocInt(internString('mmnmmommommnonmmonqnmmo'));
+  const sLightLavaPulse = allocInt(internString('jklmnopqrstuvwxyzyxwvutsrqponmlkj'));
   const sPlayerClass = allocInt(internString('player'));
   const sInfoPlayerStart = allocInt(internString('info_player_start'));
   const sPlayerModel = allocInt(internString('progs/player.mdl'));
-  const sWeaponModel = allocInt(internString('progs/v_rock2.mdl'));
+  const sWeaponModel = allocInt(internString('progs/v_axe.mdl'));
 
   // Field-offset globals for ADDRESS / LOAD / FIND
   const fldClassname = allocInt(F.classname);
@@ -352,10 +356,13 @@ export function buildCleanRoomProgsDat(): ArrayBuffer {
   const fldItems = allocInt(F.items);
   const fldWeapon = allocInt(F.weapon);
   const fldWeaponModel = allocInt(F.weaponmodel);
+  const fldWeaponFrame = allocInt(F.weaponframe);
+  const fldLtime = allocInt(F.ltime);
   const fldTakedamage = allocInt(F.takedamage);
   const fldDeadflag = allocInt(F.deadflag);
   const fldFixangle = allocInt(F.fixangle);
   const fldFlags = allocInt(F.flags);
+  const fldButton0 = allocInt(F.button0);
   const fldButton2 = allocInt(F.button2);
 
   // Scratch temporaries
@@ -389,7 +396,7 @@ export function buildCleanRoomProgsDat(): ArrayBuffer {
     // empty
   });
 
-  // 3. worldspawn() - precache player & viewmodel + set default lightstyle 0 = "m"
+  // 3. worldspawn() - precache player & axe viewmodel + register moody ambient, torch flicker & lava pulse lightstyles
   addFunction('worldspawn', () => {
     emit(OP.store_s, sPlayerModel, G.parm0, 0);
     emit(OP.call1, gFnPrecacheModel, 0, 0);
@@ -400,21 +407,31 @@ export function buildCleanRoomProgsDat(): ArrayBuffer {
     emit(OP.store_f, c0, G.parm0, 0);
     emit(OP.store_s, sLightNormal, G.parm1, 0);
     emit(OP.call2, gFnLightStyle, 0, 0);
+
+    emit(OP.store_f, c1, G.parm0, 0);
+    emit(OP.store_s, sLightTorchFlicker, G.parm1, 0);
+    emit(OP.call2, gFnLightStyle, 0, 0);
+
+    emit(OP.store_f, c2, G.parm0, 0);
+    emit(OP.store_s, sLightLavaPulse, G.parm1, 0);
+    emit(OP.call2, gFnLightStyle, 0, 0);
   });
 
-  // 4. PutClientInServer()
+  // 4. PutClientInServer() - AXE ONLY (no firearms or ammo!)
   const fnPutClientInServer = addFunction('PutClientInServer', () => {
     setSelfString(fldClassname, sPlayerClass);
     setSelfString(fldWeaponModel, sWeaponModel);
+    setSelfFloat(fldWeaponFrame, c0);
+    setSelfFloat(fldLtime, c0);
     setSelfFloat(fldHealth, c100);
     setSelfFloat(fldMaxHealth, c100);
     setSelfFloat(fldArmor, c100);
-    setSelfFloat(fldAmmoShells, c25);
-    setSelfFloat(fldAmmoNails, c40);
-    setSelfFloat(fldAmmoRockets, c50);
-    setSelfFloat(fldCurrentAmmo, c50);
-    setSelfFloat(fldItems, c9255);
-    setSelfFloat(fldWeapon, c32);
+    setSelfFloat(fldAmmoShells, c0);
+    setSelfFloat(fldAmmoNails, c0);
+    setSelfFloat(fldAmmoRockets, c0);
+    setSelfFloat(fldCurrentAmmo, c0);
+    setSelfFloat(fldItems, cAxeItems);
+    setSelfFloat(fldWeapon, c4096);
     setSelfFloat(fldTakedamage, c0);
     setSelfFloat(fldDeadflag, c0);
     setSelfFloat(fldSolid, c3);    // SOLID_SLIDEBOX
@@ -513,6 +530,46 @@ export function buildCleanRoomProgsDat(): ArrayBuffer {
     const lblEnd = statements.length;
     statements[jzSafe].b = lblEnd - jzSafe;
     statements[jzNoRescueSpot].b = lblEnd - jzNoRescueSpot;
+
+    // Axe chop swing state machine driven by button0 (6 frames: 0=idle, 1..5=swing)
+    emit(OP.load_f, G.self, fldLtime, tF1);
+    emit(OP.ge, G.time, tF1, tF2);
+    const jzSwingWait = emit(OP.jz, tF2, 0, 0);
+
+    emit(OP.load_f, G.self, fldWeaponFrame, tF1);
+    const jnzSwinging = emit(OP.jnz, tF1, 0, 0);
+
+    // Idle: start swing when button0 is pressed
+    emit(OP.load_f, G.self, fldButton0, tF2);
+    const jzNoAttack = emit(OP.jz, tF2, 0, 0);
+    setSelfFloat(fldWeaponFrame, c1);
+    emit(OP.add_f, G.time, cSwingStep, tF2);
+    setSelfFloat(fldLtime, tF2);
+    const jDoneSwing1 = emit(OP.jz, c0, 0, 0);
+
+    // Active swing: advance frame 1..5 -> back to 0
+    const lblSwinging = statements.length;
+    statements[jnzSwinging].b = lblSwinging - jnzSwinging;
+    emit(OP.add_f, tF1, c1, tF1);
+    emit(OP.gt, tF1, c5, tF2);
+    const jnzFinishSwing = emit(OP.jnz, tF2, 0, 0);
+
+    setSelfFloat(fldWeaponFrame, tF1);
+    emit(OP.add_f, G.time, cSwingStep, tF2);
+    setSelfFloat(fldLtime, tF2);
+    const jDoneSwing2 = emit(OP.jz, c0, 0, 0);
+
+    const lblFinishSwing = statements.length;
+    statements[jnzFinishSwing].b = lblFinishSwing - jnzFinishSwing;
+    setSelfFloat(fldWeaponFrame, c0);
+    emit(OP.add_f, G.time, cSwingCooldown, tF2);
+    setSelfFloat(fldLtime, tF2);
+
+    const lblSwingEnd = statements.length;
+    statements[jzSwingWait].b = lblSwingEnd - jzSwingWait;
+    statements[jzNoAttack].b = lblSwingEnd - jzNoAttack;
+    statements[jDoneSwing1].b = lblSwingEnd - jDoneSwing1;
+    statements[jDoneSwing2].b = lblSwingEnd - jDoneSwing2;
   });
 
   // Wire required Quake global function pointers
@@ -565,6 +622,7 @@ export function buildCleanRoomProgsDat(): ArrayBuffer {
     { type: EV.float, ofs: F.frags, name: internString('frags') },
     { type: EV.float, ofs: F.weapon, name: internString('weapon') },
     { type: EV.string, ofs: F.weaponmodel, name: internString('weaponmodel') },
+    { type: EV.float, ofs: F.weaponframe, name: internString('weaponframe') },
     { type: EV.float, ofs: F.currentammo, name: internString('currentammo') },
     { type: EV.float, ofs: F.ammo_shells, name: internString('ammo_shells') },
     { type: EV.float, ofs: F.ammo_nails, name: internString('ammo_nails') },

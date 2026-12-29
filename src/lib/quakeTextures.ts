@@ -183,19 +183,26 @@ function makeTex(
 
 export interface QuakeTexturePack {
   palette: Uint8Array;
+  isRealPhotoPack: boolean;
   stoneBrick: ProceduralTexture;
+  mossyStone: ProceduralTexture;
+  ironBase: ProceduralTexture;
   techMetal: ProceduralTexture;
   gothicWin: ProceduralTexture;
   rustWall: ProceduralTexture;
+  woodEaves: ProceduralTexture;
+  doorWood: ProceduralTexture;
   roofSlate: ProceduralTexture;
   roadCobble: ProceduralTexture;
   groundMoss: ProceduralTexture;
   water: ProceduralTexture;
+  lavaGrate: ProceduralTexture;
   sky: ProceduralTexture;
   buildingWalls: readonly ProceduralTexture[];
 }
 
 let cachedQuakePack: QuakeTexturePack | null = null;
+let cachedRealQuakePackPromise: Promise<QuakeTexturePack> | null = null;
 
 function tileNoise2d(x: number, y: number, periodX: number, periodY: number, seed: number): number {
   const gx = ((x % periodX) + periodX) % periodX;
@@ -513,18 +520,139 @@ export function getQuakeTexturePack(): QuakeTexturePack {
 
   cachedQuakePack = {
     palette,
+    isRealPhotoPack: false,
     stoneBrick,
+    mossyStone: stoneBrick,
+    ironBase: techMetal,
     techMetal,
     gothicWin,
     rustWall,
+    woodEaves: rustWall,
+    doorWood: rustWall,
     roofSlate,
     roadCobble,
     groundMoss,
     water,
+    lavaGrate: rustWall,
     sky,
     buildingWalls: [stoneBrick, techMetal, gothicWin, rustWall],
   };
   return cachedQuakePack;
+}
+
+async function fetchPngTexture(
+  name: string,
+  fileName: string,
+  expectedW: number,
+  expectedH: number
+): Promise<ProceduralTexture | null> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+  const base = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
+  const url = `${base}textures/quake/${fileName}`;
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.decoding = 'async';
+      el.crossOrigin = 'anonymous';
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error(`Failed to load ${url}`));
+      el.src = url;
+    });
+    const w = expectedW || img.naturalWidth;
+    const h = expectedH || img.naturalHeight;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h).data;
+    return {
+      name,
+      width: w,
+      height: h,
+      rgba: new Uint8Array(data.buffer.slice(0)),
+    };
+  } catch (err) {
+    console.warn('[QuakeTextures] Falling back for', fileName, err);
+    return null;
+  }
+}
+
+/**
+ * Loads the CC0 Poly Haven photo-derived, Quake 1 palette-graded 128x128 textures
+ * (plus 256x128 stormy dual-layer sky) from /textures/quake/*.png.
+ */
+export function loadQuakeRealTexturePack(): Promise<QuakeTexturePack> {
+  if (cachedRealQuakePackPromise) return cachedRealQuakePackPromise;
+  cachedRealQuakePackPromise = (async () => {
+    const fallback = getQuakeTexturePack();
+    const [
+      mossyStone,
+      stoneBrick,
+      ironBase,
+      rustWall,
+      woodEaves,
+      gothicWin,
+      doorWood,
+      roofSlate,
+      roadCobble,
+      groundMoss,
+      water,
+      lavaGrate,
+      sky,
+    ] = await Promise.all([
+      fetchPngTexture('mossy_stone', 'mossy_stone.png', 128, 128),
+      fetchPngTexture('castle_brick', 'castle_brick.png', 128, 128),
+      fetchPngTexture('iron_base', 'iron_base.png', 128, 128),
+      fetchPngTexture('rust_iron', 'rust_iron.png', 128, 128),
+      fetchPngTexture('wood_eaves', 'wood_eaves.png', 128, 128),
+      fetchPngTexture('gothic_win', 'gothic_win.png', 128, 128),
+      fetchPngTexture('door_wood', 'door_wood.png', 128, 128),
+      fetchPngTexture('roof_slate', 'roof_slate.png', 128, 128),
+      fetchPngTexture('road_cobble', 'road_cobble.png', 128, 128),
+      fetchPngTexture('ground_moss', 'ground_moss.png', 128, 128),
+      fetchPngTexture('*water', 'water_slime.png', 128, 128),
+      fetchPngTexture('*lava', 'lava_grate.png', 128, 128),
+      fetchPngTexture('sky1', 'sky_storm.png', 256, 128),
+    ]);
+
+    const realMoss = mossyStone ?? fallback.mossyStone;
+    const realBrick = stoneBrick ?? fallback.stoneBrick;
+    const realIron = ironBase ?? fallback.ironBase;
+    const realRust = rustWall ?? fallback.rustWall;
+    const realWood = woodEaves ?? fallback.woodEaves;
+    const realGothic = gothicWin ?? fallback.gothicWin;
+    const realDoor = doorWood ?? fallback.doorWood;
+    const realRoof = roofSlate ?? fallback.roofSlate;
+    const realCobble = roadCobble ?? fallback.roadCobble;
+    const realGround = groundMoss ?? fallback.groundMoss;
+    const realWater = water ?? fallback.water;
+    const realLava = lavaGrate ?? fallback.lavaGrate;
+    const realSky = sky ?? fallback.sky;
+
+    return {
+      palette: fallback.palette,
+      isRealPhotoPack: Boolean(mossyStone && stoneBrick && ironBase),
+      stoneBrick: realBrick,
+      mossyStone: realMoss,
+      ironBase: realIron,
+      techMetal: realIron,
+      gothicWin: realGothic,
+      rustWall: realRust,
+      woodEaves: realWood,
+      doorWood: realDoor,
+      roofSlate: realRoof,
+      roadCobble: realCobble,
+      groundMoss: realGround,
+      water: realWater,
+      lavaGrate: realLava,
+      sky: realSky,
+      buildingWalls: [realMoss, realBrick, realGothic, realRust],
+    };
+  })();
+  return cachedRealQuakePackPromise;
 }
 
 export interface DoomTexturePack {

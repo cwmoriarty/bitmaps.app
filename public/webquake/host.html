@@ -135,10 +135,11 @@ varying float vLightDot;
 void main(void)
 {
 	vec4 texture = texture2D(tTexture, vTexCoord);
-	gl_FragColor = vec4(texture.rgb * mix(1.0, vLightDot * uShadeLight + uAmbientLight, texture.a), 1.0);
-	gl_FragColor.r = pow(gl_FragColor.r, uGamma);
-	gl_FragColor.g = pow(gl_FragColor.g, uGamma);
-	gl_FragColor.b = pow(gl_FragColor.b, uGamma);
+	float shade = clamp(max(0.0, vLightDot) * max(0.55, uShadeLight) + max(0.56, uAmbientLight * 0.95), 0.42, 1.48);
+	vec3 col = texture.rgb * mix(vec3(1.0), vec3(1.12, 0.96, 0.80) * shade, texture.a);
+	vec2 dCell = mod(floor(gl_FragCoord.xy), 4.0);
+	float bayer = (mod(dCell.x * 3.0 + dCell.y * 5.0, 8.0) - 3.5) / 128.0;
+	gl_FragColor = vec4(pow(max(clamp(col + bayer, 0.0, 1.0), vec3(0.0001)), vec3(uGamma)), 1.0);
 }
 </script>
 <script type="x-shader/x-vertex" id="vshBrush">
@@ -175,18 +176,35 @@ varying float vDepth;
 void main(void)
 {
 	vec4 texture = texture2D(tTexture, vTexCoord.xy);
-	float lm = dot(texture2D(tLightmap, vTexCoord.zw), vec4(
-		texture2D(tLightStyle, vec2(vLightStyle.x, 0.0)).a,
-		texture2D(tLightStyle, vec2(vLightStyle.y, 0.0)).a,
-		texture2D(tLightStyle, vec2(vLightStyle.z, 0.0)).a,
-		texture2D(tLightStyle, vec2(vLightStyle.w, 0.0)).a)
-		* 43.828125) + texture2D(tDlight, vTexCoord.zw).a;
-	vec3 tint = mix(vec3(0.84, 0.89, 1.04), vec3(1.14, 0.96, 0.76), clamp((lm - 0.50) * 1.15, 0.0, 1.0));
-	vec3 lit = texture.rgb * mix(vec3(1.0), tint * lm, texture.a);
-	float fog = clamp(exp(-pow(max(0.0, vDepth - 220.0) * 0.00050, 1.35)), 0.14, 1.0);
-	float fogFactor = mix(mix(0.65, 1.0, fog), fog, texture.a);
-	vec3 color = mix(vec3(0.085, 0.072, 0.068), lit, fogFactor);
-	gl_FragColor = vec4(pow(max(color, vec3(0.0001)), vec3(uGamma)), 1.0);
+	vec4 lmRaw = texture2D(tLightmap, vTexCoord.zw);
+	// Channel 0 (style 0): cold brooding stone ambient/moonlight
+	// Channel 1 (style 1): warm flickering amber torchlight
+	// Channel 2 (style 2): pulsing molten lava drain glow
+	float s0 = texture2D(tLightStyle, vec2(vLightStyle.x, 0.0)).a * 43.828125;
+	float s1 = texture2D(tLightStyle, vec2(vLightStyle.y, 0.0)).a * 43.828125;
+	float s2 = texture2D(tLightStyle, vec2(vLightStyle.z, 0.0)).a * 43.828125;
+	float lmBase = lmRaw.r * s0;
+	float lmTorch = lmRaw.g * s1;
+	float lmLava = lmRaw.b * s2;
+	float dl = texture2D(tDlight, vTexCoord.zw).a;
+	// If a face has only style 2 in G (vLightStyle.y ~ 2/64 = 0.031), treat G as lava glow
+	float isGStyleLava = step(0.025, vLightStyle.y) * (1.0 - step(0.045, vLightStyle.y));
+	vec3 gTint = mix(vec3(1.52, 0.72, 0.20), vec3(1.62, 0.42, 0.08), isGStyleLava);
+	vec3 lightRGB = vec3(0.68, 0.70, 0.84) * lmBase
+		+ gTint * (lmTorch + dl)
+		+ vec3(1.62, 0.42, 0.08) * lmLava;
+	vec3 lit = texture.rgb * mix(vec3(1.0), lightRGB, texture.a);
+	// Thick dark-brown/charcoal FogExp2 distance gloom
+	float fogDist = max(0.0, vDepth - 120.0) * 0.00086;
+	float fogFactor = clamp(exp(-(fogDist * fogDist)), 0.05, 1.0);
+	float effFog = mix(mix(0.45, 1.0, fogFactor), fogFactor, texture.a);
+	vec3 fogColor = vec3(0.058, 0.045, 0.042);
+	vec3 color = mix(fogColor, lit, effFog);
+	// Subtle 4x4 ordered Bayer grit (retro Quake palette feel without blurring)
+	vec2 dCell = mod(floor(gl_FragCoord.xy), 4.0);
+	float bayer = (mod(dCell.x * 3.0 + dCell.y * 5.0, 8.0) - 3.5) / 118.0;
+	color = clamp(color + bayer, 0.0001, 1.0);
+	gl_FragColor = vec4(pow(color, vec3(uGamma)), 1.0);
 }
 </script>
 <script type="x-shader/x-vertex" id="vshCharacter">
@@ -399,10 +417,13 @@ varying vec2 vTexCoord;
 varying float vElev;
 void main(void)
 {
-	vec4 alpha = texture2D(tAlpha, vTexCoord + uTime.x);
-	vec3 skyCol = mix(texture2D(tSolid, vTexCoord + uTime.y).rgb, alpha.rgb, alpha.a);
-	float horizonBlend = smoothstep(0.02, 0.28, max(0.0, vElev));
-	vec3 color = mix(vec3(0.085, 0.072, 0.068), skyCol, horizonBlend);
+	// Dual-layer stormy purple/black parallax scrolling Quake 1 sky
+	vec4 alpha = texture2D(tAlpha, vTexCoord * 1.15 + vec2(uTime.x * 1.35, uTime.x * 0.55));
+	vec3 back = texture2D(tSolid, vTexCoord + vec2(uTime.y * 0.85, uTime.y * 0.35)).rgb;
+	vec3 skyCol = mix(back, alpha.rgb * 1.12, alpha.a);
+	float horizonBlend = smoothstep(0.01, 0.30, max(0.0, vElev));
+	vec3 fogColor = vec3(0.058, 0.045, 0.042);
+	vec3 color = mix(fogColor, skyCol, horizonBlend);
 	gl_FragColor = vec4(pow(max(color, vec3(0.0001)), vec3(uGamma)), 1.0);
 }
 </script>
@@ -460,11 +481,13 @@ uniform mat4 uPerspective;
 attribute vec3 aPosition;
 attribute vec2 aTexCoord;
 varying vec2 vTexCoord;
+varying float vDepth;
 void main(void)
 {
 	vec3 position = uViewAngles * (uAngles * aPosition + uOrigin - uViewOrigin);
 	gl_Position = uPerspective * vec4(position.xz, -position.y, 1.0);
 	vTexCoord = aTexCoord;
+	vDepth = length(position);
 }
 </script>
 <script type="x-shader/x-fragment" id="fshTurbulent">
@@ -473,12 +496,14 @@ uniform float uGamma;
 uniform float uTime;
 uniform sampler2D tTexture;
 varying vec2 vTexCoord;
+varying float vDepth;
 void main(void)
 {
-	gl_FragColor = vec4(texture2D(tTexture, vTexCoord + vec2(sin(vTexCoord.t * 3.141593 + uTime), sin(vTexCoord.s * 3.141593 + uTime)) * 0.125).rgb, 1.0);
-	gl_FragColor.r = pow(gl_FragColor.r, uGamma);
-	gl_FragColor.g = pow(gl_FragColor.g, uGamma);
-	gl_FragColor.b = pow(gl_FragColor.b, uGamma);
+	vec3 col = texture2D(tTexture, vTexCoord + vec2(sin(vTexCoord.t * 3.141593 + uTime), sin(vTexCoord.s * 3.141593 + uTime)) * 0.125).rgb;
+	float fogDist = max(0.0, vDepth - 120.0) * 0.00086;
+	float fogFactor = clamp(exp(-(fogDist * fogDist)), 0.12, 1.0);
+	vec3 mixed = mix(vec3(0.058, 0.045, 0.042), col, fogFactor);
+	gl_FragColor = vec4(pow(max(mixed, vec3(0.0001)), vec3(uGamma)), 1.0);
 }
 </script>
 <script type="x-shader/x-vertex" id="vshWarp">
@@ -735,6 +760,83 @@ void main(void)
       setupScancodes();
       Sys.oldtime = Date.now() * 0.001;
       Host.Init();
+
+      // Add Quake 1 crisp figure-8 horizontal sway to the axe viewmodel alongside WebQuake's strafe roll
+      var origCalcRefdef = V.CalcRefdef;
+      V.CalcRefdef = function() {
+        origCalcRefdef();
+        var v = CL.state.viewent;
+        if (!v) return;
+        var spd = Math.hypot(CL.state.velocity[0], CL.state.velocity[1]);
+        if (spd > 15 && CL.state.onground) {
+          var t = CL.state.time * 7.2;
+          var right = [];
+          Vec.AngleVectors([0, R.refdef.viewangles[1], 0], null, right);
+          var amp = Math.min(1.0, spd / 280.0);
+          var swayX = Math.sin(t) * 1.15 * amp;
+          var swayZ = -Math.abs(Math.cos(t)) * 0.72 * amp;
+          v.origin[0] += right[0] * swayX;
+          v.origin[1] += right[1] * swayX;
+          v.origin[2] += swayZ;
+        }
+      };
+
+      // Animate Ranger status face & draw clean axe-only riveted bronze SBAR (no black gap, no gun ammo counter!)
+      var faceLeft = Draw.PicFromWad('FACE_L');
+      var faceRight = Draw.PicFromWad('FACE_R');
+      var faceSwing = Draw.PicFromWad('FACE_S');
+      Sbar.Draw = function() {
+        if (SCR.con_current >= 200) return;
+        if ((Sbar.showscores === true) || (CL.state.stats[Def.stat.health] <= 0)) {
+          Sbar.DrawPic(0, 0, Sbar.scorebar);
+          Sbar.SoloScoreboard();
+          return;
+        }
+        if (Sbar.lines === 0) return;
+        Sbar.DrawPic(0, 0, Sbar.sbar);
+        // Armor bay
+        Sbar.DrawNum(24, 0, CL.state.stats[Def.stat.armor], 3, CL.state.stats[Def.stat.armor] <= 25 ? 1 : 0);
+        if ((CL.state.items & Def.it.armor3) !== 0) Sbar.DrawPic(0, 0, Sbar.armor[2]);
+        else if ((CL.state.items & Def.it.armor2) !== 0) Sbar.DrawPic(0, 0, Sbar.armor[1]);
+        else if ((CL.state.items & Def.it.armor1) !== 0) Sbar.DrawPic(0, 0, Sbar.armor[0]);
+        // Center animated Ranger face + Health bay
+        Sbar.DrawFace();
+        Sbar.DrawNum(136, 0, CL.state.stats[Def.stat.health], 3, CL.state.stats[Def.stat.health] <= 25 ? 1 : 0);
+        // Right bay: Axe-only indicator (displays crisp "AXE" in well instead of red 0 ammo!)
+        Sbar.DrawString(272, 8, 'AXE');
+      };
+      var origDrawFace = Sbar.DrawFace;
+      Sbar.DrawFace = function() {
+        var hp = CL.state.stats[Def.stat.health];
+        if (hp >= 100 && CL.state.time > CL.state.faceanimtime) {
+          var wf = CL.state.stats[Def.stat.weaponframe];
+          if (wf > 0 && faceSwing) {
+            Sbar.DrawPic(112, 0, faceSwing);
+            return;
+          }
+          var right = [];
+          Vec.AngleVectors([0, CL.state.viewangles[1], 0], null, right);
+          var strafe = CL.state.velocity[0] * right[0] + CL.state.velocity[1] * right[1];
+          if (strafe < -65 && faceLeft) {
+            Sbar.DrawPic(112, 0, faceLeft);
+            return;
+          }
+          if (strafe > 65 && faceRight) {
+            Sbar.DrawPic(112, 0, faceRight);
+            return;
+          }
+          var glancePhase = Math.floor(CL.state.time * 0.65) % 8;
+          if (glancePhase === 2 && faceLeft) {
+            Sbar.DrawPic(112, 0, faceLeft);
+            return;
+          }
+          if (glancePhase === 6 && faceRight) {
+            Sbar.DrawPic(112, 0, faceRight);
+            return;
+          }
+        }
+        origDrawFace();
+      };
 
       // Bind window events (skip onbeforeunload / onunload to satisfy Permissions-Policy)
       for (var i = 0; i < Sys.events.length; ++i) {

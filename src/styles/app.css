@@ -3155,6 +3155,19 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 /* Quake FPS classic dark-bronze hammered stone status bar */
+.quake-crt-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0) 56%,
+    rgba(22, 14, 10, 0.24) 84%,
+    rgba(10, 6, 4, 0.52) 100%
+  );
+}
+
 .quake-sbar {
   position: absolute;
   left: 0;
@@ -3164,38 +3177,118 @@ input[type='search']::-webkit-search-results-decoration {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 18px;
-  padding: 6px 14px;
-  background: linear-gradient(180deg, #3a2d22 0%, #241b14 100%);
-  border-top: 2px solid #755b44;
-  color: #f1d08a;
+  gap: 10px;
+  padding: 5px 12px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 210, 150, 0.03) 0px,
+      rgba(255, 210, 150, 0.03) 2px,
+      rgba(0, 0, 0, 0.06) 2px,
+      rgba(0, 0, 0, 0.06) 4px
+    ),
+    linear-gradient(180deg, #523b28 0%, #3a291b 38%, #281b12 100%);
+  border-top: 2px solid #9c754a;
+  box-shadow:
+    inset 0 2px 0 #705136,
+    inset 0 -2px 0 #140d08,
+    0 -3px 10px rgba(0, 0, 0, 0.72);
+  color: #f3c46b;
 }
 
-.quake-sbar-cell {
+.quake-sbar-bay {
   display: flex;
   flex-direction: column;
   align-items: center;
-  min-width: 56px;
+  gap: 2px;
+  min-width: 62px;
+}
+
+.quake-sbar-well {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 62px;
+  padding: 2px 8px;
+  background: linear-gradient(180deg, #120d09 0%, #1c150f 100%);
+  border-top: 2px solid #0b0705;
+  border-left: 2px solid #0b0705;
+  border-right: 1px solid #7d5c3b;
+  border-bottom: 1px solid #7d5c3b;
 }
 
 .quake-sbar-num {
-  font-size: 18px;
-  line-height: 1.1;
+  font-size: 20px;
+  line-height: 1;
   font-weight: 800;
-  color: #f3c46b;
-  text-shadow: 1px 1px 0 #120c08;
+  letter-spacing: 0.04em;
+  color: #f7c96a;
+  text-shadow:
+    0 -1px 0 #fff0bd,
+    1px 1px 0 #4d2c12,
+    2px 2px 0 #090604;
 }
 
 .quake-sbar-lbl {
   font-size: 9px;
-  color: #b79c78;
-  letter-spacing: 0.08em;
+  line-height: 1;
+  font-weight: 700;
+  color: #c7a67b;
+  letter-spacing: 0.1em;
+  text-shadow: 1px 1px 0 #120b07;
+}
+
+.quake-sbar-rivet {
+  width: 6px;
+  height: 36px;
+  position: relative;
+  background: linear-gradient(90deg, #1b120b 0%, #6d4f34 45%, #160e08 100%);
+}
+
+.quake-sbar-rivet::before,
+.quake-sbar-rivet::after {
+  content: '';
+  position: absolute;
+  left: 1px;
+  width: 4px;
+  height: 4px;
+  background: #cfa264;
+  box-shadow: 1px 1px 0 #140c06;
+}
+
+.quake-sbar-rivet::before {
+  top: 4px;
+}
+
+.quake-sbar-rivet::after {
+  bottom: 4px;
+}
+
+.quake-sbar-face-wrap {
+  padding: 2px;
+  background: #140e0a;
+  border-top: 2px solid #0b0705;
+  border-left: 2px solid #0b0705;
+  border-right: 1px solid #8a6642;
+  border-bottom: 1px solid #8a6642;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.quake-sbar-face {
+  display: block;
+  width: 38px;
+  height: 38px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
 .quake-sbar-coords {
   margin-left: auto;
   font-size: 11px;
-  color: #c8b28f;
+  color: #cca97e;
+  text-shadow: 1px 1px 0 #120b07;
 }
 
 /* SimCity 2000 classic beveled Win95 / Mac System 7 chrome */
