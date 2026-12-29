@@ -47,7 +47,7 @@
   --libleft-fade-solid: light-dark(rgba(242, 242, 244, 0.96), rgba(15, 15, 16, 0.96));
   --libleft-fade-mid: light-dark(rgba(242, 242, 244, 0.72), rgba(15, 15, 16, 0.72));
 
-  --px: 2px;
+  --px: 1px;
   --shadow: calc(var(--px) * 2) calc(var(--px) * 2) 0 #000000;
   --radius: 0px;
   --radius-sm: 0px;
@@ -83,24 +83,13 @@ body,
   letter-spacing: 0px;
   font-variant-numeric: tabular-nums;
   color: var(--text);
-  background: var(--surface-solid);
+  background: #000000;
   -webkit-font-smoothing: none;
   font-smooth: never;
 }
 
-/* Unified CRT / Display Resolution Pixel Grid Unit:
-   - 320x200, 640x350, 640x480: 2px UI border/icon grid + 2x2-pixel DOS bitmap font
-   - 800x600 .. native: 1px hairline workstation grid + 1:1 native ROM / SVGA fonts */
-.app-shell[data-resolution='320x200'],
-.app-shell[data-resolution='640x350'],
-.app-shell[data-resolution='640x480'] {
-  --px: 2px;
-}
-
-.app-shell[data-resolution='800x600'],
-.app-shell[data-resolution='1024x768'],
-.app-shell[data-resolution='1280x720'],
-.app-shell[data-resolution='1920x1080'],
+/* Unified pixel-grid unit: 1px inside the virtual screen scales identically for both map and HUD */
+.app-shell[data-virtual-res='1'],
 .app-shell[data-resolution='native'] {
   --px: 1px;
 }
@@ -133,15 +122,8 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
-/* Low/mid CRT resolutions default to 2x2-pixel IBM CGA-2y bitmap font; wrapped in :where() so adapter & emulator fonts override cleanly */
-:where(.app-shell:is([data-resolution='320x200'], [data-resolution='640x350'], [data-resolution='640x480']):not([data-display='svga']):not([data-display='native']):not([data-mode='basic'])) {
-  font-family: 'IBM CGA 2x2', ui-monospace, monospace;
-  --ui-font-size: 16px;
-  --ui-line-height: 20px;
-}
-
-/* Hardware adapters at 800x600 through native default to 1:1 IBM BIOS bitmap font; adapter/emulator overrides win cleanly */
-:where(.app-shell:not([data-display='svga']):not([data-display='native']):is([data-resolution='800x600'], [data-resolution='1024x768'], [data-resolution='1280x720'], [data-resolution='1920x1080'], [data-resolution='native']):not([data-mode='basic'])) {
+/* Hardware adapters default to 1:1 IBM BIOS bitmap fonts; virtual screen scaling locks glyphs to exact map pixels */
+:where(.app-shell:not([data-display='svga']):not([data-display='native']):not([data-mode='basic'])) {
   font-family: 'IBM VGA 8x16', ui-monospace, monospace;
   --ui-font-size: 16px;
   --ui-line-height: 20px;
@@ -330,7 +312,7 @@ input[type='search']::-webkit-search-results-decoration {
 
 .app-shell:is([data-display='vga'], [data-display='svga'])[data-mode='arcinfo'] .props-group {
   background: #000000;
-  border: 1px solid #00aaaa;
+  border: var(--px) solid #00aaaa;
   box-shadow: none;
 }
 
@@ -966,6 +948,7 @@ input[type='search']::-webkit-search-results-decoration {
   --bevel-light: #55ffff;
   --bevel-dark: #ff55ff;
   --bevel-mid: #55ffff;
+  --border: #55ffff;
   --text: #ffffff;
   --text-muted: #55ffff;
 }
@@ -1171,9 +1154,14 @@ input[type='search']::-webkit-search-results-decoration {
 
 /* Nearest-neighbor pixelated display on retro hardware or non-native resolutions; smooth compositing only when both adapter & resolution are NATIVE */
 .app-shell:not([data-display='native']) .maplibregl-canvas,
-.app-shell:not([data-resolution='native']) .maplibregl-canvas {
+.app-shell:not([data-resolution='native']) .maplibregl-canvas,
+.app-shell[data-virtual-res='1'] :is(canvas, svg, img) {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
+}
+
+.app-shell[data-virtual-res='1'] {
+  image-rendering: pixelated;
 }
 
 .app-shell[data-display='native'][data-resolution='native'] .crisp-labels-overlay,
@@ -1217,25 +1205,27 @@ input[type='search']::-webkit-search-results-decoration {
 /* Classic 90s 3D bevel helpers */
 .vga-window {
   background: var(--surface);
-  border-top: 2px solid var(--bevel-light);
-  border-left: 2px solid var(--bevel-light);
-  border-right: 2px solid var(--bevel-dark);
-  border-bottom: 2px solid var(--bevel-dark);
+  border-top: var(--px) solid var(--bevel-light);
+  border-left: var(--px) solid var(--bevel-light);
+  border-right: var(--px) solid var(--bevel-dark);
+  border-bottom: var(--px) solid var(--bevel-dark);
   box-shadow: var(--shadow);
 }
 
 .vga-inset {
   background: var(--surface-muted);
-  border-top: 2px solid var(--bevel-dark);
-  border-left: 2px solid var(--bevel-dark);
-  border-right: 2px solid var(--bevel-light);
-  border-bottom: 2px solid var(--bevel-light);
+  border-top: var(--px) solid var(--bevel-dark);
+  border-left: var(--px) solid var(--bevel-dark);
+  border-right: var(--px) solid var(--bevel-light);
+  border-bottom: var(--px) solid var(--bevel-light);
 }
 
 .app-shell {
   position: relative;
   width: 100%;
   height: 100%;
+  overflow: hidden;
+  background: var(--surface-solid);
 }
 
 .map-container {
@@ -1493,7 +1483,7 @@ input[type='search']::-webkit-search-results-decoration {
   bottom: 0;
   width: max-content;
   min-inline-size: 212px;
-  max-inline-size: calc(100vw - 72px);
+  max-inline-size: calc(var(--vp-w, 100vw) - 72px);
   background: var(--surface);
   color: var(--text);
   border-top: var(--px) solid var(--bevel-light);
@@ -1783,7 +1773,7 @@ input[type='search']::-webkit-search-results-decoration {
   position: absolute;
   top: 10px;
   left: 10px;
-  width: min(450px, calc(100vw - 20px));
+  width: min(450px, calc(var(--vp-w, 100vw) - 20px));
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -1949,6 +1939,7 @@ input[type='search']::-webkit-search-results-decoration {
   color: var(--text);
   font-family: inherit;
   font-size: var(--ui-font-size);
+  line-height: 1;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0px;
@@ -1994,7 +1985,7 @@ input[type='search']::-webkit-search-results-decoration {
 .floating-panel {
   position: relative;
   width: 100%;
-  max-height: calc(100dvh - 96px);
+  max-height: calc(var(--vp-h, 100dvh) - 96px);
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -2096,10 +2087,6 @@ input[type='search']::-webkit-search-results-decoration {
   gap: 4px;
 }
 
-.adapter-tabs .mode-tab {
-  padding: 0 6px;
-}
-
 .mode-tab {
   display: flex;
   align-items: center;
@@ -2116,7 +2103,7 @@ input[type='search']::-webkit-search-results-decoration {
   color: var(--text);
   font-family: inherit;
   font-size: var(--ui-font-size);
-  line-height: 1.15;
+  line-height: 1;
   font-weight: 700;
   text-transform: uppercase;
   text-align: center;
@@ -2152,7 +2139,7 @@ input[type='search']::-webkit-search-results-decoration {
   position: relative;
   flex: none;
   margin-top: 2px;
-  padding: 5px 12px 6px;
+  padding: 5px 10px 5px;
   background: var(--surface-muted);
   color: var(--text-muted);
   border-top: var(--px) solid var(--bevel-light);
@@ -2161,7 +2148,7 @@ input[type='search']::-webkit-search-results-decoration {
   border-bottom: none;
   font-family: inherit;
   font-size: var(--ui-font-size);
-  line-height: 1.1;
+  line-height: 1;
   cursor: pointer;
 }
 
@@ -2209,8 +2196,8 @@ input[type='search']::-webkit-search-results-decoration {
 .props-tab[aria-selected='true']::before {
   content: '';
   position: absolute;
-  inset: -2px calc(var(--px) * -1) auto calc(var(--px) * -1);
-  height: 2px;
+  inset: calc(var(--px) * -1) calc(var(--px) * -1) auto calc(var(--px) * -1);
+  height: var(--px);
   border-top: var(--px) solid var(--bevel-light);
   border-left: var(--px) solid var(--bevel-light);
   border-right: var(--px) solid var(--bevel-dark);
@@ -2223,8 +2210,8 @@ input[type='search']::-webkit-search-results-decoration {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: -2px;
-  height: 3px;
+  bottom: calc(var(--px) * -1);
+  height: calc(var(--px) * 2);
   background: var(--surface);
   pointer-events: none;
 }
@@ -2257,18 +2244,25 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .props-group {
+  position: relative;
   margin: 0;
-  padding: 10px 8px 8px;
-  border: var(--px) solid var(--bevel-dark);
-  box-shadow: inset var(--px) var(--px) 0 var(--bevel-light);
+  padding: 8px 8px 8px;
+  border: var(--px) solid var(--border);
+  box-shadow: none;
   background: var(--surface);
 }
 
 .props-legend {
-  padding: 0 5px;
+  position: relative;
+  z-index: 1;
+  margin: 0 0 0 6px;
+  padding: 1px 5px;
   font-size: var(--ui-font-size);
+  line-height: 1;
+  background: var(--surface);
   color: var(--text);
   text-transform: none;
+  white-space: nowrap;
 }
 
 .props-checks {
@@ -2278,14 +2272,14 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .vintage-check {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
   cursor: pointer;
   user-select: none;
   color: var(--text);
   font-size: var(--ui-font-size);
-  line-height: 1.2;
+  line-height: 1;
 }
 
 .vintage-check input {
@@ -2340,19 +2334,29 @@ input[type='search']::-webkit-search-results-decoration {
   text-transform: none;
 }
 
-/* Global CRT scanline overlay (skipped when WebGL retro shader already renders framebuffer scanlines) */
-.app-shell[data-scanlines='1']:not(:has(.hw-quantizer-overlay))::after {
+/* Unified full-screen CRT scanline overlay (covers both map and HUD on the same raster grid) */
+.app-shell[data-scanlines='1']::after {
   content: '';
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 48;
+  z-index: 98;
   background: repeating-linear-gradient(
     to bottom,
     rgba(0, 0, 0, 0) 0px,
     rgba(0, 0, 0, 0) 2px,
     rgba(0, 0, 0, 0.16) 2px,
     rgba(0, 0, 0, 0.16) 3px
+  );
+}
+
+.app-shell[data-virtual-res='1'][data-scanlines='1']::after {
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 1px,
+    rgba(0, 0, 0, 0.2) 1px,
+    rgba(0, 0, 0, 0.2) 2px
   );
 }
 
@@ -2432,13 +2436,13 @@ input[type='search']::-webkit-search-results-decoration {
   top: max(10px, env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
-  width: min(460px, calc(100vw - 20px));
+  width: min(460px, calc(var(--vp-w, 100vw) - 20px));
   background: var(--accent);
   color: var(--on-accent);
-  border-top: 2px solid var(--bevel-light);
-  border-left: 2px solid var(--bevel-light);
-  border-right: 2px solid var(--bevel-dark);
-  border-bottom: 2px solid var(--bevel-dark);
+  border-top: var(--px) solid var(--bevel-light);
+  border-left: var(--px) solid var(--bevel-light);
+  border-right: var(--px) solid var(--bevel-dark);
+  border-bottom: var(--px) solid var(--bevel-dark);
   padding: 10px 12px;
   box-shadow: var(--shadow);
   z-index: 30;
@@ -2475,7 +2479,7 @@ input[type='search']::-webkit-search-results-decoration {
   left: 0;
   bottom: 0;
   width: 360px;
-  max-width: calc(100vw - 16px);
+  max-width: calc(var(--vp-w, 100vw) - 16px);
   background: var(--surface);
   border-right: var(--px) solid var(--bevel-dark);
   box-shadow: var(--shadow);
@@ -2984,7 +2988,7 @@ input[type='search']::-webkit-search-results-decoration {
 @media (max-width: 640px) {
   .top-controls {
     left: 8px;
-    width: calc(100vw - 16px);
+    width: calc(var(--vp-w, 100vw) - 16px);
   }
 
   .vga-status-hide-sm {
@@ -3588,10 +3592,10 @@ input[type='search']::-webkit-search-results-decoration {
   )
   .props-group {
   background: transparent;
-  border: 1px solid #808080;
+  border: var(--px) solid #808080;
   box-shadow:
-    inset 1px 1px 0 #ffffff,
-    1px 1px 0 #ffffff;
+    inset var(--px) var(--px) 0 #ffffff,
+    var(--px) var(--px) 0 #ffffff;
 }
 
 .app-shell:is([data-display='vga'], [data-display='svga']):is(
@@ -3608,6 +3612,7 @@ input[type='search']::-webkit-search-results-decoration {
   .props-legend {
   background: #c0c0c0;
   color: #000000;
+  padding: 2px 5px;
 }
 
 .app-shell:is([data-display='vga'], [data-display='svga']):is(
@@ -3893,8 +3898,13 @@ input[type='search']::-webkit-search-results-decoration {
 .app-shell[data-display='mac1bit'] .props-sheet-frame,
 .app-shell[data-display='mac1bit'] .props-group {
   background: #ffffff;
-  border: 1px solid #000000;
+  border: var(--px) solid #000000;
   box-shadow: none;
+}
+
+.app-shell[data-display='mac1bit'] .props-legend {
+  background: #ffffff;
+  color: #000000;
 }
 
 .app-shell[data-display='mac1bit'] :is(.btn, .mode-tab, .icon-btn:not(.win95-caption-btn)) {
@@ -3957,7 +3967,7 @@ input[type='search']::-webkit-search-results-decoration {
 .app-shell[data-display='ega'] .props-sheet-frame,
 .app-shell[data-display='ega'] .props-group {
   background: #0000aa;
-  border: 2px solid #55ffff;
+  border: var(--px) solid #55ffff;
   box-shadow: none;
 }
 
@@ -4254,7 +4264,7 @@ input[type='search']::-webkit-search-results-decoration {
   top: max(10px, env(safe-area-inset-top));
   right: 10px;
   z-index: 4;
-  max-width: calc(100vw - 472px);
+  max-width: calc(var(--vp-w, 100vw) - 472px);
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -4875,7 +4885,7 @@ input[type='search']::-webkit-search-results-decoration {
   left: 50%;
   bottom: max(42px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
-  width: min(440px, calc(100vw - 20px));
+  width: min(440px, calc(var(--vp-w, 100vw) - 20px));
   z-index: 26;
   background: var(--surface);
   color: var(--text);
@@ -5043,7 +5053,7 @@ input[type='search']::-webkit-search-results-decoration {
   .arc-prompt {
     top: 58px;
     right: 10px;
-    max-width: calc(100vw - 20px);
+    max-width: calc(var(--vp-w, 100vw) - 20px);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -5107,7 +5117,7 @@ input[type='search']::-webkit-search-results-decoration {
   .chart-bar {
     bottom: 24px;
     left: 8px;
-    max-width: calc(100vw - 72px);
+    max-width: calc(var(--vp-w, 100vw) - 72px);
     flex-wrap: nowrap;
     overflow: hidden;
     white-space: nowrap;
@@ -5180,9 +5190,9 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .poster-modal {
-  width: min(470px, calc(100vw - 24px));
-  max-height: calc(100vh - 24px);
-  max-height: calc(100dvh - 24px);
+  width: min(470px, calc(var(--vp-w, 100vw) - 24px));
+  max-height: calc(var(--vp-h, 100vh) - 24px);
+  max-height: calc(var(--vp-h, 100dvh) - 24px);
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -5344,8 +5354,8 @@ input[type='search']::-webkit-search-results-decoration {
 
 @media (max-width: 640px) {
   .poster-modal {
-    width: calc(100vw - 16px);
-    max-height: calc(100dvh - 16px);
+    width: calc(var(--vp-w, 100vw) - 16px);
+    max-height: calc(var(--vp-h, 100dvh) - 16px);
   }
   .poster-btn-row {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -5353,4 +5363,444 @@ input[type='search']::-webkit-search-results-decoration {
   .poster-input {
     font-size: 16px;
   }
+}
+
+/* ==========================================================================
+   Unified Virtual Screen Resolution Tiers
+   The entire .app-shell (map + HUD) renders at exact virtual pixels and scales
+   uniformly to fill the browser viewport so every border, icon, glyph, and
+   map pixel shares one hardware pixel grid.
+   ========================================================================== */
+
+/* Authentic 1:1 8x14 BIOS ROM cell size on compact virtual screens (640x350 & 640x480) */
+.app-shell[data-vp-tier='compact']:not([data-display='svga']):not([data-display='native']):not([data-mode='basic']) {
+  font-family: 'IBM EGA 8x14', ui-monospace, monospace;
+  --ui-font-size: 14px;
+  --ui-line-height: 16px;
+}
+
+/* Square retro pixel scrollbars on non-native displays (replaces rounded OS overlay pills) */
+.app-shell:not([data-display='native']) ::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+.app-shell:not([data-display='native']) ::-webkit-scrollbar-track {
+  background: var(--surface-muted);
+  border-left: var(--px) solid var(--border);
+}
+
+.app-shell:not([data-display='native']) ::-webkit-scrollbar-thumb {
+  background: var(--surface);
+  border-top: var(--px) solid var(--bevel-light);
+  border-left: var(--px) solid var(--bevel-light);
+  border-right: var(--px) solid var(--bevel-dark);
+  border-bottom: var(--px) solid var(--bevel-dark);
+  border-radius: 0;
+}
+
+.app-shell:is([data-display='mono'], [data-display='amber'], [data-display='plasma'], [data-display='cga'], [data-display='cgarg'], [data-display='zxclash'], [data-display='vfd'], [data-display='xyvector']) ::-webkit-scrollbar-thumb {
+  background: var(--accent);
+}
+
+.app-shell[data-vp-tier='tiny']:not([data-display='native']) ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+/* Compact virtual screens (640x350, 640x480, narrow virtual windows) */
+.app-shell[data-vp-tier='compact'] {
+  --ui-font-size: 14px;
+  --ui-line-height: 16px;
+}
+
+.app-shell[data-vp-tier='compact'][data-display='native'] {
+  --ui-font-size: 12px;
+  --ui-line-height: 15px;
+}
+
+.app-shell[data-vp-tier='compact'] .top-controls {
+  top: 6px;
+  left: 6px;
+  width: min(340px, calc(var(--vp-w, 100vw) - 12px));
+  gap: 4px;
+}
+
+.app-shell[data-vp-tier='compact'] .search-bar {
+  padding: 2px;
+  gap: 2px;
+}
+
+.app-shell[data-vp-tier='compact'] .search-input {
+  height: 24px;
+  padding: 1px 5px;
+}
+
+.app-shell[data-vp-tier='compact'] .icon-btn {
+  width: 24px;
+  height: 24px;
+}
+
+.app-shell[data-vp-tier='compact'] .win95-caption-btn {
+  width: 18px;
+  height: 18px;
+}
+
+.app-shell[data-vp-tier='compact'] .btn {
+  height: 24px;
+  padding: 0 7px;
+  gap: 4px;
+}
+
+.app-shell[data-vp-tier='compact'] .btn-sm {
+  height: 22px;
+  padding: 0 6px;
+}
+
+.app-shell[data-vp-tier='compact'] .drawer {
+  width: min(304px, calc(var(--vp-w, 100vw) - 8px));
+  max-width: calc(var(--vp-w, 100vw) - 8px);
+}
+
+.app-shell[data-vp-tier='compact'] .drawer-header {
+  padding: 4px 6px;
+}
+
+.app-shell[data-vp-tier='compact'] .props-tab-strip {
+  padding: 5px 6px 0;
+  gap: 2px;
+}
+
+.app-shell[data-vp-tier='compact'] .props-tab {
+  padding: 3px 8px 4px;
+}
+
+.app-shell[data-vp-tier='compact'] .props-sheet-frame {
+  margin: 0 5px;
+}
+
+.app-shell[data-vp-tier='compact'] .props-sheet-body,
+.app-shell[data-vp-tier='compact'] .drawer-body.props-sheet-body {
+  padding: 6px;
+  gap: 6px;
+}
+
+.app-shell[data-vp-tier='compact'] .props-group {
+  padding: 6px 6px 6px;
+}
+
+.app-shell[data-vp-tier='compact'] .props-legend {
+  margin-left: 5px;
+  padding: 1px 4px;
+}
+
+.app-shell[data-vp-tier='compact'] .mode-tab {
+  min-height: 22px;
+  padding: 3px 4px;
+}
+
+.app-shell[data-vp-tier='compact'] .props-checks {
+  gap: 5px;
+}
+
+.app-shell[data-vp-tier='compact'] .vintage-check {
+  gap: 6px;
+}
+
+.app-shell[data-vp-tier='compact'] .vintage-check-box {
+  width: 12px;
+  height: 12px;
+}
+
+.app-shell[data-vp-tier='compact'] .props-footer {
+  padding: 5px 6px 6px;
+  gap: 4px;
+}
+
+.app-shell[data-vp-tier='compact'] .props-ok-btn,
+.app-shell[data-vp-tier='compact'] .props-cancel-btn {
+  min-width: 56px;
+}
+
+.app-shell[data-vp-tier='compact'] .floating-panel {
+  max-height: calc(var(--vp-h, 100dvh) - 44px);
+}
+
+.app-shell[data-vp-tier='compact'] .panel-header {
+  padding: 4px 6px;
+}
+
+.app-shell[data-vp-tier='compact'] .panel-body {
+  padding: 6px;
+  gap: 6px;
+}
+
+.app-shell[data-vp-tier='compact'] .map-bottom-right-controls {
+  right: 6px;
+  bottom: 20px;
+  gap: 4px;
+}
+
+.app-shell[data-vp-tier='compact'] .compass-rose-btn,
+.app-shell[data-vp-tier='compact'] .pixel-zoom-btn {
+  min-inline-size: 28px;
+  min-block-size: 26px;
+}
+
+.app-shell[data-vp-tier='compact'] .ws-ribbon {
+  top: 38px;
+  left: 6px;
+  right: 6px;
+  max-width: none;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.app-shell[data-vp-tier='compact'] .ws-ribbon::-webkit-scrollbar {
+  display: none;
+}
+
+.app-shell[data-vp-tier='compact'] .ws-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.app-shell[data-vp-tier='compact'] .ws-sidebar {
+  top: 72px;
+  right: 6px;
+}
+
+.app-shell[data-vp-tier='compact'] .osm-attribution {
+  font-size: var(--ui-font-size);
+  bottom: 3px;
+  right: 6px;
+}
+
+.app-shell[data-vp-tier='compact'] .libleft {
+  left: 6px;
+  bottom: 6px;
+  gap: 2px;
+}
+
+.app-shell[data-vp-tier='compact'] .poster-modal {
+  width: min(380px, calc(var(--vp-w, 100vw) - 12px));
+  max-height: calc(var(--vp-h, 100dvh) - 12px);
+}
+
+/* Tiny 320x200 virtual screens (authentic 40x25 CGA / MCGA pixel density) */
+.app-shell[data-vp-tier='tiny'] {
+  --ui-font-size: 8px;
+  --ui-line-height: 10px;
+}
+
+.app-shell[data-vp-tier='tiny'] .top-controls {
+  top: 4px;
+  left: 4px;
+  width: min(210px, calc(var(--vp-w, 100vw) - 8px));
+  gap: 3px;
+}
+
+.app-shell[data-vp-tier='tiny'] .search-bar {
+  padding: 2px;
+  gap: 2px;
+}
+
+.app-shell[data-vp-tier='tiny'] .search-input {
+  height: 16px;
+  padding: 1px 3px;
+}
+
+.app-shell[data-vp-tier='tiny'] .icon-btn {
+  width: 16px;
+  height: 16px;
+}
+
+.app-shell[data-vp-tier='tiny'] .win95-caption-btn {
+  width: 13px;
+  height: 13px;
+}
+
+.app-shell[data-vp-tier='tiny'] .icon-btn svg,
+.app-shell[data-vp-tier='tiny'] .brand-mark svg,
+.app-shell[data-vp-tier='tiny'] .btn svg {
+  width: 10px;
+  height: 10px;
+}
+
+.app-shell[data-vp-tier='tiny'] .btn {
+  height: 16px;
+  padding: 0 4px;
+  gap: 3px;
+}
+
+.app-shell[data-vp-tier='tiny'] .btn-sm {
+  height: 15px;
+  padding: 0 4px;
+}
+
+.app-shell[data-vp-tier='tiny'] .drawer {
+  width: min(230px, calc(var(--vp-w, 100vw) - 4px));
+  max-width: calc(var(--vp-w, 100vw) - 4px);
+  box-shadow: 2px 2px 0 var(--bevel-dark);
+}
+
+.app-shell[data-vp-tier='tiny'] .drawer-header {
+  padding: 2px 4px;
+}
+
+.app-shell[data-vp-tier='tiny'] .brand-mark {
+  gap: 4px;
+}
+
+.app-shell[data-vp-tier='tiny'] .props-tab-strip {
+  padding: 3px 4px 0;
+  gap: 1px;
+}
+
+.app-shell[data-vp-tier='tiny'] .props-tab {
+  padding: 2px 5px 2px;
+}
+
+.app-shell[data-vp-tier='tiny'] .props-sheet-frame {
+  margin: 0 3px;
+}
+
+.app-shell[data-vp-tier='tiny'] .props-sheet-body,
+.app-shell[data-vp-tier='tiny'] .drawer-body.props-sheet-body {
+  padding: 4px;
+  gap: 4px;
+}
+
+.app-shell[data-vp-tier='tiny'] .props-group {
+  padding: 4px 4px 4px;
+}
+
+.app-shell[data-vp-tier='tiny'] .props-legend {
+  margin-left: 4px;
+  padding: 1px 3px;
+}
+
+.app-shell[data-vp-tier='tiny'] .adapter-tabs,
+.app-shell[data-vp-tier='tiny'] .pill-group,
+.app-shell[data-vp-tier='tiny'] .mode-tabs {
+  gap: 2px;
+}
+
+.app-shell[data-vp-tier='tiny'] .mode-tab {
+  min-height: 14px;
+  padding: 2px 2px;
+}
+
+.app-shell[data-vp-tier='tiny'] .props-checks {
+  gap: 3px;
+}
+
+.app-shell[data-vp-tier='tiny'] .vintage-check {
+  gap: 4px;
+}
+
+.app-shell[data-vp-tier='tiny'] .vintage-check-box {
+  width: 9px;
+  height: 9px;
+}
+
+.app-shell[data-vp-tier='tiny'] .vintage-check input:checked + .vintage-check-box::after {
+  width: 4px;
+  height: 2px;
+  border-left-width: 1px;
+  border-bottom-width: 1px;
+}
+
+.app-shell[data-vp-tier='tiny'] .props-footer {
+  padding: 3px 4px 4px;
+  gap: 3px;
+}
+
+.app-shell[data-vp-tier='tiny'] .props-ok-btn,
+.app-shell[data-vp-tier='tiny'] .props-cancel-btn {
+  min-width: 38px;
+}
+
+.app-shell[data-vp-tier='tiny'] .floating-panel {
+  max-height: calc(var(--vp-h, 100dvh) - 28px);
+}
+
+.app-shell[data-vp-tier='tiny'] .panel-header {
+  padding: 2px 4px;
+}
+
+.app-shell[data-vp-tier='tiny'] .panel-header .icon-btn {
+  width: 14px;
+  height: 14px;
+}
+
+.app-shell[data-vp-tier='tiny'] .panel-body {
+  padding: 4px;
+  gap: 4px;
+}
+
+.app-shell[data-vp-tier='tiny'] .map-bottom-right-controls {
+  right: 4px;
+  bottom: 12px;
+  gap: 3px;
+}
+
+.app-shell[data-vp-tier='tiny'] .compass-rose-btn,
+.app-shell[data-vp-tier='tiny'] .pixel-zoom-btn {
+  min-inline-size: 20px;
+  min-block-size: 20px;
+}
+
+.app-shell[data-vp-tier='tiny'] .compass-rose-btn svg,
+.app-shell[data-vp-tier='tiny'] .pixel-zoom-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.app-shell[data-vp-tier='tiny'] .ws-ribbon {
+  top: 24px;
+  left: 4px;
+  right: 4px;
+  max-width: none;
+  padding: 2px;
+  gap: 2px;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.app-shell[data-vp-tier='tiny'] .ws-btn {
+  padding: 1px 4px;
+  font-size: 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.app-shell[data-vp-tier='tiny'] .osm-attribution {
+  font-size: 7px;
+  bottom: 1px;
+  right: 3px;
+}
+
+.app-shell[data-vp-tier='tiny'] .libleft {
+  left: 3px;
+  bottom: 3px;
+  gap: 1px;
+}
+
+.app-shell[data-vp-tier='tiny'] .measure-panel {
+  left: 4px;
+  right: 28px;
+  width: auto;
+  transform: none;
+  bottom: 12px;
+  padding: 3px 4px;
+}
+
+.app-shell[data-vp-tier='tiny'] .poster-modal {
+  width: calc(var(--vp-w, 100vw) - 8px);
+  max-height: calc(var(--vp-h, 100dvh) - 8px);
 }

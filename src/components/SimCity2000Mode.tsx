@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type maplibregl from 'maplibre-gl';
-import { getFramebufferMetrics } from '../lib/mapStyles';
+import { getFramebufferMetrics, getVirtualScreenMetrics } from '../lib/mapStyles';
 import type { DisplayMode, ResolutionMode } from '../types/map';
 import { TouchGamePad } from './TouchGamePad';
 import { slopeDegreesToCalTopoRgba } from '../lib/elevation';
@@ -408,18 +408,24 @@ export function SimCity2000Mode({
     const rect = canvas.getBoundingClientRect();
     const w = Math.max(320, Math.round(rect.width));
     const h = Math.max(240, Math.round(rect.height));
-    const metrics = getFramebufferMetrics(resolutionMode, w, h);
-    if (canvas.width !== metrics.cols || canvas.height !== metrics.rows) {
-      canvas.width = metrics.cols;
-      canvas.height = metrics.rows;
+    const isNativeRes = resolutionMode === 'native';
+    const target = isNativeRes
+      ? getFramebufferMetrics('native', w, h)
+      : (() => {
+          const vs = getVirtualScreenMetrics(resolutionMode, w, h);
+          return { cols: vs.width, rows: vs.height, isNative: false };
+        })();
+    if (canvas.width !== target.cols || canvas.height !== target.rows) {
+      canvas.width = target.cols;
+      canvas.height = target.rows;
     }
-    canvas.style.imageRendering = metrics.isNative ? 'auto' : 'pixelated';
+    canvas.style.imageRendering = target.isNative ? 'auto' : 'pixelated';
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.save();
-    ctx.imageSmoothingEnabled = metrics.isNative;
-    ctx.scale(metrics.cols / w, metrics.rows / h);
+    ctx.imageSmoothingEnabled = target.isNative;
+    ctx.scale(target.cols / w, target.rows / h);
 
     // Classic SC2K midnight blue-black void backdrop
     ctx.fillStyle = '#182430';

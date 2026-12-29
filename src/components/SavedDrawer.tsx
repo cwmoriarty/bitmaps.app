@@ -564,10 +564,10 @@ export function SavedDrawer({
 
                 <fieldset className="props-group">
                   <legend className="props-legend">Tools</legend>
-                  <div className="action-row">
+                  <div className="adapter-tabs">
                     <button
                       type="button"
-                      className="btn btn-sm"
+                      className="mode-tab"
                       onClick={() => {
                         onClose();
                         window.requestAnimationFrame(onExportPoster);
@@ -578,7 +578,7 @@ export function SavedDrawer({
                     {!isSimOrGame && (
                       <button
                         type="button"
-                        className="btn btn-sm"
+                        className="mode-tab"
                         onClick={() => {
                           onClose();
                           onToggleMeasure();
@@ -587,7 +587,7 @@ export function SavedDrawer({
                         Measure / GPX
                       </button>
                     )}
-                    <button type="button" className="btn btn-sm" onClick={onCopyLink}>
+                    <button type="button" className="mode-tab" onClick={onCopyLink}>
                       Copy Link
                     </button>
                   </div>
@@ -696,10 +696,10 @@ export function SavedDrawer({
               <>
                 <fieldset className="props-group">
                   <legend className="props-legend">Tools</legend>
-                  <div className="action-row">
+                  <div className="adapter-tabs">
                     <button
                       type="button"
-                      className="btn btn-sm"
+                      className="mode-tab"
                       onClick={() => {
                         onClose();
                         window.requestAnimationFrame(onExportPng);
@@ -709,7 +709,7 @@ export function SavedDrawer({
                     </button>
                     <button
                       type="button"
-                      className="btn btn-sm"
+                      className="mode-tab"
                       onClick={() => {
                         onClose();
                         window.requestAnimationFrame(onExportPoster);
@@ -719,7 +719,7 @@ export function SavedDrawer({
                     </button>
                     <button
                       type="button"
-                      className="btn btn-sm"
+                      className="mode-tab"
                       onClick={() => {
                         onClose();
                         onToggleMeasure();
@@ -727,7 +727,7 @@ export function SavedDrawer({
                     >
                       Measure / GPX
                     </button>
-                    <button type="button" className="btn btn-sm" onClick={onCopyLink}>
+                    <button type="button" className="mode-tab" onClick={onCopyLink}>
                       Copy Link
                     </button>
                   </div>

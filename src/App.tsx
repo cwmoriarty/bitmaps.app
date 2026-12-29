@@ -11,6 +11,7 @@ import { PlaceSheet } from './components/PlaceSheet';
 import { SavedDrawer, type SettingsSnapshot } from './components/SavedDrawer';
 import { SearchBar } from './components/SearchBar';
 import { copyCurrentShareUrl, exportViewportPng } from './lib/exportMap';
+import { getVirtualScreenMetrics } from './lib/mapStyles';
 
 const PosterStudioModal = lazy(() =>
   import('./components/PosterStudioModal').then((m) => ({
@@ -285,6 +286,16 @@ export function App() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [posterOpen, setPosterOpen] = useState(false);
+  const [windowSize, setWindowSize] = useState<{ w: number; h: number }>(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    h: typeof window !== 'undefined' ? window.innerHeight : 800,
+  }));
+
+  useEffect(() => {
+    const onResize = () => setWindowSize({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const [selectedPlace, setSelectedPlace] = useState<Place | null>(initialUrl.initialPlace);
   const [measureOpen, setMeasureOpen] = useState(false);
   const [measurePoints, setMeasurePoints] = useState<Array<LngLat & { elevM?: number }>>([]);
@@ -1043,13 +1054,39 @@ export function App() {
     : resolutionMode;
   const effectiveAnsiMode = isDraftingPreset(stylePreset) ? false : ansiMode;
 
+  const virtualScreen = isWorldSimActive
+    ? { width: windowSize.w, height: windowSize.h, scaleX: 1, scaleY: 1, isVirtual: false }
+    : getVirtualScreenMetrics(effectiveResolutionMode, windowSize.w, windowSize.h);
+  const vpTier =
+    virtualScreen.isVirtual && (virtualScreen.height <= 260 || virtualScreen.scaleX >= 3)
+      ? 'tiny'
+      : virtualScreen.isVirtual && (virtualScreen.width <= 760 || virtualScreen.height <= 480)
+        ? 'compact'
+        : 'full';
+  const appShellStyle: React.CSSProperties = virtualScreen.isVirtual
+    ? ({
+        width: `${virtualScreen.width}px`,
+        height: `${virtualScreen.height}px`,
+        transform: `scale(${virtualScreen.scaleX}, ${virtualScreen.scaleY})`,
+        transformOrigin: '0 0',
+        '--vp-w': `${virtualScreen.width}px`,
+        '--vp-h': `${virtualScreen.height}px`,
+      } as React.CSSProperties)
+    : ({
+        '--vp-w': '100vw',
+        '--vp-h': '100dvh',
+      } as React.CSSProperties);
+
   return (
     <div
       className="app-shell"
       data-mode={stylePreset}
       data-display={effectiveDisplayMode}
       data-resolution={effectiveResolutionMode}
+      data-virtual-res={virtualScreen.isVirtual ? '1' : '0'}
+      data-vp-tier={vpTier}
       data-scanlines={crtScanlines ? '1' : '0'}
+      style={appShellStyle}
     >
       <MapView
         stylePreset={stylePreset}

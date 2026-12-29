@@ -323,8 +323,9 @@ export function captureViewportSnapshotCanvas(
   const root = document.querySelector('.app-shell') as HTMLElement | null;
   if (!root) return null;
 
-  const vw = Math.max(320, Math.round(root.clientWidth || window.innerWidth));
-  const vh = Math.max(240, Math.round(root.clientHeight || window.innerHeight));
+  const rootRect = root.getBoundingClientRect();
+  const vw = Math.max(320, Math.round(rootRect.width || window.innerWidth));
+  const vh = Math.max(240, Math.round(rootRect.height || window.innerHeight));
   const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
   let outW = Math.round(vw * dpr);
   let outH = Math.round(vh * dpr);
@@ -373,8 +374,9 @@ export function exportViewportPng(
   const root = document.querySelector('.app-shell') as HTMLElement | null;
   if (!root) return false;
 
-  const vw = Math.round(root.clientWidth || window.innerWidth);
-  const vh = Math.round(root.clientHeight || window.innerHeight);
+  const rootRect = root.getBoundingClientRect();
+  const vw = Math.round(rootRect.width || window.innerWidth);
+  const vh = Math.round(rootRect.height || window.innerHeight);
   const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
 
   const out = document.createElement('canvas');

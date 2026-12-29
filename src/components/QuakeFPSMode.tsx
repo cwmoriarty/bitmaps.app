@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { getFramebufferMetrics } from '../lib/mapStyles';
+import { getFramebufferMetrics, getVirtualScreenMetrics } from '../lib/mapStyles';
 import { TouchGamePad } from './TouchGamePad';
 import {
   extractOsmWorld,
@@ -1541,10 +1541,17 @@ export function QuakeFPSMode({
 
       const hostW = cachedHostW;
       const hostH = cachedHostH;
-      const metrics = getFramebufferMetrics(resolutionModeRef.current, hostW, hostH);
-      const targetW = metrics.cols;
-      const targetH = metrics.rows;
-      const imgRend = metrics.isNative ? 'auto' : 'pixelated';
+      const activeRes = resolutionModeRef.current;
+      const isNativeRes = activeRes === 'native';
+      const target = isNativeRes
+        ? getFramebufferMetrics('native', hostW, hostH)
+        : (() => {
+            const vs = getVirtualScreenMetrics(activeRes, hostW, hostH);
+            return { cols: vs.width, rows: vs.height, isNative: false };
+          })();
+      const targetW = target.cols;
+      const targetH = target.rows;
+      const imgRend = target.isNative ? 'auto' : 'pixelated';
       if (imgRend !== lastImgRendering) {
         glCanvas.style.imageRendering = imgRend;
         lastImgRendering = imgRend;

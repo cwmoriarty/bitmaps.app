@@ -1369,6 +1369,30 @@ export function MapView({
     );
   }, [stylePreset, displayMode, resolutionMode, colorScheme, pmtilesUrl]);
 
+  // Keep MapLibre canvas dimensions synchronized whenever the unified virtual screen resizes
+  useEffect(() => {
+    const map = mapRef.current;
+    const host = containerRef.current;
+    if (!map || !host) return;
+    const syncSize = () => {
+      const w = host.clientWidth;
+      const h = host.clientHeight;
+      if (!w || !h) return;
+      const metrics = getFramebufferMetrics(resolutionMode, w, h);
+      if (Math.abs(map.getPixelRatio() - metrics.pixelRatio) > 0.005) {
+        map.setPixelRatio(metrics.pixelRatio);
+      }
+      map.resize();
+    };
+    const raf = window.requestAnimationFrame(syncSize);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncSize) : null;
+    ro?.observe(host);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      ro?.disconnect();
+    };
+  }, [resolutionMode, stylePreset, displayMode, suspended]);
+
   // Update hard-pixel WebGL shader mode & native smooth interaction handlers
   const isNativeSmooth =
     displayMode === 'native' && resolutionMode === 'native' && !ansiMode && stylePreset !== 'basic';
@@ -1481,7 +1505,9 @@ export function MapView({
           const midX = (pts[0].x + pts[1].x) / 2;
           const midY = (pts[0].y + pts[1].y) / 2;
           const rect = host.getBoundingClientRect();
-          const around = map.unproject([midX - rect.left, midY - rect.top]);
+          const sx = rect.width / Math.max(1, host.clientWidth);
+          const sy = rect.height / Math.max(1, host.clientHeight);
+          const around = map.unproject([(midX - rect.left) / sx, (midY - rect.top) / sy]);
           const nextZ = Math.max(2, Math.min(19, Math.round((map.getZoom() + delta) * 2) / 2));
           pendingScanPlotRef.current = true;
           map.easeTo({ zoom: nextZ, around, duration: 0 });
@@ -1490,8 +1516,11 @@ export function MapView({
       }
 
       if (pointers.size !== 1 || !dragStart) return;
-      const rawDx = e.clientX - dragStart.x;
-      const rawDy = e.clientY - dragStart.y;
+      const rect = host.getBoundingClientRect();
+      const sx = rect.width / Math.max(1, host.clientWidth);
+      const sy = rect.height / Math.max(1, host.clientHeight);
+      const rawDx = (e.clientX - dragStart.x) / sx;
+      const rawDy = (e.clientY - dragStart.y) / sy;
 
       if (!dragging && Math.hypot(rawDx, rawDy) >= 4) {
         dragging = true;
@@ -1561,7 +1590,9 @@ export function MapView({
       if (nextZ === curZ) return;
 
       const rect = host.getBoundingClientRect();
-      const around = map.unproject([e.clientX - rect.left, e.clientY - rect.top]);
+      const sx = rect.width / Math.max(1, host.clientWidth);
+      const sy = rect.height / Math.max(1, host.clientHeight);
+      const around = map.unproject([(e.clientX - rect.left) / sx, (e.clientY - rect.top) / sy]);
       pendingScanPlotRef.current = true;
       map.easeTo({ zoom: nextZ, around, duration: 0 });
     };
@@ -1901,7 +1932,6 @@ export function MapView({
 
       const cols = Math.max(32, src.width);
       const rows = Math.max(24, src.height);
-      const cellPx = w / cols;
       const isNativeRes = metrics.isNative;
       const nativeDpr = isNativeRes ? getNativePixelRatio() : 1;
       const tickStep =
@@ -1909,7 +1939,7 @@ export function MapView({
           ? 0
           : isNativeRes
             ? Math.round(64 * nativeDpr)
-            : Math.max(8, Math.round(64 / Math.max(0.5, cellPx)));
+            : 32;
 
       hwCanvas.style.width = '100%';
       hwCanvas.style.height = '100%';
@@ -1922,7 +1952,7 @@ export function MapView({
         gpu.render(src, cols, rows, displayMode, lut, {
           tickStep,
           tickRgb,
-          scanlines: crtScanlines,
+          scanlines: false,
           beamY: -1,
           beamRgb,
         });
@@ -1943,7 +1973,7 @@ export function MapView({
         gpu.render(src, cols, rows, displayMode, lut, {
           tickStep,
           tickRgb,
-          scanlines: crtScanlines,
+          scanlines: false,
           beamY: showBeam ? y1 - 1 : -1,
           beamRgb,
           clipY0: y0,
@@ -2279,9 +2309,9 @@ export function MapView({
 
       const metrics = getFramebufferMetrics(resolutionMode, w, h);
       const isNativeRes = metrics.isNative;
-      // Use direct pixel-grid bitmap text whenever virtual pixels are >= 1.5 CSS px (320x200..800x600 on desktop),
-      // locking every glyph & crosshair to the exact map framebuffer lattice with zero coordinate drift.
-      const isLowResGrid = !isNativeRes && metrics.cellPx >= 1.5;
+      // In any virtual CRT resolution, stamp 1-bit bitmap labels directly onto the exact 1:1
+      // virtual screen pixel lattice (identical pixel grid to both the map and the HTML HUD).
+      const isLowResGrid = !isNativeRes && !isSmoothAntialiasedLabels;
       const stampScale = isNativeRes ? getNativePixelRatio() : 1;
       const cols = isLowResGrid
         ? metrics.cols
@@ -2331,13 +2361,17 @@ export function MapView({
         const u32 = cachedLowResU32;
         const haloAbgr = hexToAbgr32(haloColor);
 
+        const edgeX = Math.min(40, Math.round(w * 0.08));
+        const edgeTop = Math.min(46, Math.round(h * 0.14));
+        const edgeBot = Math.min(36, Math.round(h * 0.1));
+
         for (const item of sorted) {
           if (stylePreset === 'usgstopo' && item.kind !== 'station') continue;
           const upper = normalizeAsciiUpper(item.name);
           if (seen.has(upper)) continue;
 
           const pt = map.project(item.coords);
-          if (pt.x < 40 || pt.x > w - 40 || pt.y < 50 || pt.y > h - 40) continue;
+          if (pt.x < edgeX || pt.x > w - edgeX || pt.y < edgeTop || pt.y > h - edgeBot) continue;
 
           if (item.kind === 'station') {
             const nearSameHub = placedStations.some(
@@ -2683,30 +2717,14 @@ export function MapView({
       const h = host?.clientHeight ?? outCanvas.clientHeight;
       if (!w || !h || !src.width || !src.height) return null;
 
-      // Preserve exact 1:2 (8x16) IBM VGA character cell aspect ratio with zero horizontal stretching!
+      // Lock every 8x16 IBM VGA CP437 character cell 1:1 onto the exact unified virtual screen grid!
       let cols: number;
       let cellCssW: number;
-      if (resolutionMode === 'native' || resolutionMode === '1920x1080') {
-        if (w <= 1600) {
-          // Exact 1:1 native integer CSS pixels (8x16) -> zero fractional scaling shimmer
-          cellCssW = 8;
-          cols = Math.max(32, Math.ceil(w / 8));
-        } else {
-          cols = 200;
-          cellCssW = w / cols;
-        }
+      if (w <= 1600) {
+        cellCssW = 8;
+        cols = Math.max(32, Math.ceil(w / 8));
       } else {
-        const resCols: Record<string, number> = {
-          '320x200': 40,
-          '640x350': 80,
-          '640x480': 80,
-          '800x600': 100,
-          '1024x768': 128,
-          '1280x720': 150,
-        };
-        const targetCols = resCols[resolutionMode] ?? 80;
-        const maxLegibleCols = Math.max(36, Math.floor(w / 6));
-        cols = Math.min(targetCols, maxLegibleCols);
+        cols = 200;
         cellCssW = w / cols;
       }
       const cellCssH = cellCssW * 2;

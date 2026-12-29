@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getFramebufferMetrics, getVirtualScreenMetrics } from '../lib/mapStyles';
 import {
   CRT_RESOLUTIONS,
   DISPLAY_MODES,
@@ -70,5 +71,40 @@ describe('Map presets, slugs, and trademark hygiene', () => {
     for (const mode of DISPLAY_MODES) {
       expect(validRes.has(MAX_RESOLUTION_FOR_DISPLAY[mode])).toBe(true);
     }
+  });
+
+  it('computes unified virtual screen and framebuffer metrics for every resolution', () => {
+    const native = getVirtualScreenMetrics('native', 1440, 900);
+    expect(native).toEqual({ width: 1440, height: 900, scaleX: 1, scaleY: 1, isVirtual: false });
+
+    const cga = getVirtualScreenMetrics('320x200', 1440, 900);
+    expect(cga.isVirtual).toBe(true);
+    expect(cga.width).toBe(320);
+    expect(cga.height).toBe(200);
+    expect(cga.scaleX).toBeCloseTo(4.5, 4);
+    expect(cga.scaleY).toBeCloseTo(4.5, 4);
+
+    const ega = getVirtualScreenMetrics('640x350', 1440, 900);
+    expect(ega.isVirtual).toBe(true);
+    expect(ega.width).toBeGreaterThanOrEqual(580);
+    expect(ega.width).toBeLessThanOrEqual(620);
+    expect(ega.width * ega.scaleX).toBeCloseTo(1440, 3);
+    expect(ega.height * ega.scaleY).toBeCloseTo(900, 3);
+
+    const phone = getVirtualScreenMetrics('640x350', 390, 844);
+    expect(phone.isVirtual).toBe(true);
+    expect(phone.width).toBeGreaterThanOrEqual(320);
+    expect(phone.scaleX).toBeGreaterThanOrEqual(1);
+
+    const fbVirtual = getFramebufferMetrics('640x350', ega.width, ega.height);
+    expect(fbVirtual.isNative).toBe(false);
+    expect(fbVirtual.pixelRatio).toBe(1);
+    expect(fbVirtual.cellPx).toBe(1);
+    expect(fbVirtual.cols).toBe(ega.width);
+    expect(fbVirtual.rows).toBe(ega.height);
+
+    const fbNative = getFramebufferMetrics('native', 1440, 900);
+    expect(fbNative.isNative).toBe(true);
+    expect(fbNative.pixelRatio).toBeGreaterThanOrEqual(1);
   });
 });

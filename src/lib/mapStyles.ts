@@ -2020,9 +2020,61 @@ export interface FramebufferMetrics {
   isNative: boolean;
 }
 
+export interface VirtualScreenMetrics {
+  width: number;
+  height: number;
+  scaleX: number;
+  scaleY: number;
+  isVirtual: boolean;
+}
+
 export function getNativePixelRatio(): number {
   if (typeof window === 'undefined') return 1;
   return Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+}
+
+/**
+ * Computes the unified virtual screen dimensions and scale factor for the ENTIRE app
+ * (map canvases + HTML HUD + drawer + modals + controls) so every UI border, glyph, icon,
+ * and map pixel shares the exact same selected resolution pixel grid.
+ */
+export function getVirtualScreenMetrics(
+  resolutionMode: ResolutionMode,
+  windowW?: number,
+  windowH?: number
+): VirtualScreenMetrics {
+  const w = Math.max(
+    160,
+    Math.round(windowW ?? (typeof window !== 'undefined' ? window.innerWidth : 1280))
+  );
+  const h = Math.max(
+    120,
+    Math.round(windowH ?? (typeof window !== 'undefined' ? window.innerHeight : 800))
+  );
+
+  if (resolutionMode === 'native') {
+    return { width: w, height: h, scaleX: 1, scaleY: 1, isVirtual: false };
+  }
+
+  const dpr = getNativePixelRatio();
+  const spec = CRT_RESOLUTIONS.find((r) => r.id === resolutionMode);
+  const targetArea = spec && spec.width > 0 && spec.height > 0 ? spec.width * spec.height : 640 * 480;
+  const rawScale = Math.sqrt(targetArea / (w * h));
+  // Keep touch targets usable on narrow phones (never shrink below 1:1 CSS px),
+  // while letting desktop Retina displays render crisp high-res 1920x1080 modes.
+  const maxScale = w < 520 ? 1 : dpr;
+  const minScale = Math.max(320 / w, 200 / h);
+  const clampedScale = Math.max(minScale, Math.min(maxScale, rawScale));
+  const width = Math.max(320, Math.round(w * clampedScale));
+  const height = Math.max(200, Math.round(h * clampedScale));
+
+  return {
+    width,
+    height,
+    scaleX: w / width,
+    scaleY: h / height,
+    isVirtual: true,
+  };
 }
 
 export function getFramebufferMetrics(
@@ -2039,10 +2091,10 @@ export function getFramebufferMetrics(
     Math.round(viewportH ?? (typeof window !== 'undefined' ? window.innerHeight : 800))
   );
   const dpr = getNativePixelRatio();
-  const maxCols = Math.max(64, Math.round(w * dpr));
-  const maxRows = Math.max(64, Math.round(h * dpr));
 
   if (resolutionMode === 'native') {
+    const maxCols = Math.max(64, Math.round(w * dpr));
+    const maxRows = Math.max(64, Math.round(h * dpr));
     return {
       cols: maxCols,
       rows: maxRows,
@@ -2052,18 +2104,13 @@ export function getFramebufferMetrics(
     };
   }
 
-  const spec = CRT_RESOLUTIONS.find((r) => r.id === resolutionMode);
-  const targetArea = spec && spec.width > 0 && spec.height > 0 ? spec.width * spec.height : 640 * 480;
-  const scale = Math.sqrt(targetArea / (w * h));
-  const cols = Math.max(160, Math.min(maxCols, Math.round(w * scale)));
-  const rows = Math.max(100, Math.min(maxRows, Math.round(h * scale)));
-  const pixelRatio = Math.max(0.15, Math.min(dpr, cols / w));
-
+  // Non-native resolutions already size .app-shell to exact virtual (width x height) CSS pixels,
+  // so 1 canvas pixel === 1 virtual DOM pixel === 1 map pixel (pixelRatio = 1, cellPx = 1).
   return {
-    cols,
-    rows,
-    pixelRatio,
-    cellPx: w / cols,
+    cols: w,
+    rows: h,
+    pixelRatio: 1,
+    cellPx: 1,
     isNative: false,
   };
 }
