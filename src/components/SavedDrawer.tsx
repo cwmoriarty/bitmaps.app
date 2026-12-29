@@ -107,6 +107,21 @@ const SUITE_TITLES: Record<MapStylePreset, string> = {
   watercolor: 'Ink & Watercolor',
   blueprint: 'Sheet — Blueprint',
   woodcut: 'Plate — Woodcut',
+  ukiyoe: 'Nishiki-e — Ukiyo-e',
+  charcoal: 'Study — Graphite',
+  risograph: 'Print — Risograph',
+  sonic3d: 'Iso Blast 96',
+  diablo: 'Crypt ARPG 96',
+  zelda: 'Overworld 91',
+  pokemongba: 'Pocket GBA 02',
+  starcraft: 'Star RTS 98',
+  aoe2: 'Empires 99',
+  civ2: 'Civ Iso 96',
+  fallout: 'Wasteland 97',
+  gta2: 'Metro 2D 99',
+  cnc: 'Command 95',
+  rct: 'Park Tycoon 99',
+  mgs: 'Radar Ops 98',
   basic: 'BASIC // LPT1:',
   flightsim: 'Prop Flight 89',
   battlehawks: 'Pacific 1942',
@@ -408,6 +423,9 @@ export function SavedDrawer({
                         ['watercolor', 'WATERCOLOR'],
                         ['blueprint', 'BLUEPRINT'],
                         ['woodcut', 'WOODCUT'],
+                        ['ukiyoe', 'UKIYO-E'],
+                        ['charcoal', 'GRAPHITE'],
+                        ['risograph', 'RISOGRAPH'],
                       ] as const
                     ).map(([preset, label], idx) => (
                       <button
@@ -417,6 +435,37 @@ export function SavedDrawer({
                         onClick={() => onChangeStylePreset(preset)}
                       >
                         {isBasic ? `${110 + idx * 10} ${label}` : label}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+
+                <fieldset className="props-group">
+                  <legend className="props-legend">Game Views</legend>
+                  <div className="pill-group">
+                    {(
+                      [
+                        ['sonic3d', 'ISO BLAST 96'],
+                        ['diablo', 'CRYPT ARPG 96'],
+                        ['zelda', 'OVERWORLD 91'],
+                        ['pokemongba', 'POCKET GBA 02'],
+                        ['starcraft', 'STAR RTS 98'],
+                        ['aoe2', 'EMPIRES 99'],
+                        ['civ2', 'CIV ISO 96'],
+                        ['fallout', 'WASTELAND 97'],
+                        ['gta2', 'METRO 2D 99'],
+                        ['cnc', 'COMMAND 95'],
+                        ['rct', 'PARK TYCOON 99'],
+                        ['mgs', 'RADAR OPS 98'],
+                      ] as const
+                    ).map(([preset, label]) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        className={`mode-tab ${stylePreset === preset ? 'active' : ''}`}
+                        onClick={() => onChangeStylePreset(preset)}
+                      >
+                        {label}
                       </button>
                     ))}
                   </div>
@@ -771,7 +820,7 @@ export function SavedDrawer({
                       <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">
                         CC BY-SA 4.0
                       </a>
-                      ; converted to WOFF/WOFF2 + CP437 bitmap).
+                      ; converted to WOFF/WOFF2 + CP437 bitmap); Uncial Antiqua &amp; IM Fell English (SIL OFL 1.1).
                     </div>
                     <div>
                       BSP 3D Engine: Triang3l/WebQuake (

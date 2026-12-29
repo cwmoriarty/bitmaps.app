@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { getFramebufferMetrics, getVirtualScreenMetrics } from '../lib/mapStyles';
 import {
+  CLASSIC_GAME_PRESETS,
   CRT_RESOLUTIONS,
   DISPLAY_MODES,
   DRAFTING_PRESETS,
   MAX_RESOLUTION_FOR_DISPLAY,
   PRESET_SHORT_LABELS,
   PRESET_URL_SLUGS,
+  isClassicGamePreset,
   isDraftingPreset,
   isFlightSimPreset,
   isInteractiveWorldPreset,
@@ -35,7 +37,24 @@ describe('Map presets, slugs, and trademark hygiene', () => {
     expect(parsePresetFromSlug('middleearth')).toBe('realmatlas');
     expect(parsePresetFromSlug('middle-earth')).toBe('realmatlas');
     expect(parsePresetFromSlug('tolkien')).toBe('realmatlas');
+    expect(parsePresetFromSlug('lotr')).toBe('realmatlas');
     expect(parsePresetFromSlug('fantasy')).toBe('realmatlas');
+    expect(parsePresetFromSlug('edo')).toBe('ukiyoe');
+    expect(parsePresetFromSlug('graphite')).toBe('charcoal');
+    expect(parsePresetFromSlug('riso')).toBe('risograph');
+    expect(parsePresetFromSlug('sonic3d')).toBe('sonic3d');
+    expect(parsePresetFromSlug('diablo')).toBe('diablo');
+    expect(parsePresetFromSlug('zelda')).toBe('zelda');
+    expect(parsePresetFromSlug('pokemon')).toBe('pokemongba');
+    expect(parsePresetFromSlug('pokemongba')).toBe('pokemongba');
+    expect(parsePresetFromSlug('starcraft')).toBe('starcraft');
+    expect(parsePresetFromSlug('aoe2')).toBe('aoe2');
+    expect(parsePresetFromSlug('civ2')).toBe('civ2');
+    expect(parsePresetFromSlug('fallout')).toBe('fallout');
+    expect(parsePresetFromSlug('gta2')).toBe('gta2');
+    expect(parsePresetFromSlug('cnc')).toBe('cnc');
+    expect(parsePresetFromSlug('rct')).toBe('rct');
+    expect(parsePresetFromSlug('mgs')).toBe('mgs');
     expect(parsePresetFromSlug('gmaps2005')).toBe('webmaps2005');
     expect(parsePresetFromSlug('caltopo')).toBe('usgstopo');
     expect(parsePresetFromSlug('ustopo')).toBe('usgstopo');
@@ -46,19 +65,31 @@ describe('Map presets, slugs, and trademark hygiene', () => {
   });
 
   it('keeps trademarked third-party names out of visible labels and canonical URL slugs', () => {
-    const forbidden = /\b(google|encarta|arcgis|autocad|caltopo|middle-?earth|tolkien|quake|doom|simcity)\b/i;
+    const forbidden =
+      /\b(google|encarta|arcgis|autocad|caltopo|middle-?earth|tolkien|lotr|quake|doom|simcity|sonic|diablo|zelda|hyrule|pokemon|starcraft|age of empires|civilization|fallout|pip-?boy|grand theft auto|gta|command & conquer|tiberium|rollercoaster tycoon|metal gear|soliton)\b/i;
     for (const preset of ALL_PRESETS) {
       expect(PRESET_SHORT_LABELS[preset]).not.toMatch(forbidden);
       expect(PRESET_URL_SLUGS[preset]).not.toMatch(forbidden);
     }
   });
 
-  it('classifies drafting, workstation, flight sim, and interactive world presets cleanly', () => {
+  it('classifies drafting, classic game, workstation, flight sim, and interactive world presets cleanly', () => {
+    expect(DRAFTING_PRESETS.length).toBe(8);
     for (const p of DRAFTING_PRESETS) {
       expect(isDraftingPreset(p)).toBe(true);
+      expect(isClassicGamePreset(p)).toBe(false);
+      expect(isWorkstationHudPreset(p)).toBe(false);
+    }
+    expect(CLASSIC_GAME_PRESETS.length).toBe(12);
+    for (const p of CLASSIC_GAME_PRESETS) {
+      expect(isClassicGamePreset(p)).toBe(true);
+      expect(isDraftingPreset(p)).toBe(false);
       expect(isWorkstationHudPreset(p)).toBe(false);
     }
     expect(isDraftingPreset('realmatlas')).toBe(true);
+    expect(isDraftingPreset('ukiyoe')).toBe(true);
+    expect(isDraftingPreset('charcoal')).toBe(true);
+    expect(isDraftingPreset('risograph')).toBe(true);
     expect(isWorkstationHudPreset('usgstopo')).toBe(true);
     expect(isWorkstationHudPreset('desktopgis')).toBe(true);
     expect(isFlightSimPreset('flightsim')).toBe(true);

@@ -113,6 +113,41 @@
   font-display: swap;
 }
 
+/* Authentic Antiquarian & Calligraphic Cartography Fonts (SIL OFL 1.1) */
+@font-face {
+  font-family: 'Uncial Antiqua';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/UncialAntiqua-Regular-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Uncial Antiqua';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/UncialAntiqua-Regular.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'IM Fell English';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/IMFellEnglish-Regular.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'IM Fell English';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/IMFellEnglish-Italic.woff2') format('woff2');
+}
+
 :root {
   color-scheme: light dark;
 
@@ -262,7 +297,12 @@ input[type='search']::-webkit-search-results-decoration {
   [data-mode='owlfly2'],
   [data-mode='quake1'],
   [data-mode='quakefps'],
-  [data-mode='doom1']
+  [data-mode='doom1'],
+  [data-mode='diablo'],
+  [data-mode='starcraft'],
+  [data-mode='fallout'],
+  [data-mode='gta2'],
+  [data-mode='mgs']
 ) {
   color-scheme: only dark;
   --libleft-fade-solid: rgba(10, 14, 12, 0.90);
@@ -287,7 +327,10 @@ input[type='search']::-webkit-search-results-decoration {
   [data-mode='parchment'],
   [data-mode='realmatlas'],
   [data-mode='watercolor'],
-  [data-mode='woodcut']
+  [data-mode='woodcut'],
+  [data-mode='ukiyoe'],
+  [data-mode='charcoal'],
+  [data-mode='risograph']
 ):not([data-display='mono']):not([data-display='amber']):not([data-display='plasma']):not([data-display='cga']):not([data-display='cgarg']):not([data-display='zxclash']):not([data-display='ega']):not([data-display='ocs12']):not([data-display='vfd']):not([data-display='xyvector']) {
   color-scheme: only light;
   --libleft-fade-solid: rgba(246, 246, 240, 0.92);
@@ -907,8 +950,9 @@ input[type='search']::-webkit-search-results-decoration {
   --shadow: 2px 2px 0 rgba(44, 27, 14, 0.28);
 }
 
-.app-shell:is([data-display='svga'], [data-display='native'])[data-mode='parchment'] {
-  font-family: Georgia, 'Palatino Linotype', 'Book Antiqua', serif;
+.app-shell[data-display='native'][data-mode='parchment'] {
+  font-family: 'IM Fell English', Georgia, 'Palatino Linotype', serif;
+  font-size-adjust: from-font;
 }
 
 /* 10b. REALM ATLAS (Hand-Inked Fantasy Vellum Folio, Sepia Ink & Vermilion Rubrication) */
@@ -931,8 +975,14 @@ input[type='search']::-webkit-search-results-decoration {
   --shadow: 2px 2px 0 rgba(45, 26, 12, 0.34);
 }
 
-.app-shell:is([data-display='svga'], [data-display='native'])[data-mode='realmatlas'] {
-  font-family: Georgia, 'Palatino Linotype', 'Book Antiqua', serif;
+.app-shell[data-display='native'][data-mode='realmatlas'] {
+  font-family: 'IM Fell English', Georgia, 'Palatino Linotype', serif;
+  font-size-adjust: from-font;
+}
+
+.app-shell[data-display='native'][data-mode='realmatlas'] :is(.brand-mark, .panel-title, .props-legend, .mode-btn) {
+  font-family: 'Uncial Antiqua', 'IM Fell English', Georgia, serif;
+  font-size-adjust: from-font;
 }
 
 /* 11. INK & WATERCOLOR (Drafting Cold-Press Sketchbook & Fountain Pen) */
@@ -955,7 +1005,7 @@ input[type='search']::-webkit-search-results-decoration {
   --shadow: 2px 2px 0 rgba(44, 42, 41, 0.22);
 }
 
-.app-shell:is([data-display='svga'], [data-display='native'])[data-mode='watercolor'] {
+.app-shell[data-display='native'][data-mode='watercolor'] {
   font-family: 'Palatino Linotype', Georgia, serif;
 }
 
@@ -979,7 +1029,7 @@ input[type='search']::-webkit-search-results-decoration {
   --shadow: 2px 2px 0 rgba(3, 13, 28, 0.52);
 }
 
-.app-shell:is([data-display='svga'], [data-display='native'])[data-mode='blueprint'] {
+.app-shell[data-display='native'][data-mode='blueprint'] {
   font-family: 'Courier New', Consolas, monospace;
 }
 
@@ -1003,8 +1053,153 @@ input[type='search']::-webkit-search-results-decoration {
   --shadow: 2px 2px 0 rgba(20, 17, 14, 0.35);
 }
 
-.app-shell:is([data-display='svga'], [data-display='native'])[data-mode='woodcut'] {
+.app-shell[data-display='native'][data-mode='woodcut'] {
   font-family: Georgia, 'Palatino Linotype', 'Times New Roman', serif;
+}
+
+/* 14. UKIYO-E (Edo Nishiki-e Mulberry Washi, Bero-ai Prussian Blue & Vermilion Seal) */
+.app-shell[data-display='native'][data-mode='ukiyoe'] {
+  font-family: Georgia, 'Palatino Linotype', serif;
+  --accent: #c73d26;
+  --accent-hover: #9e2d1b;
+  --accent-tint: #dfcfb0;
+  --on-accent: #f7f0de;
+  --surface: #f2e8cf;
+  --surface-solid: #e8dbb9;
+  --surface-muted: #f8f1df;
+  --bevel-light: #182028;
+  --bevel-dark: #182028;
+  --bevel-mid: #245c8a;
+  --border: #182028;
+  --text: #181512;
+  --text-muted: #4a4236;
+  --libleft-fade-solid: rgba(242, 232, 207, 0.94);
+  --libleft-fade-mid: rgba(242, 232, 207, 0.58);
+  --shadow: 2px 2px 0 rgba(24, 32, 40, 0.34);
+}
+
+/* 15. GRAPHITE & CHALK (Studio Charcoal on Toned Ingres Paper) */
+.app-shell[data-display='native'][data-mode='charcoal'] {
+  font-family: 'IM Fell English', Georgia, serif;
+  font-size-adjust: from-font;
+  --accent: #24221e;
+  --accent-hover: #3d3a34;
+  --accent-tint: #c5c0b4;
+  --on-accent: #f5f3ec;
+  --surface: #d6d1c5;
+  --surface-solid: #cac4b7;
+  --surface-muted: #e4e0d5;
+  --bevel-light: #f6f4ec;
+  --bevel-dark: #2a2824;
+  --bevel-mid: #6e6a60;
+  --border: #2a2824;
+  --text: #1c1a18;
+  --text-muted: #4a4740;
+  --libleft-fade-solid: rgba(214, 209, 197, 0.94);
+  --libleft-fade-mid: rgba(214, 209, 197, 0.58);
+  --shadow: 2px 2px 0 rgba(28, 26, 24, 0.28);
+}
+
+/* 16. RISOGRAPH (3-Ink Soy Screenprint on Cream Newsprint) */
+.app-shell[data-display='native'][data-mode='risograph'] {
+  font-family: 'Courier New', Consolas, monospace;
+  --accent: #e83850;
+  --accent-hover: #c4243b;
+  --accent-tint: #dce5f2;
+  --on-accent: #fffbf2;
+  --surface: #f5f0e2;
+  --surface-solid: #ece5d2;
+  --surface-muted: #fcf9f0;
+  --bevel-light: #1b52a8;
+  --bevel-dark: #192848;
+  --bevel-mid: #1d8a5e;
+  --border: #192848;
+  --text: #192848;
+  --text-muted: #1b52a8;
+  --libleft-fade-solid: rgba(245, 240, 226, 0.94);
+  --libleft-fade-mid: rgba(245, 240, 226, 0.58);
+  --shadow: 2px 2px 0 #1b52a8;
+}
+
+/* Classic Video Game View UI Palettes (when on VGA/SVGA/Native adapters) */
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native'])[data-mode='diablo'] {
+  --accent: #b82018;
+  --accent-hover: #e03428;
+  --accent-tint: #2a1814;
+  --on-accent: #f4e2ba;
+  --surface: #1b1614;
+  --surface-solid: #14100e;
+  --surface-muted: #0e0b0a;
+  --bevel-light: #7c6648;
+  --bevel-dark: #060404;
+  --bevel-mid: #4a3b28;
+  --border: #6e583e;
+  --text: #e8cfa0;
+  --text-muted: #a68c64;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native'])[data-mode='fallout'] {
+  --accent: #3aff5c;
+  --accent-hover: #88ff98;
+  --accent-tint: #0a2a10;
+  --on-accent: #041206;
+  --surface: #061809;
+  --surface-solid: #041206;
+  --surface-muted: #030e04;
+  --bevel-light: #3aff5c;
+  --bevel-dark: #0d4418;
+  --bevel-mid: #1a8830;
+  --border: #3aff5c;
+  --text: #58ff78;
+  --text-muted: #28b842;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native'])[data-mode='mgs'] {
+  --accent: #1de8b8;
+  --accent-hover: #68ffe0;
+  --accent-tint: #08302c;
+  --on-accent: #031918;
+  --surface: #052220;
+  --surface-solid: #031918;
+  --surface-muted: #021110;
+  --bevel-light: #38ffd0;
+  --bevel-dark: #07403a;
+  --bevel-mid: #129882;
+  --border: #1de8b8;
+  --text: #68ffe0;
+  --text-muted: #22b898;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native'])[data-mode='starcraft'] {
+  --accent: #38c8ff;
+  --accent-hover: #78e4ff;
+  --accent-tint: #142834;
+  --on-accent: #061218;
+  --surface: #1e2428;
+  --surface-solid: #161a1e;
+  --surface-muted: #0e1214;
+  --bevel-light: #5c6c78;
+  --bevel-dark: #080a0c;
+  --bevel-mid: #3a4650;
+  --border: #48ff78;
+  --text: #78ff8c;
+  --text-muted: #6ce0ff;
+}
+
+.app-shell:is([data-display='vga'], [data-display='svga'], [data-display='native'])[data-mode='gta2'] {
+  --accent: #ffe038;
+  --accent-hover: #fff078;
+  --accent-tint: #2a2414;
+  --on-accent: #121214;
+  --surface: #1a1c20;
+  --surface-solid: #14161a;
+  --surface-muted: #0e1014;
+  --bevel-light: #787e88;
+  --bevel-dark: #060608;
+  --bevel-mid: #40444c;
+  --border: #ffe038;
+  --text: #f4f4f6;
+  --text-muted: #ffe038;
 }
 
 .app-shell[data-display='ega'] {
@@ -1261,23 +1456,39 @@ input[type='search']::-webkit-search-results-decoration {
   will-change: opacity;
 }
 
-/* Smooth compositor-only fade for perfected hand-drafted & DEM overlays after pan/zoom settles */
+.game-view-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 6;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  will-change: opacity;
+}
+
+/* Smooth compositor-only fade for perfected hand-drafted, game-view & DEM overlays after pan/zoom settles */
 .drafting-paper-overlay[data-ready='0'],
+.game-view-overlay[data-ready='0'],
 .terrain-dem-overlay[data-ready='0'] {
   opacity: 0;
 }
 
-.drafting-paper-overlay[data-ready='1'] {
+.drafting-paper-overlay[data-ready='1'],
+.game-view-overlay[data-ready='1'] {
   opacity: 1;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .drafting-paper-overlay[data-ready='0'] {
-    transition: opacity 100ms ease-out;
+  .drafting-paper-overlay[data-ready='0'],
+  .game-view-overlay[data-ready='0'] {
+    transition: opacity 90ms ease-out;
   }
 
-  .drafting-paper-overlay[data-ready='1'] {
-    transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  .drafting-paper-overlay[data-ready='1'],
+  .game-view-overlay[data-ready='1'] {
+    transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .terrain-dem-overlay[data-ready='0'] {
@@ -5090,8 +5301,252 @@ input[type='search']::-webkit-search-results-decoration {
 
 /* Flush integration: hide overlapping floating toolbars/panels while the docked Settings drawer is open */
 .app-shell[data-drawer-open='1']
-  :is(.top-controls, .ws-ribbon, .ws-sidebar, .ws-statusbar, .gps-lcd-bar, .chart-bar, .cad-cmd-dock, .libleft) {
+  :is(.top-controls, .ws-ribbon, .ws-sidebar, .ws-statusbar, .gps-lcd-bar, .chart-bar, .cad-cmd-dock, .libleft, .cg-hud) {
   display: none;
+}
+
+/* ==========================================================================
+   Classic Video Game View HUDs (12 Console & PC Game Overlays)
+   ========================================================================== */
+
+.cg-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 16;
+  font-family: inherit;
+  font-size: var(--ui-font-size);
+  line-height: var(--ui-line-height);
+}
+
+.cg-panel {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  background: rgba(12, 14, 18, 0.9);
+  color: #f4f4f6;
+  border: 2px solid #8890a0;
+  box-shadow: 2px 2px 0 #000000;
+  white-space: nowrap;
+}
+
+.cg-top-right {
+  top: 6px;
+  right: 6px;
+}
+
+.cg-gold { color: #ffe038; }
+.cg-cyan { color: #6ce0ff; }
+.cg-green { color: #58ff78; }
+
+.cg-sonic3d .cg-panel {
+  background: rgba(16, 40, 120, 0.92);
+  border-color: #ffe038;
+  color: #ffffff;
+}
+
+.cg-zelda-bar {
+  background: rgba(14, 18, 32, 0.92);
+  border-color: #e8c860;
+}
+
+.cg-zelda-hearts {
+  color: #ff3838;
+  letter-spacing: 1px;
+}
+
+.cg-zelda-magic {
+  display: inline-block;
+  width: 8px;
+  height: 14px;
+  background: #38e048;
+  border: 1px solid #ffffff;
+}
+
+.cg-gba-plate {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  background: #f8f8f8;
+  color: #182838;
+  border: 2px solid #285898;
+  box-shadow: inset 0 0 0 2px #78b8e8, 2px 2px 0 rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+
+.cg-gba-badge {
+  padding: 0 5px;
+  background: #285898;
+  color: #ffffff;
+}
+
+.cg-sc-res {
+  background: rgba(14, 18, 22, 0.92);
+  border-color: #48ff78;
+}
+
+.cg-aoe-bar {
+  background: linear-gradient(180deg, #4d3a24, #2e2012);
+  border-color: #c8a258;
+  color: #f8ecd0;
+}
+
+.cg-aoe-age {
+  color: #ffe068;
+  padding-left: 6px;
+  border-left: 1px solid #8a6c38;
+}
+
+.cg-civ-bar {
+  background: #d0ccc0;
+  color: #181818;
+  border-top: 2px solid #ffffff;
+  border-left: 2px solid #ffffff;
+  border-right: 2px solid #484848;
+  border-bottom: 2px solid #484848;
+}
+
+.cg-civ-bar .cg-gold {
+  color: #8c5c00;
+}
+
+.cg-gta-bar {
+  background: rgba(10, 10, 14, 0.9);
+  border-color: #ffe038;
+}
+
+.cg-gta-mult {
+  padding: 0 4px;
+  background: #ff3838;
+  color: #ffffff;
+}
+
+.cg-cnc-bar {
+  background: linear-gradient(180deg, #4a4e4a, #2c2e2c);
+  border-color: #9aa09a;
+}
+
+.cg-mgs-bar {
+  background: rgba(3, 25, 24, 0.92);
+  border-color: #1de8b8;
+  color: #68ffe0;
+}
+
+.cg-mgs-status {
+  padding: 0 5px;
+  background: #1de8b8;
+  color: #031918;
+}
+
+/* Diablo Bottom Stone Bar with Iconic Crimson Life & Sapphire Mana Orbs */
+.cg-diablo-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 4px 10px 4px;
+  background: linear-gradient(180deg, #322820, #16110e);
+  border-top: 2px solid #7c6648;
+  border-left: 2px solid #7c6648;
+  border-right: 2px solid #7c6648;
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.75);
+}
+
+.cg-orb {
+  width: 38px;
+  height: 38px;
+  border-radius: 50% !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #8a7048;
+  color: rgba(255, 245, 230, 0.92);
+  font-size: 9px;
+}
+
+.cg-orb-life {
+  background: radial-gradient(circle at 35% 30%, #ff5840, #a81010 58%, #3a0404);
+}
+
+.cg-orb-mana {
+  background: radial-gradient(circle at 35% 30%, #5898ff, #1438a8 58%, #061038);
+}
+
+.cg-diablo-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.cg-diablo-slots {
+  display: flex;
+  gap: 4px;
+  color: #e8cfa0;
+}
+
+.cg-diablo-slots span {
+  padding: 0 4px;
+  background: #0c0908;
+  border: 1px solid #6e583e;
+}
+
+.cg-diablo-area {
+  color: #c8a870;
+  white-space: nowrap;
+}
+
+/* Fallout Pip-CRT Bottom Bezel Bar */
+.cg-pip-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 3px 8px;
+  padding-inline-end: 210px;
+  background: #061a0a;
+  color: #58ff78;
+  border-top: 2px solid #3aff5c;
+  white-space: nowrap;
+  overflow: clip;
+}
+
+/* RCT Riveted Park Status Bar */
+.cg-rct-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 3px 8px;
+  padding-inline-end: 210px;
+  background: #365042;
+  color: #f4f4ec;
+  border-top: 2px solid #88a894;
+  white-space: nowrap;
+  overflow: clip;
+}
+
+.app-shell[data-vp-tier='tiny'] .cg-top-right {
+  display: none;
+}
+
+.app-shell[data-vp-tier='tiny'] .cg-orb {
+  width: 24px;
+  height: 24px;
+  font-size: 7px;
 }
 
 /* Flush workstation bottom-bar alignment: keep attribution inside right end of status bar & lift compass/zoom cleanly above it */

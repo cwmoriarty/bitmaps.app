@@ -1,5 +1,12 @@
 import maplibregl, { type LayerSpecification, type StyleSpecification } from 'maplibre-gl';
-import { CRT_RESOLUTIONS, type DisplayMode, type MapStylePreset, type ResolutionMode } from '../types/map';
+import {
+  CRT_RESOLUTIONS,
+  isClassicGamePreset,
+  isDraftingPreset,
+  type DisplayMode,
+  type MapStylePreset,
+  type ResolutionMode,
+} from '../types/map';
 import type { ColorScheme } from './theme';
 
 const OPENFREEMAP_VECTOR_URL = 'https://tiles.openfreemap.org/planet';
@@ -670,6 +677,352 @@ export function getEmulatorPalette(
       labelHalo: '#efe6d2',
       routeLine: '#9e241b',
       routeCasing: '#efe6d2',
+    };
+  }
+
+  // Drafting #5: Edo-Period Japanese Woodblock Print (Ukiyo-e / Nishiki-e on Mulberry Washi)
+  if (preset === 'ukiyoe') {
+    return {
+      bg: '#f2e8cf',
+      water: '#245c8a',
+      waterLine: '#181512',
+      park: '#7ea074',
+      boundary: '#8a3224',
+      rail: '#181512',
+      transit: '#c73d26',
+      roadMinor: '#f5ecd8',
+      roadMinorCasing: '#2a241e',
+      roadMajor: '#e3be6f',
+      roadMajorCasing: '#181512',
+      highway: '#c73d26',
+      highwayCasing: '#181512',
+      label: '#181512',
+      subLabel: '#3b332a',
+      labelHalo: '#f4ebd4',
+      routeLine: '#c73d26',
+      routeCasing: '#f4ebd4',
+    };
+  }
+
+  // Drafting #6: Studio Graphite & White Chalk on Toned Ingres Paper
+  if (preset === 'charcoal') {
+    return {
+      bg: '#d6d1c5',
+      water: '#9ea2a0',
+      waterLine: '#2b2925',
+      park: '#bec0b5',
+      boundary: '#4a4740',
+      rail: '#2e2c28',
+      transit: '#1e1c18',
+      roadMinor: '#e4e0d5',
+      roadMinorCasing: '#524f48',
+      roadMajor: '#f2efe6',
+      roadMajorCasing: '#2d2b27',
+      highway: '#faf8f2',
+      highwayCasing: '#1c1a18',
+      label: '#1c1a18',
+      subLabel: '#3d3a34',
+      labelHalo: '#dbd7cc',
+      routeLine: '#1c1a18',
+      routeCasing: '#f8f6f0',
+    };
+  }
+
+  // Drafting #7: 3-Ink Misregistered Soy-Ink Risograph Print (Fluoro Red, Cobalt Blue, Riso Green)
+  if (preset === 'risograph') {
+    return {
+      bg: '#f5f0e2',
+      water: '#86a8d8',
+      waterLine: '#1b52a8',
+      park: '#8cc9ad',
+      boundary: '#e83850',
+      rail: '#192848',
+      transit: '#e83850',
+      roadMinor: '#fcf9f0',
+      roadMinorCasing: '#6c7c9a',
+      roadMajor: '#6492d0',
+      roadMajorCasing: '#1b52a8',
+      highway: '#e83850',
+      highwayCasing: '#192848',
+      label: '#192848',
+      subLabel: '#1b52a8',
+      labelHalo: '#f5f0e2',
+      routeLine: '#e83850',
+      routeCasing: '#f5f0e2',
+    };
+  }
+
+  // Classic Game #1: Sonic 3D Isometric (Green Grove Emerald, Checkered Ochre, Sparkling Cobalt)
+  if (preset === 'sonic3d') {
+    return {
+      bg: '#38a832',
+      water: '#1874e4',
+      waterLine: '#d48828',
+      park: '#2ca028',
+      boundary: '#ff4838',
+      rail: '#ffe828',
+      transit: '#ffe828',
+      roadMinor: '#d89838',
+      roadMinorCasing: '#783c10',
+      roadMajor: '#e8b048',
+      roadMajorCasing: '#6c340c',
+      highway: '#f0c048',
+      highwayCasing: '#582808',
+      label: '#ffffff',
+      subLabel: '#ffe848',
+      labelHalo: '#102860',
+      routeLine: '#ffe828',
+      routeCasing: '#102860',
+    };
+  }
+
+  // Classic Game #2: Diablo 1/2 Gothic Dungeon & Translucent Automap
+  if (preset === 'diablo') {
+    return {
+      bg: '#161312',
+      water: '#090b10',
+      waterLine: '#5c4c38',
+      park: '#1a2018',
+      boundary: '#9e2618',
+      rail: '#8a7254',
+      transit: '#ff5230',
+      roadMinor: '#6b5840',
+      roadMajor: '#9a7e56',
+      highway: '#c89e64',
+      highwayCasing: '#3a140c',
+      label: '#e8cfa0',
+      subLabel: '#b5986a',
+      labelHalo: '#0c0806',
+      routeLine: '#ff3828',
+      routeCasing: '#1a0604',
+    };
+  }
+
+  // Classic Game #3: 16-Bit SNES Overworld (Emerald Turf, Turquoise Sea, Sandy Trails)
+  if (preset === 'zelda') {
+    return {
+      bg: '#5eb042',
+      water: '#2888e0',
+      waterLine: '#e8d088',
+      park: '#2c7828',
+      boundary: '#987438',
+      rail: '#785828',
+      transit: '#ffe848',
+      roadMinor: '#e0c480',
+      roadMinorCasing: '#8c6a34',
+      roadMajor: '#edd490',
+      roadMajorCasing: '#785828',
+      highway: '#f4df9e',
+      highwayCasing: '#64481e',
+      label: '#fff8d0',
+      subLabel: '#d8f4b0',
+      labelHalo: '#1a2810',
+      routeLine: '#ffe848',
+      routeCasing: '#201808',
+    };
+  }
+
+  // Classic Game #4: 32-Bit GBA Pocket Region (Hoenn Grass, Cerulean Bay, Cream Routes)
+  if (preset === 'pokemongba') {
+    return {
+      bg: '#70c860',
+      water: '#3890f0',
+      waterLine: '#f0e0a8',
+      park: '#48a040',
+      boundary: '#385898',
+      rail: '#586878',
+      transit: '#ff4840',
+      roadMinor: '#f4ecd0',
+      roadMinorCasing: '#a89c78',
+      roadMajor: '#f8f2dc',
+      roadMajorCasing: '#7c745c',
+      highway: '#f8d858',
+      highwayCasing: '#385898',
+      label: '#ffffff',
+      subLabel: '#f8f4b8',
+      labelHalo: '#203858',
+      routeLine: '#ff4840',
+      routeCasing: '#ffffff',
+    };
+  }
+
+  // Classic Game #5: 1998 Sci-Fi PC RTS (Badlands Ochre, Crystal Minerals, Tactical Lime)
+  if (preset === 'starcraft') {
+    return {
+      bg: '#594833',
+      water: '#162834',
+      waterLine: '#48c8ff',
+      park: '#423c2c',
+      boundary: '#48ff78',
+      rail: '#90a4b4',
+      transit: '#6ce0ff',
+      roadMinor: '#7a6850',
+      roadMajor: '#9c8a6c',
+      highway: '#a8b8c4',
+      highwayCasing: '#18242c',
+      label: '#78ff8c',
+      subLabel: '#6ce0ff',
+      labelHalo: '#0c1410',
+      routeLine: '#48ff78',
+      routeCasing: '#08180c',
+    };
+  }
+
+  // Classic Game #6: 1999 Medieval PC RTS (Painterly Olive Turf, Prussian Sea, Timber Towns)
+  if (preset === 'aoe2') {
+    return {
+      bg: '#5d7a36',
+      water: '#1d4c78',
+      waterLine: '#c4ab72',
+      park: '#415c24',
+      boundary: '#d8b448',
+      rail: '#6c5838',
+      transit: '#3878e8',
+      roadMinor: '#a89268',
+      roadMinorCasing: '#4a3c24',
+      roadMajor: '#c8b080',
+      roadMajorCasing: '#3c2e1a',
+      highway: '#d8c494',
+      highwayCasing: '#2c2010',
+      label: '#fff4cc',
+      subLabel: '#e0d29c',
+      labelHalo: '#1c160c',
+      routeLine: '#ffd848',
+      routeCasing: '#261808',
+    };
+  }
+
+  // Classic Game #7: 1996 Isometric 4X Strategy (Diamond Grid, Ocean Blue, Striped Rail)
+  if (preset === 'civ2') {
+    return {
+      bg: '#5c943e',
+      water: '#184488',
+      waterLine: '#5c92d8',
+      park: '#3b6e28',
+      boundary: '#ffe848',
+      rail: '#e8e8e8',
+      transit: '#ff4848',
+      roadMinor: '#b8a070',
+      roadMajor: '#d4bc88',
+      highway: '#e8e8e8',
+      highwayCasing: '#202020',
+      label: '#ffffff',
+      subLabel: '#ffe888',
+      labelHalo: '#182410',
+      routeLine: '#ffe848',
+      routeCasing: '#181818',
+    };
+  }
+
+  // Classic Game #8: 1997 Post-Apocalyptic Phosphor-Green CRT World Map
+  if (preset === 'fallout') {
+    return {
+      bg: '#041206',
+      water: '#031c08',
+      waterLine: '#3aff5c',
+      park: '#07220b',
+      boundary: '#28b842',
+      rail: '#3aff5c',
+      transit: '#b8ff98',
+      roadMinor: '#1c7c2c',
+      roadMajor: '#2cd448',
+      highway: '#58ff78',
+      label: '#68ff84',
+      subLabel: '#34cc4e',
+      labelHalo: '#020a03',
+      routeLine: '#b8ff98',
+      routeCasing: '#041806',
+    };
+  }
+
+  // Classic Game #9: 1999 Top-Down 2.5D Urban Crime City (Dark Asphalt, Yellow Curbs)
+  if (preset === 'gta2') {
+    return {
+      bg: '#383b40',
+      water: '#102232',
+      waterLine: '#687078',
+      park: '#244828',
+      boundary: '#ff9828',
+      rail: '#a8b0b8',
+      transit: '#ffe038',
+      roadMinor: '#1c1e22',
+      roadMinorCasing: '#5a5e64',
+      roadMajor: '#1a1c20',
+      roadMajorCasing: '#d8b848',
+      highway: '#16181c',
+      highwayCasing: '#f0c838',
+      label: '#ffe838',
+      subLabel: '#ffffff',
+      labelHalo: '#0c0d10',
+      routeLine: '#ff3838',
+      routeCasing: '#101014',
+    };
+  }
+
+  // Classic Game #10: 1995 PC Tactical Command (Olive/Sand Terrain, Neon Crystal Fields)
+  if (preset === 'cnc') {
+    return {
+      bg: '#736c46',
+      water: '#1c4266',
+      waterLine: '#c4ab72',
+      park: '#505c34',
+      boundary: '#ff4838',
+      rail: '#b0b4a8',
+      transit: '#38e848',
+      roadMinor: '#928c6c',
+      roadMajor: '#a8a490',
+      highway: '#c8c4b0',
+      highwayCasing: '#1c1c18',
+      label: '#ffe048',
+      subLabel: '#78ff78',
+      labelHalo: '#141610',
+      routeLine: '#ffcc28',
+      routeCasing: '#181812',
+    };
+  }
+
+  // Classic Game #11: 1999 Isometric Theme Park Tycoon (Checkered Emerald Lawn, Striped Coaster Rails)
+  if (preset === 'rct') {
+    return {
+      bg: '#4ca43e',
+      water: '#2c84c8',
+      waterLine: '#d8dcd8',
+      park: '#3e9234',
+      boundary: '#e84848',
+      rail: '#3898ff',
+      transit: '#ffe838',
+      roadMinor: '#d8b48c',
+      roadMinorCasing: '#6e5238',
+      roadMajor: '#e4c49c',
+      roadMajorCasing: '#5a3c28',
+      highway: '#e83838',
+      highwayCasing: '#202028',
+      label: '#ffffff',
+      subLabel: '#ffe878',
+      labelHalo: '#182c18',
+      routeLine: '#ffe838',
+      routeCasing: '#202028',
+    };
+  }
+
+  // Classic Game #12: 1998 Tactical Stealth Radar (Deep Teal Grid, Luminous Cyan Walls)
+  if (preset === 'mgs') {
+    return {
+      bg: '#031918',
+      water: '#020d0d',
+      waterLine: '#1de8b8',
+      park: '#062c28',
+      boundary: '#ffe048',
+      rail: '#38ffd0',
+      transit: '#ff4848',
+      roadMinor: '#0d6e60',
+      roadMajor: '#18b89a',
+      highway: '#38ffd0',
+      label: '#68ffe0',
+      subLabel: '#22c8a8',
+      labelHalo: '#020e0e',
+      routeLine: '#ffe048',
+      routeCasing: '#021212',
     };
   }
 
@@ -1548,40 +1901,45 @@ export function resolveMapStyle(
         'fill-antialias': fillAntialias,
       },
     });
-    // Subtle architectural building footprints in Drafting, Topo, and Native modes at high zoom
+    // Subtle architectural building footprints in Drafting, Classic Games, Topo, and Native modes at high zoom
     if (
       isNativeSmooth ||
-      preset === 'parchment' ||
-      preset === 'realmatlas' ||
-      preset === 'watercolor' ||
-      preset === 'blueprint' ||
-      preset === 'woodcut' ||
+      isDraftingPreset(preset) ||
+      isClassicGamePreset(preset) ||
       preset === 'topo'
     ) {
       const bldgFill =
-        preset === 'parchment' || preset === 'realmatlas'
+        preset === 'parchment' || preset === 'realmatlas' || preset === 'ukiyoe'
           ? '#e4d3ae'
           : preset === 'watercolor'
             ? '#dfd0be'
-            : preset === 'blueprint'
-              ? '#19549c'
-              : preset === 'woodcut'
-                ? '#dfd7c5'
-                : scheme === 'dark'
-                  ? '#1a241f'
-                  : '#e5e2d8';
+            : preset === 'charcoal'
+              ? '#b8b4aa'
+              : preset === 'risograph'
+                ? '#e6d6d2'
+                : preset === 'blueprint'
+                  ? '#19549c'
+                  : preset === 'woodcut'
+                    ? '#dfd7c5'
+                    : isClassicGamePreset(preset)
+                      ? p.roadMajor
+                      : scheme === 'dark'
+                        ? '#1a241f'
+                        : '#e5e2d8';
       const bldgOutline =
         preset === 'blueprint'
           ? '#7ec0f5'
-          : preset === 'woodcut'
+          : preset === 'woodcut' || preset === 'ukiyoe' || preset === 'charcoal' || preset === 'risograph'
             ? p.waterLine
             : preset === 'parchment' || preset === 'realmatlas'
               ? '#8f724d'
               : preset === 'watercolor'
                 ? '#6e6257'
-                : scheme === 'dark'
-                  ? '#2d3b33'
-                  : '#cbc5b8';
+                : isClassicGamePreset(preset)
+                  ? p.labelHalo
+                  : scheme === 'dark'
+                    ? '#2d3b33'
+                    : '#cbc5b8';
       layers.push({
         id: 'drafting-buildings',
         type: 'fill',
@@ -1596,14 +1954,7 @@ export function resolveMapStyle(
         },
       });
     }
-    if (
-      (preset === 'parchment' ||
-        preset === 'realmatlas' ||
-        preset === 'watercolor' ||
-        preset === 'blueprint' ||
-        preset === 'woodcut') &&
-      !isHardwareIndexed
-    ) {
+    if (isDraftingPreset(preset) && !isHardwareIndexed) {
       if (preset === 'watercolor') {
         layers.push({
           id: 'parks-pigment-edge',
@@ -1703,11 +2054,8 @@ export function resolveMapStyle(
     preset === 'streetatlas' ||
     preset === 'indash99' ||
     preset === 'topo' ||
-    preset === 'parchment' ||
-    preset === 'realmatlas' ||
-    preset === 'watercolor' ||
-    preset === 'blueprint' ||
-    preset === 'woodcut';
+    isDraftingPreset(preset) ||
+    isClassicGamePreset(preset);
   const baseMinorMinzoom = isTiger ? 11 : isCasedAtlas ? 12 : 13;
   layers.push({
     id: 'roads-minor',

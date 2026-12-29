@@ -31,6 +31,7 @@ import {
 } from '../lib/mapStyles';
 import type { ColorScheme } from '../lib/theme';
 import {
+  isClassicGamePreset,
   isDraftingPreset,
   type DisplayMode,
   type LngLat,
@@ -1188,6 +1189,7 @@ export function MapView({
   const hwGpuRef = useRef<RetroGpuPipeline | null>(null);
   const terrainCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const draftingCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const gameViewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const ansiCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const basicCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const labelsCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1984,6 +1986,129 @@ export function MapView({
     };
   }, [showNativeDraftingOverlay, stylePreset, colorScheme, route, measurePoints]);
 
+  // Classic Video Game Views Pixel-Tile & Isometric Canvas Overlay (12 iconic console & PC styles)
+  // Renders cleanly at exact framebuffer resolution after pan/zoom settles, fading in over 60fps MapLibre base.
+  const showClassicGameOverlay =
+    !suspended &&
+    !ansiMode &&
+    isClassicGamePreset(stylePreset) &&
+    (displayMode === 'svga' || displayMode === 'vga' || displayMode === 'native' || displayMode === 'ocs12');
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const canvas = gameViewCanvasRef.current;
+    const host = containerRef.current;
+    if (!map || !canvas || !host || !showClassicGameOverlay) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let rafId = 0;
+    let fadeRafId = 0;
+    let settleTimer = 0;
+    let disposed = false;
+    let renderGameFn: typeof import('../lib/gameViewCanvas').renderClassicGameMap | null = null;
+
+    canvas.dataset.ready = '0';
+
+    const cancelPending = () => {
+      window.clearTimeout(settleTimer);
+      settleTimer = 0;
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (fadeRafId) {
+        window.cancelAnimationFrame(fadeRafId);
+        fadeRafId = 0;
+      }
+    };
+
+    const paintGame = () => {
+      if (disposed || !renderGameFn || map.isMoving()) return;
+      const w = host.clientWidth;
+      const h = host.clientHeight;
+      if (!w || !h) return;
+      const metrics = getFramebufferMetrics(resolutionMode, w, h);
+      const pw = metrics.cols;
+      const ph = metrics.rows;
+      if (canvas.width !== pw || canvas.height !== ph) {
+        canvas.width = pw;
+        canvas.height = ph;
+      }
+      renderGameFn(ctx, map, w, h, metrics.pixelRatio, stylePreset, route, measurePoints);
+      if (canvas.dataset.ready !== '1') {
+        fadeRafId = window.requestAnimationFrame(() => {
+          fadeRafId = 0;
+          if (!disposed && !map.isMoving()) {
+            canvas.dataset.ready = '1';
+          }
+        });
+      }
+    };
+
+    const scheduleSettle = (delayMs: number) => {
+      cancelPending();
+      if (delayMs <= 0) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0;
+          paintGame();
+        });
+        return;
+      }
+      settleTimer = window.setTimeout(() => {
+        settleTimer = 0;
+        if (disposed || map.isMoving()) return;
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0;
+          paintGame();
+        });
+      }, delayMs);
+    };
+
+    const onMoveStart = () => {
+      cancelPending();
+      canvas.dataset.ready = '0';
+    };
+    const onMoveEnd = () => scheduleSettle(85);
+    const onIdle = () => {
+      if (!map.isMoving()) scheduleSettle(40);
+    };
+    const onSourceData = (e: { isSourceLoaded?: boolean }) => {
+      if (e.isSourceLoaded && !map.isMoving()) {
+        scheduleSettle(canvas.dataset.ready === '1' ? 100 : 45);
+      }
+    };
+    const onResize = () => {
+      canvas.dataset.ready = '0';
+      scheduleSettle(50);
+    };
+
+    void import('../lib/gameViewCanvas').then((mod) => {
+      if (disposed) return;
+      renderGameFn = mod.renderClassicGameMap;
+      scheduleSettle(0);
+    });
+    map.on('movestart', onMoveStart);
+    map.on('moveend', onMoveEnd);
+    map.on('idle', onIdle);
+    map.on('style.load', onIdle);
+    map.on('sourcedata', onSourceData);
+    map.on('resize', onResize);
+    window.addEventListener('resize', onResize);
+
+    return () => {
+      disposed = true;
+      cancelPending();
+      map.off('movestart', onMoveStart);
+      map.off('moveend', onMoveEnd);
+      map.off('idle', onIdle);
+      map.off('style.load', onIdle);
+      map.off('sourcedata', onSourceData);
+      map.off('resize', onResize);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [showClassicGameOverlay, stylePreset, resolutionMode, route, measurePoints]);
+
   // Unified GPU-Accelerated Pixel Framebuffer + Vintage 486 CRT Scanband Plotter (0 getImageData/putImageData!)
   const useUnifiedFramebuffer = !suspended && !ansiMode && stylePreset !== 'basic' && !isNativeSmooth;
 
@@ -2307,17 +2432,23 @@ export function MapView({
     // editorial/drafting typography only applies in modern NATIVE display mode.
     const fontSpec = computerFont
       ? getComputerCanvasFontSpec(computerFont)
-      : stylePreset === 'parchment' || stylePreset === 'realmatlas'
-        ? 'italic 600 14px Georgia, "Palatino Linotype", "Book Antiqua", serif'
-        : stylePreset === 'woodcut'
-          ? '700 14.5px Georgia, "Palatino Linotype", "Times New Roman", serif'
-          : stylePreset === 'watercolor'
-            ? 'italic 600 13.5px "Palatino Linotype", Georgia, serif'
-            : stylePreset === 'blueprint'
-              ? '700 12.5px "Courier New", Consolas, monospace'
-              : stylePreset === 'encarta98'
-                ? '600 14px Georgia, "Palatino Linotype", "Times New Roman", serif'
-                : '600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      : stylePreset === 'realmatlas'
+        ? '400 15px "IM Fell English", Georgia, serif'
+        : stylePreset === 'parchment'
+          ? 'italic 400 14.5px "IM Fell English", Georgia, "Palatino Linotype", serif'
+          : stylePreset === 'woodcut' || stylePreset === 'ukiyoe'
+            ? '700 14.5px Georgia, "Palatino Linotype", "Times New Roman", serif'
+            : stylePreset === 'charcoal'
+              ? 'italic 400 14px "IM Fell English", Georgia, serif'
+              : stylePreset === 'risograph'
+                ? '700 13px "Courier New", Consolas, monospace'
+                : stylePreset === 'watercolor'
+                  ? 'italic 600 13.5px "Palatino Linotype", Georgia, serif'
+                  : stylePreset === 'blueprint'
+                    ? '700 12.5px "Courier New", Consolas, monospace'
+                    : stylePreset === 'encarta98'
+                      ? '600 14px Georgia, "Palatino Linotype", "Times New Roman", serif'
+                      : '600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
     // Persistent 1-bit glyph stamp & text-width cache so clicks/GPS never wipe stamps or re-measure text
     const stampCache = stampCacheRef.current;
@@ -2615,10 +2746,12 @@ export function MapView({
 
         const pt = map.project(item.coords);
         if (pt.x < 44 || pt.x > w - 44 || pt.y < 52 || pt.y > h - 42) continue;
-        // Keep Blueprint title block and Parchment/Realm Atlas compass rose unobstructed
+        // Keep Blueprint title block, Ukiyo-e hanko seal, Risograph bar, and Parchment/Realm Atlas compass unobstructed
         if (stylePreset === 'blueprint' && pt.x > w - 310 && pt.y > h - 118) continue;
         if ((stylePreset === 'parchment' || stylePreset === 'realmatlas') && pt.x < 135 && pt.y > h - 135) continue;
         if (stylePreset === 'realmatlas' && pt.x > w - 295 && pt.y > h - 110) continue;
+        if (stylePreset === 'ukiyoe' && pt.x > w - 108 && pt.y > h - 140) continue;
+        if ((stylePreset === 'charcoal' || stylePreset === 'risograph') && pt.x > w - 250 && pt.y > h - 72) continue;
 
         if (item.kind === 'station') {
           const nearSameHub = placedStations.some(
@@ -2631,10 +2764,21 @@ export function MapView({
         const snapY = Math.round(pt.y);
         const labelY = item.kind === 'station' ? snapY - 12 : snapY;
 
+        // Tolkien-style hierarchical calligraphy for Realm Atlas (Uncial Antiqua rubricated primary places, IM Fell English italics for towns/streets)
+        const isRealmMajor =
+          stylePreset === 'realmatlas' &&
+          isSmoothAntialiasedLabels &&
+          item.kind === 'primary';
         const itemFontSpec =
-          isSmoothAntialiasedLabels && (item.kind === 'street' || item.kind === 'poi')
-            ? fontSpec.replace(/\b(?:14\.5|14|13\.5|13|12\.5)px\b/, '11.5px')
-            : fontSpec;
+          stylePreset === 'realmatlas' && isSmoothAntialiasedLabels
+            ? isRealmMajor
+              ? '400 15.5px "Uncial Antiqua", "IM Fell English", Georgia, serif'
+              : item.kind === 'street' || item.kind === 'neighborhood'
+                ? 'italic 400 13px "IM Fell English", Georgia, serif'
+                : '400 14.5px "IM Fell English", Georgia, serif'
+            : isSmoothAntialiasedLabels && (item.kind === 'street' || item.kind === 'poi')
+              ? fontSpec.replace(/\b(?:15|14\.5|14|13\.5|13|12\.5)px\b/, '11.5px')
+              : fontSpec;
         const textW = measureCachedWidth(item.name, itemFontSpec);
         const padX = stampFontPx <= 10 ? (item.kind === 'street' ? 3 : 5) : (item.kind === 'street' ? 6 : 10);
         const halfH = isSmoothAntialiasedLabels
@@ -2668,11 +2812,29 @@ export function MapView({
         }
 
         const fgHex =
-          item.kind === 'station' || item.kind === 'airport'
-            ? transitColor
-            : item.kind === 'neighborhood' || item.kind === 'street' || item.kind === 'poi'
-              ? subLabelColor
-              : labelColor;
+          isRealmMajor
+            ? '#8f1d14'
+            : item.kind === 'station' || item.kind === 'airport'
+              ? transitColor
+              : item.kind === 'neighborhood' || item.kind === 'street' || item.kind === 'poi'
+                ? subLabelColor
+                : labelColor;
+
+        // Tolkien-style miniature settlement ring/keep dot under major Realm Atlas cities
+        if (isRealmMajor) {
+          ctx.setTransform(stampScale, 0, 0, stampScale, 0, 0);
+          ctx.fillStyle = '#f2e3bf';
+          ctx.beginPath();
+          ctx.arc(snapX, snapY + 11, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#8f1d14';
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+          ctx.fillStyle = '#28160a';
+          ctx.beginPath();
+          ctx.arc(snapX, snapY + 11, 1.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
         if (isSmoothAntialiasedLabels) {
           ctx.setTransform(stampScale, 0, 0, stampScale, 0, 0);
@@ -2798,11 +2960,19 @@ export function MapView({
     clearLabelsNowRef.current = clearLabels;
 
     if (document.fonts?.ready) {
-      const loadTarget = computerFont ? document.fonts.load(fontSpec) : document.fonts.ready;
+      const loadTarget = computerFont
+        ? document.fonts.load(fontSpec)
+        : stylePreset === 'realmatlas' || stylePreset === 'parchment' || stylePreset === 'charcoal'
+          ? Promise.all([
+              document.fonts.load('400 15.5px "Uncial Antiqua"'),
+              document.fonts.load('400 15px "IM Fell English"'),
+              document.fonts.load('italic 400 13px "IM Fell English"'),
+            ])
+          : document.fonts.ready;
       Promise.resolve(loadTarget)
         .then(() => {
           if (disposed) return;
-          // Clear any pre-font-load fallback stamps so int10h ROM glyphs render crisply
+          // Clear any pre-font-load fallback stamps so int10h & OFL glyphs render crisply
           stampCache.clear();
           widthCache.clear();
           drawLabelsAnchored();
@@ -3669,6 +3839,9 @@ export function MapView({
         )}
         {showNativeDraftingOverlay && (
           <canvas ref={draftingCanvasRef} className="drafting-paper-overlay" />
+        )}
+        {showClassicGameOverlay && (
+          <canvas ref={gameViewCanvasRef} className="game-view-overlay" />
         )}
         {!ansiMode && stylePreset !== 'basic' && (
           <canvas ref={labelsCanvasRef} className="crisp-labels-overlay" />

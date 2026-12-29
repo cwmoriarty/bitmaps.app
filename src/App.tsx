@@ -30,6 +30,10 @@ const ViewportWorkstationHUD = lazy(() =>
   import('./components/ViewportWorkstationHUD').then((m) => ({ default: m.ViewportWorkstationHUD }))
 );
 
+const ClassicGameHUD = lazy(() =>
+  import('./components/ClassicGameHUD').then((m) => ({ default: m.ClassicGameHUD }))
+);
+
 const FlightSimHUD = lazy(() =>
   import('./components/FlightSimHUD').then((m) => ({ default: m.FlightSimHUD }))
 );
@@ -71,6 +75,7 @@ import { useColorScheme } from './lib/theme';
 import {
   CRT_RESOLUTIONS,
   DISPLAY_MODES,
+  isClassicGamePreset,
   isDraftingPreset,
   isFlightSimPreset,
   isInteractiveWorldPreset,
@@ -194,6 +199,7 @@ function readInitialUrlParams() {
   const preset: MapStylePreset = modeParam ?? 'tiger';
   const forceNative = isDraftingPreset(preset);
   const defaultNative = isNativeDefaultPreset(preset) && !displayParam;
+  const defaultClassicGame = isClassicGamePreset(preset) && !displayParam;
   const autoContours =
     preset === 'topo' ||
     preset === 'topoquad' ||
@@ -203,11 +209,17 @@ function readInitialUrlParams() {
 
   const display: DisplayMode = forceNative || defaultNative
     ? 'native'
-    : displayParam && (DISPLAY_MODES as readonly string[]).includes(displayParam)
-      ? displayParam
-      : 'vga';
+    : defaultClassicGame
+      ? 'svga'
+      : displayParam && (DISPLAY_MODES as readonly string[]).includes(displayParam)
+        ? displayParam
+        : 'vga';
 
-  let res: ResolutionMode = forceNative || defaultNative ? 'native' : MAX_RESOLUTION_FOR_DISPLAY[display];
+  let res: ResolutionMode = forceNative || defaultNative
+    ? 'native'
+    : defaultClassicGame
+      ? '640x480'
+      : MAX_RESOLUTION_FOR_DISPLAY[display];
   if (!forceNative && resParam) {
     if (CRT_RESOLUTIONS.some((r) => r.id === resParam)) {
       res = resParam as ResolutionMode;
@@ -357,6 +369,10 @@ export function App() {
     if (isDraftingPreset(nextPreset)) {
       setDisplayMode('native');
       setResolutionMode('native');
+      setAnsiMode(false);
+    } else if (isClassicGamePreset(nextPreset)) {
+      setDisplayMode('svga');
+      setResolutionMode('640x480');
       setAnsiMode(false);
     } else if (isNativeDefaultPreset(nextPreset)) {
       setDisplayMode('native');
@@ -1326,6 +1342,19 @@ export function App() {
             />
           </Suspense>
         </ErrorBoundary>
+      )}
+
+      {/* Classic Video Game Views HUD (12 iconic console & PC game styles) */}
+      {isClassicGamePreset(stylePreset) && !isFlightSimActive && !isWorldSimActive && (
+        <Suspense fallback={null}>
+          <ClassicGameHUD
+            preset={stylePreset}
+            center={mapCenter}
+            zoom={mapZoom}
+            bearing={mapBearing}
+            activeLabel={activeTargetLabel}
+          />
+        </Suspense>
       )}
 
       {measureOpen && !isFlightSimActive && !isWorldSimActive && (

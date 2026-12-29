@@ -79,6 +79,22 @@ export type MapStylePreset =
   | 'watercolor'
   | 'blueprint'
   | 'woodcut'
+  | 'ukiyoe'
+  | 'charcoal'
+  | 'risograph'
+  // Classic Video Game Views (12 iconic console & PC styles)
+  | 'sonic3d'
+  | 'diablo'
+  | 'zelda'
+  | 'pokemongba'
+  | 'starcraft'
+  | 'aoe2'
+  | 'civ2'
+  | 'fallout'
+  | 'gta2'
+  | 'cnc'
+  | 'rct'
+  | 'mgs'
   // Flight Simulators & 3D Interactive Worlds
   | 'flightsim'
   | 'battlehawks'
@@ -96,6 +112,24 @@ export const DRAFTING_PRESETS: readonly MapStylePreset[] = [
   'watercolor',
   'blueprint',
   'woodcut',
+  'ukiyoe',
+  'charcoal',
+  'risograph',
+];
+
+export const CLASSIC_GAME_PRESETS: readonly MapStylePreset[] = [
+  'sonic3d',
+  'diablo',
+  'zelda',
+  'pokemongba',
+  'starcraft',
+  'aoe2',
+  'civ2',
+  'fallout',
+  'gta2',
+  'cnc',
+  'rct',
+  'mgs',
 ];
 
 export function isDraftingPreset(preset: MapStylePreset): boolean {
@@ -104,7 +138,27 @@ export function isDraftingPreset(preset: MapStylePreset): boolean {
     preset === 'realmatlas' ||
     preset === 'watercolor' ||
     preset === 'blueprint' ||
-    preset === 'woodcut'
+    preset === 'woodcut' ||
+    preset === 'ukiyoe' ||
+    preset === 'charcoal' ||
+    preset === 'risograph'
+  );
+}
+
+export function isClassicGamePreset(preset: MapStylePreset): boolean {
+  return (
+    preset === 'sonic3d' ||
+    preset === 'diablo' ||
+    preset === 'zelda' ||
+    preset === 'pokemongba' ||
+    preset === 'starcraft' ||
+    preset === 'aoe2' ||
+    preset === 'civ2' ||
+    preset === 'fallout' ||
+    preset === 'gta2' ||
+    preset === 'cnc' ||
+    preset === 'rct' ||
+    preset === 'mgs'
   );
 }
 
@@ -193,6 +247,21 @@ export const PRESET_URL_SLUGS: Record<MapStylePreset, string> = {
   watercolor: 'watercolor',
   blueprint: 'blueprint',
   woodcut: 'woodcut',
+  ukiyoe: 'ukiyoe',
+  charcoal: 'charcoal',
+  risograph: 'risograph',
+  sonic3d: 'isohog96',
+  diablo: 'cryptarpg96',
+  zelda: 'quest16',
+  pokemongba: 'pocketgba02',
+  starcraft: 'starfront98',
+  aoe2: 'empires99',
+  civ2: 'empirehex96',
+  fallout: 'wasteland97',
+  gta2: 'topdown99',
+  cnc: 'command95',
+  rct: 'coaster99',
+  mgs: 'stealth98',
   flightsim: 'propflight89',
   battlehawks: 'pacific42',
   f15: 'strikejet92',
@@ -234,6 +303,21 @@ export const PRESET_SHORT_LABELS: Record<MapStylePreset, string> = {
   watercolor: 'WATERCOLOR',
   blueprint: 'BLUEPRINT',
   woodcut: 'WOODCUT',
+  ukiyoe: 'UKIYO-E',
+  charcoal: 'GRAPHITE',
+  risograph: 'RISOGRAPH',
+  sonic3d: 'ISO BLAST 96',
+  diablo: 'CRYPT ARPG 96',
+  zelda: 'OVERWORLD 91',
+  pokemongba: 'POCKET GBA 02',
+  starcraft: 'STAR RTS 98',
+  aoe2: 'EMPIRES 99',
+  civ2: 'CIV ISO 96',
+  fallout: 'WASTELAND 97',
+  gta2: 'METRO 2D 99',
+  cnc: 'COMMAND 95',
+  rct: 'PARK TYCOON 99',
+  mgs: 'RADAR OPS 98',
   flightsim: 'PROP FLIGHT 89',
   battlehawks: 'PACIFIC 1942',
   f15: 'STRIKE JET 92',
@@ -267,7 +351,61 @@ export function parsePresetFromSlug(raw: string | null): MapStylePreset | null {
     middleearth: 'realmatlas',
     'middle-earth': 'realmatlas',
     tolkien: 'realmatlas',
+    lotr: 'realmatlas',
+    lordoftherings: 'realmatlas',
     fantasy: 'realmatlas',
+    edo: 'ukiyoe',
+    japanese: 'ukiyoe',
+    hokusai: 'ukiyoe',
+    graphite: 'charcoal',
+    pencil: 'charcoal',
+    sketch: 'charcoal',
+    riso: 'risograph',
+    screenprint: 'risograph',
+    halftone: 'risograph',
+    isohog96: 'sonic3d',
+    sonic: 'sonic3d',
+    greenhill: 'sonic3d',
+    cryptarpg96: 'diablo',
+    diablo1: 'diablo',
+    diablo2: 'diablo',
+    tristram: 'diablo',
+    quest16: 'zelda',
+    hyrule: 'zelda',
+    lttp: 'zelda',
+    alttp: 'zelda',
+    link: 'zelda',
+    pocketgba02: 'pokemongba',
+    pokemon: 'pokemongba',
+    gba: 'pokemongba',
+    hoenn: 'pokemongba',
+    starfront98: 'starcraft',
+    broodwar: 'starcraft',
+    empires99: 'aoe2',
+    aoe: 'aoe2',
+    ageofempires: 'aoe2',
+    empirehex96: 'civ2',
+    civ: 'civ2',
+    civilization: 'civ2',
+    wasteland97: 'fallout',
+    fallout1: 'fallout',
+    fallout2: 'fallout',
+    pipboy: 'fallout',
+    wasteland: 'fallout',
+    topdown99: 'gta2',
+    gta: 'gta2',
+    gta1: 'gta2',
+    command95: 'cnc',
+    commandconquer: 'cnc',
+    redalert: 'cnc',
+    tiberian: 'cnc',
+    coaster99: 'rct',
+    rct2: 'rct',
+    rollercoaster: 'rct',
+    tycoon: 'rct',
+    stealth98: 'mgs',
+    metalgear: 'mgs',
+    soliton: 'mgs',
   };
   if (key in aliasMap) return aliasMap[key];
   if (key in PRESET_URL_SLUGS) return key as MapStylePreset;

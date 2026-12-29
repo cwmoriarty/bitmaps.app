@@ -1,0 +1,15 @@
+Cartographic Calligraphic Fonts (SIL Open Font License 1.1)
+
+1. Uncial Antiqua
+   Author: Astigmatic (Brian J. Bonislawsky)
+   License: SIL Open Font License 1.1 (https://scripts.sil.org/OFL)
+   Files:
+   - UncialAntiqua-Regular.woff2
+   - UncialAntiqua-Regular-ext.woff2
+
+2. IM Fell English (Regular & Italic)
+   Author: Igino Marini (revival of the 17th-century Oxford Fell Types)
+   License: SIL Open Font License 1.1 (https://scripts.sil.org/OFL)
+   Files:
+   - IMFellEnglish-Regular.woff2
+   - IMFellEnglish-Italic.woff2

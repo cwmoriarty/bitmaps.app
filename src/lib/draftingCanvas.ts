@@ -387,6 +387,82 @@ function getPaperTextureTile(preset: MapStylePreset): HTMLCanvasElement {
     });
   }
 
+  if (preset === 'ukiyoe') {
+    // Handmade Japanese mulberry washi paper with organic criss-cross bast fibers
+    return makePatternTile(key, 256, 256, (ctx, w, h) => {
+      const rand = seededRand(0xe0071e);
+      for (let i = 0; i < 36; i++) {
+        fillWrappedRadial(
+          ctx,
+          w,
+          h,
+          rand() * w,
+          rand() * h,
+          20 + rand() * 52,
+          i % 2 === 0 ? 'rgba(214, 192, 148, 0.065)' : 'rgba(255, 250, 236, 0.07)'
+        );
+      }
+      for (let i = 0; i < 780; i++) {
+        const x = rand() * w;
+        const y = rand() * h;
+        const len = 6 + rand() * 22;
+        const ang = rand() * Math.PI;
+        ctx.strokeStyle =
+          i % 3 === 0 ? 'rgba(255, 252, 242, 0.16)' : 'rgba(136, 112, 74, 0.055)';
+        ctx.lineWidth = 0.7;
+        strokeWrappedSegment(ctx, w, h, x, y, Math.cos(ang) * len, Math.sin(ang) * len);
+      }
+      for (let i = 0; i < 160; i++) {
+        ctx.fillStyle = 'rgba(110, 86, 52, 0.05)';
+        fillWrappedDot(ctx, w, h, rand() * w, rand() * h, 0.6 + rand() * 0.9);
+      }
+    });
+  }
+
+  if (preset === 'charcoal') {
+    // Toned warm-gray Ingres laid drawing paper with fine horizontal ribs and charcoal tooth
+    return makePatternTile(key, 192, 192, (ctx, w, h) => {
+      const rand = seededRand(0xc4a1c0);
+      ctx.strokeStyle = 'rgba(40, 38, 34, 0.065)';
+      ctx.lineWidth = 1;
+      for (let y = 0; y < h; y += 3) {
+        ctx.beginPath();
+        ctx.moveTo(0, y + 0.5);
+        ctx.lineTo(w, y + 0.5);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(255, 253, 246, 0.075)';
+      for (let x = 16; x < w; x += 32) {
+        ctx.beginPath();
+        ctx.moveTo(x + 0.5, 0);
+        ctx.lineTo(x + 0.5, h);
+        ctx.stroke();
+      }
+      for (let i = 0; i < 1200; i++) {
+        ctx.fillStyle =
+          i % 3 === 0 ? 'rgba(255, 253, 248, 0.06)' : 'rgba(28, 26, 24, 0.055)';
+        fillWrappedDot(ctx, w, h, rand() * w, rand() * h, 0.5 + rand() * 0.9);
+      }
+    });
+  }
+
+  if (preset === 'risograph') {
+    // Uncoated cream riso newsprint grain with faint soy-ink speckling
+    return makePatternTile(key, 192, 192, (ctx, w, h) => {
+      const rand = seededRand(0x21506a);
+      for (let i = 0; i < 900; i++) {
+        ctx.fillStyle =
+          i % 4 === 0 ? 'rgba(255, 255, 255, 0.08)' : 'rgba(72, 62, 46, 0.045)';
+        ctx.fillRect(rand() * w, rand() * h, 1.3, 1.3);
+      }
+      for (let i = 0; i < 42; i++) {
+        ctx.fillStyle =
+          i % 2 === 0 ? 'rgba(232, 56, 80, 0.032)' : 'rgba(27, 82, 168, 0.032)';
+        fillWrappedDot(ctx, w, h, rand() * w, rand() * h, 0.7 + rand() * 0.9);
+      }
+    });
+  }
+
   // Woodcut: 16th-century hand-laid ivory rag paper with horizontal wire lines + vertical chain lines
   return makePatternTile(key, 192, 192, (ctx, w, h) => {
     const rand = seededRand(0x300dc7);
@@ -489,27 +565,122 @@ function getWaterFillPattern(preset: MapStylePreset): HTMLCanvasElement {
     });
   }
 
-  // Realm Atlas: aged parchment sea with staggered, toroidally wrapped engraved wave flourishes
-  if (preset === 'realmatlas') {
-    return makePatternTile(key, 128, 48, (ctx, w, h) => {
-      const rand = seededRand(0x5ea911);
-      ctx.fillStyle = '#ddd0ac';
+  if (preset === 'ukiyoe') {
+    // Edo Bero-ai (Prussian blue) woodblock sea with traditional concentric seigaiha wave scallops
+    return makePatternTile(key, 48, 28, (ctx, w, h) => {
+      ctx.fillStyle = '#245c8a';
       ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = 'rgba(72, 46, 22, 0.16)';
-      ctx.lineWidth = 0.75;
-      for (let row = 0; row < 8; row++) {
-        const baseY = row * 6 + 3;
-        const count = 2 + (row % 2);
-        for (let k = 0; k < count; k++) {
-          const x0 = ((k / count) * w + rand() * 22 + row * 19) % w;
-          const span = 16 + rand() * 14;
-          const amp = 1.0 + rand() * 0.9;
+      const drawArcSet = (cx: number, cy: number) => {
+        ctx.fillStyle = '#2e6c9c';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 13, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(238, 242, 232, 0.38)';
+        ctx.lineWidth = 0.95;
+        for (const r of [12.5, 8.8, 5.2]) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, Math.PI * 1.06, -Math.PI * 0.06);
+          ctx.stroke();
+        }
+        ctx.strokeStyle = 'rgba(18, 42, 68, 0.55)';
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 13.5, Math.PI, 0);
+        ctx.stroke();
+      };
+      for (const row of [-1, 0, 1, 2]) {
+        const y = row * 14 + 14;
+        const xOff = (row & 1) ? 24 : 0;
+        for (const col of [-1, 0, 1, 2]) {
+          drawArcSet(col * 24 + xOff, y);
+        }
+      }
+    });
+  }
+
+  if (preset === 'charcoal') {
+    // Smudged 4B charcoal wash water with soft horizontal graphite rubbing strokes
+    return makePatternTile(key, 128, 64, (ctx, w, h) => {
+      const rand = seededRand(0xc4a991);
+      ctx.fillStyle = '#a4a6a2';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 24; i++) {
+        fillWrappedRadial(
+          ctx,
+          w,
+          h,
+          rand() * w,
+          rand() * h,
+          14 + rand() * 28,
+          i % 2 === 0 ? 'rgba(64, 64, 62, 0.14)' : 'rgba(222, 220, 212, 0.14)'
+        );
+      }
+      ctx.lineWidth = 0.85;
+      for (let i = 0; i < 140; i++) {
+        const y = rand() * h;
+        const x = rand() * w;
+        const len = 10 + rand() * 26;
+        ctx.strokeStyle =
+          i % 5 === 0 ? 'rgba(246, 244, 238, 0.24)' : 'rgba(42, 42, 40, 0.18)';
+        strokeWrappedSegment(ctx, w, h, x, y, len, (rand() - 0.5) * 1.4);
+      }
+    });
+  }
+
+  if (preset === 'risograph') {
+    // Angled Cobalt-Blue Risograph halftone dot screen on cream newsprint
+    return makePatternTile(key, 16, 16, (ctx, w, h) => {
+      ctx.fillStyle = 'rgba(27, 82, 168, 0.18)';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = 'rgba(27, 82, 168, 0.54)';
+      const dots = [
+        [2, 2], [10, 2],
+        [6, 6], [14, 6],
+        [2, 10], [10, 10],
+        [6, 14], [14, 14],
+      ];
+      for (const [dx, dy] of dots) {
+        ctx.beginPath();
+        ctx.arc(dx, dy, 1.85, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+  }
+
+  // Realm Atlas: aged cream vellum sea with fine antique wave-crest flicks (coastal ripples hug shore separately)
+  if (preset === 'realmatlas') {
+    return makePatternTile(key, 160, 64, (ctx, w, h) => {
+      const rand = seededRand(0x5ea911);
+      ctx.fillStyle = '#e5d6b0';
+      ctx.fillRect(0, 0, w, h);
+      // Warm mottled sea-parchment aging
+      for (let i = 0; i < 14; i++) {
+        fillWrappedRadial(
+          ctx,
+          w,
+          h,
+          rand() * w,
+          rand() * h,
+          18 + rand() * 34,
+          i % 2 === 0 ? 'rgba(148, 114, 64, 0.065)' : 'rgba(248, 238, 206, 0.09)'
+        );
+      }
+      // Sparse delicate Tolkien-style triple wave flicks in open water
+      ctx.strokeStyle = 'rgba(56, 34, 16, 0.24)';
+      ctx.lineWidth = 0.72;
+      for (let row = 0; row < 5; row++) {
+        const baseY = row * 13 + 7;
+        for (let k = 0; k < 2; k++) {
+          const x0 = ((k * 0.5 + row * 0.29) * w + rand() * 18) % w;
+          const span = 18 + rand() * 12;
           for (const dx of [-w, 0, w]) {
             const sx = x0 + dx;
             if (sx + span < 0 || sx > w) continue;
             ctx.beginPath();
             ctx.moveTo(sx, baseY);
-            ctx.quadraticCurveTo(sx + span * 0.5, baseY - amp, sx + span, baseY);
+            ctx.quadraticCurveTo(sx + span * 0.25, baseY - 1.5, sx + span * 0.5, baseY);
+            ctx.quadraticCurveTo(sx + span * 0.75, baseY - 1.5, sx + span, baseY);
             ctx.stroke();
           }
         }
@@ -650,32 +821,120 @@ function getParkFillPattern(preset: MapStylePreset): HTMLCanvasElement {
     return baseTile;
   }
 
-  // Realm Atlas: seamless 192×192 organically clustered hand-inked woodland with natural clearings
-  if (preset === 'realmatlas') {
-    return makePatternTile(key, 192, 192, (ctx, w, h) => {
-      const rand = seededRand(0x4f07e5);
-      ctx.fillStyle = '#ddd3ac';
+  if (preset === 'ukiyoe') {
+    // Edo pine-moss bokashi wash with stylized sumi-inked cedar & maple canopies
+    return makePatternTile(key, 144, 144, (ctx, w, h) => {
+      const rand = seededRand(0xe00f07);
+      ctx.fillStyle = '#7ea074';
       ctx.fillRect(0, 0, w, h);
-
-      // Soft mossy wash blotches (wrapped for zero seams)
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 16; i++) {
         fillWrappedRadial(
           ctx,
           w,
           h,
           rand() * w,
           rand() * h,
-          18 + rand() * 32,
-          i % 2 === 0 ? 'rgba(142, 128, 76, 0.14)' : 'rgba(218, 204, 152, 0.18)'
+          18 + rand() * 34,
+          i % 2 === 0 ? 'rgba(46, 86, 56, 0.22)' : 'rgba(182, 206, 148, 0.20)'
+        );
+      }
+      ctx.strokeStyle = 'rgba(24, 30, 24, 0.65)';
+      ctx.lineWidth = 1.0;
+      for (let i = 0; i < 28; i++) {
+        const tx = rand() * w;
+        const ty = rand() * h;
+        const r = 4.2 + rand() * 2.4;
+        for (const dy of [-h, 0, h]) {
+          for (const dx of [-w, 0, w]) {
+            const x = tx + dx;
+            const y = ty + dy;
+            if (x + 12 < 0 || x - 12 > w || y + 12 < 0 || y - 12 > h) continue;
+            // Stylized flat-layered Japanese pine boughs
+            ctx.fillStyle = '#537b50';
+            ctx.beginPath();
+            ctx.ellipse(x, y - r * 0.45, r * 1.15, r * 0.55, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(x, y + r * 0.1);
+            ctx.lineTo(x, y + r * 0.9);
+            ctx.stroke();
+          }
+        }
+      }
+    });
+  }
+
+  if (preset === 'charcoal') {
+    // Loose diagonal 2B graphite foliage shading on toned rag paper
+    return makePatternTile(key, 128, 128, (ctx, w, h) => {
+      const rand = seededRand(0xc4a442);
+      ctx.fillStyle = '#bfc1b6';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 18; i++) {
+        fillWrappedRadial(
+          ctx,
+          w,
+          h,
+          rand() * w,
+          rand() * h,
+          14 + rand() * 26,
+          i % 2 === 0 ? 'rgba(62, 66, 58, 0.14)' : 'rgba(235, 234, 224, 0.12)'
+        );
+      }
+      ctx.strokeStyle = 'rgba(44, 44, 40, 0.28)';
+      ctx.lineWidth = 0.8;
+      for (let i = 0; i < 180; i++) {
+        const x = rand() * w;
+        const y = rand() * h;
+        const len = 5 + rand() * 11;
+        const ang = -Math.PI * 0.3 + (rand() - 0.5) * 0.35;
+        strokeWrappedSegment(ctx, w, h, x, y, Math.cos(ang) * len, Math.sin(ang) * len);
+      }
+    });
+  }
+
+  if (preset === 'risograph') {
+    // Riso Hunter-Green angled halftone dot screen
+    return makePatternTile(key, 16, 16, (ctx, w, h) => {
+      ctx.fillStyle = 'rgba(29, 138, 94, 0.16)';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = 'rgba(29, 138, 94, 0.58)';
+      const dots = [
+        [4, 2], [12, 2],
+        [0, 6], [8, 6], [16, 6],
+        [4, 10], [12, 10],
+        [0, 14], [8, 14], [16, 14],
+      ];
+      for (const [dx, dy] of dots) {
+        ctx.beginPath();
+        ctx.arc(dx, dy, 1.75, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+  }
+
+  // Realm Atlas: authentic Tolkien Mirkwood/Fangorn dense billowing hand-inked canopy groves
+  if (preset === 'realmatlas') {
+    return makePatternTile(key, 192, 192, (ctx, w, h) => {
+      const rand = seededRand(0x4f07e5);
+      ctx.fillStyle = '#e7d9b2';
+      ctx.fillRect(0, 0, w, h);
+
+      // Warm sepia-olive under-wash blotches
+      for (let i = 0; i < 18; i++) {
+        fillWrappedRadial(
+          ctx,
+          w,
+          h,
+          rand() * w,
+          rand() * h,
+          20 + rand() * 32,
+          i % 2 === 0 ? 'rgba(136, 118, 66, 0.14)' : 'rgba(226, 208, 160, 0.18)'
         );
       }
 
-      // 3 organic meadow clearings so groves break naturally instead of forming wallpaper rows
-      const clearings = [
-        [rand() * w, rand() * h, 18 + rand() * 10],
-        [rand() * w, rand() * h, 15 + rand() * 10],
-        [rand() * w, rand() * h, 14 + rand() * 9],
-      ];
+      // Draw clustered multi-lobe billowing tree canopies (classic Tolkien connected clump silhouette)
       const wrappedDist = (x1: number, y1: number, x2: number, y2: number): number => {
         let dx = Math.abs(x1 - x2);
         let dy = Math.abs(y1 - y2);
@@ -684,68 +943,94 @@ function getParkFillPattern(preset: MapStylePreset): HTMLCanvasElement {
         return Math.hypot(dx, dy);
       };
 
-      const placed: Array<{ x: number; y: number; r: number; pine: boolean; alpha: number }> = [];
-      for (let attempt = 0; attempt < 260 && placed.length < 44; attempt++) {
+      const groves: Array<{ x: number; y: number; r: number; pine: boolean }> = [];
+      for (let attempt = 0; attempt < 340 && groves.length < 62; attempt++) {
         const x = rand() * w;
         const y = rand() * h;
-        if (clearings.some(([cx, cy, cr]) => wrappedDist(x, y, cx, cy) < cr)) continue;
-        const pine = rand() < 0.34;
-        const r = pine ? 3.2 + rand() * 2.0 : 3.6 + rand() * 2.2;
-        if (placed.some((t) => wrappedDist(x, y, t.x, t.y) < (t.r + r) * 1.45)) continue;
-        placed.push({ x, y, r, pine, alpha: 0.42 + rand() * 0.08 });
+        const pine = rand() < 0.24;
+        const r = pine ? 3.5 + rand() * 2.0 : 4.2 + rand() * 2.5;
+        if (groves.some((t) => wrappedDist(x, y, t.x, t.y) < (t.r + r) * 1.05)) continue;
+        groves.push({ x, y, r, pine });
       }
+      groves.sort((a, b) => a.y - b.y);
 
-      // Sort back-to-front so overlapping lower canopies sit naturally
-      placed.sort((a, b) => a.y - b.y);
-
-      const drawTree = (tx: number, ty: number, r: number, pine: boolean, alpha: number) => {
-        ctx.strokeStyle = `rgba(48, 30, 14, ${alpha.toFixed(3)})`;
-        ctx.lineWidth = 0.92;
+      const drawTolkienTree = (tx: number, ty: number, r: number, pine: boolean) => {
+        ctx.strokeStyle = '#2d1a0c';
         if (pine) {
-          const ph = r * 2.15;
+          const ph = r * 2.35;
+          ctx.fillStyle = '#d6c89a';
           ctx.beginPath();
           ctx.moveTo(tx, ty - ph);
-          ctx.lineTo(tx + r * 0.85, ty + r * 0.45);
-          ctx.lineTo(tx - r * 0.85, ty + r * 0.45);
+          ctx.lineTo(tx + r * 0.9, ty + r * 0.35);
+          ctx.lineTo(tx - r * 0.9, ty + r * 0.35);
           ctx.closePath();
-          ctx.fillStyle = '#c9bf8e';
           ctx.fill();
-          ctx.stroke();
+          // Shaded east slope of fir
+          ctx.fillStyle = 'rgba(72, 48, 22, 0.24)';
           ctx.beginPath();
           ctx.moveTo(tx, ty - ph);
-          ctx.lineTo(tx + r * 0.32, ty + r * 0.45);
-          ctx.moveTo(tx, ty + r * 0.45);
-          ctx.lineTo(tx, ty + r * 0.98);
+          ctx.lineTo(tx + r * 0.9, ty + r * 0.35);
+          ctx.lineTo(tx + r * 0.1, ty + r * 0.35);
+          ctx.closePath();
+          ctx.fill();
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.moveTo(tx - r * 0.9, ty + r * 0.35);
+          ctx.lineTo(tx, ty - ph);
+          ctx.lineTo(tx + r * 0.9, ty + r * 0.35);
+          ctx.moveTo(tx, ty + r * 0.35);
+          ctx.lineTo(tx, ty + r * 0.95);
           ctx.stroke();
         } else {
-          ctx.fillStyle = '#d3c99b';
+          // Billowing Tolkien deciduous canopy cloud with crisp sunlit top-left & cross-hatched right shade
+          ctx.fillStyle = '#dfd0a4';
           ctx.beginPath();
           ctx.arc(tx, ty - r * 0.35, r, 0, Math.PI * 2);
+          ctx.arc(tx - r * 0.55, ty - r * 0.12, r * 0.65, 0, Math.PI * 2);
+          ctx.arc(tx + r * 0.55, ty - r * 0.08, r * 0.68, 0, Math.PI * 2);
           ctx.fill();
+
+          // East-side hatched shadow inside crown
+          ctx.lineWidth = 0.65;
+          ctx.strokeStyle = 'rgba(48, 28, 12, 0.45)';
           ctx.beginPath();
-          ctx.arc(tx, ty - r * 0.35, r, Math.PI * 0.82, Math.PI * 2.18);
+          ctx.moveTo(tx + r * 0.18, ty - r * 0.95);
+          ctx.lineTo(tx + r * 0.85, ty - r * 0.22);
+          ctx.moveTo(tx + r * 0.05, ty - r * 0.52);
+          ctx.lineTo(tx + r * 0.72, ty + r * 0.18);
+          ctx.moveTo(tx + r * 0.28, ty - r * 0.12);
+          ctx.lineTo(tx + r * 0.55, ty + r * 0.32);
+          ctx.stroke();
+
+          // Scalloped ink upper-crown & tiny dark trunk base
+          ctx.strokeStyle = '#2d1a0c';
+          ctx.lineWidth = 0.95;
+          ctx.beginPath();
+          ctx.arc(tx, ty - r * 0.35, r, Math.PI * 1.05, Math.PI * 1.98);
           ctx.stroke();
           ctx.beginPath();
-          ctx.moveTo(tx + r * 0.35, ty - r * 0.85);
-          ctx.lineTo(tx + r * 0.72, ty - r * 0.2);
-          ctx.moveTo(tx + r * 0.12, ty - r * 0.5);
-          ctx.lineTo(tx + r * 0.48, ty + r * 0.12);
-          ctx.moveTo(tx, ty + r * 0.45);
-          ctx.lineTo(tx, ty + r * 1.15);
-          ctx.moveTo(tx - r * 0.65, ty + r * 1.15);
-          ctx.lineTo(tx + r * 0.65, ty + r * 1.15);
+          ctx.arc(tx - r * 0.55, ty - r * 0.12, r * 0.65, Math.PI * 0.75, Math.PI * 1.48);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(tx + r * 0.55, ty - r * 0.08, r * 0.68, -Math.PI * 0.38, Math.PI * 0.35);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(tx, ty + r * 0.42);
+          ctx.lineTo(tx, ty + r * 1.1);
+          ctx.moveTo(tx - r * 0.55, ty + r * 1.1);
+          ctx.lineTo(tx + r * 0.55, ty + r * 1.1);
           ctx.stroke();
         }
       };
 
-      for (const t of placed) {
-        const pad = t.r * 2.6;
+      for (const t of groves) {
+        const pad = t.r * 2.8;
         for (const dy of [-h, 0, h]) {
           for (const dx of [-w, 0, w]) {
             const tx = t.x + dx;
             const ty = t.y + dy;
             if (tx + pad < 0 || tx - pad > w || ty + pad < 0 || ty - pad > h) continue;
-            drawTree(tx, ty, t.r, t.pine, t.alpha);
+            drawTolkienTree(tx, ty, t.r, t.pine);
           }
         }
       }
@@ -841,6 +1126,50 @@ function getBuildingHatchPattern(preset: MapStylePreset): HTMLCanvasElement {
       ctx.moveTo(0, h * 2);
       ctx.lineTo(w * 2, 0);
       ctx.stroke();
+    });
+  }
+
+  if (preset === 'ukiyoe') {
+    return makePatternTile(key, 12, 12, (ctx, w, h) => {
+      ctx.fillStyle = '#e3cfa4';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(28, 24, 20, 0.34)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(0, 4.5);
+      ctx.lineTo(w, 4.5);
+      ctx.moveTo(0, 10.5);
+      ctx.lineTo(w, 10.5);
+      ctx.stroke();
+    });
+  }
+
+  if (preset === 'charcoal') {
+    return makePatternTile(key, 10, 10, (ctx, w, h) => {
+      ctx.fillStyle = 'rgba(182, 178, 168, 0.85)';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(38, 36, 32, 0.58)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      ctx.lineTo(w, 0);
+      ctx.moveTo(-w, h);
+      ctx.lineTo(w, -h);
+      ctx.moveTo(0, h * 2);
+      ctx.lineTo(w * 2, 0);
+      ctx.stroke();
+    });
+  }
+
+  if (preset === 'risograph') {
+    return makePatternTile(key, 10, 10, (ctx, w, h) => {
+      ctx.fillStyle = 'rgba(232, 56, 80, 0.16)';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = 'rgba(25, 40, 72, 0.44)';
+      ctx.beginPath();
+      ctx.arc(2.5, 2.5, 1.25, 0, Math.PI * 2);
+      ctx.arc(7.5, 7.5, 1.25, 0, Math.PI * 2);
+      ctx.fill();
     });
   }
 
@@ -1321,15 +1650,18 @@ function drawCompassRoseParchment(
     ctx.stroke();
   }
 
-  // Engraved N / E / S / W serif letters
+  // Engraved N / E / S / W serif letters (Uncial Antiqua for Realm Atlas!)
   ctx.fillStyle = ink;
-  ctx.font = '700 10px Georgia, "Palatino Linotype", serif';
+  ctx.font =
+    accent === '#9e2318'
+      ? '400 12px "Uncial Antiqua", "IM Fell English", Georgia, serif'
+      : '700 10px Georgia, "Palatino Linotype", serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('N', 0, -r - 8);
-  ctx.fillText('S', 0, r + 9);
-  ctx.fillText('E', r + 9, 0);
-  ctx.fillText('W', -r - 9, 0);
+  ctx.fillText('N', 0, -r - 9);
+  ctx.fillText('S', 0, r + 10);
+  ctx.fillText('E', r + 10, 0);
+  ctx.fillText('W', -r - 10, 0);
   ctx.restore();
 }
 
@@ -1427,7 +1759,7 @@ function drawDraftingFrameAndChrome(
         const cbW = 214;
         const cbH = 56;
         const cbX = w - m3 - cbW - 56;
-        const cbY = h - m3 - cbH - 28;
+        const cbY = h - m3 - cbH - 38;
         ctx.save();
         ctx.fillStyle = 'rgba(244, 229, 192, 0.94)';
         ctx.strokeStyle = ink;
@@ -1450,7 +1782,7 @@ function drawDraftingFrameAndChrome(
         const by = cbY + 34;
 
         ctx.fillStyle = vermilion;
-        ctx.font = 'italic 700 12px Georgia, "Palatino Linotype", serif';
+        ctx.font = '400 12.5px "Uncial Antiqua", "IM Fell English", Georgia, serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('Scale in Leagues', cbX + cbW * 0.5, cbY + 17);
@@ -1461,12 +1793,145 @@ function drawDraftingFrameAndChrome(
         ctx.lineWidth = 1;
         ctx.strokeRect(bx, by, barPx, 4);
 
-        ctx.font = '600 9.5px Georgia, serif';
-        ctx.fillText('0', bx, by + 11);
-        ctx.fillText(`${chosenL} ${chosenL === 1 ? 'league' : 'leagues'}`, bx + barPx, by + 11);
+        ctx.font = 'italic 400 11px "IM Fell English", Georgia, serif';
+        ctx.fillText('0', bx, by + 12);
+        ctx.fillText(`${chosenL} ${chosenL === 1 ? 'league' : 'leagues'}`, bx + barPx, by + 12);
         ctx.restore();
       }
     }
+    return;
+  }
+
+  if (preset === 'ukiyoe' && w > 220 && h > 180) {
+    // Edo nishiki-e dark sumi print border + traditional vermilion artist hanko seal
+    const m1 = 8;
+    const m2 = 13;
+    ctx.strokeStyle = '#182028';
+    ctx.lineWidth = 3.2;
+    ctx.strokeRect(m1 + 1, m1 + 1, w - (m1 + 1) * 2, h - (m1 + 1) * 2);
+    ctx.strokeStyle = '#c73d26';
+    ctx.lineWidth = 0.95;
+    ctx.strokeRect(m2 + 0.5, m2 + 0.5, w - m2 * 2 - 1, h - m2 * 2 - 1);
+
+    if (w > 420 && h > 300) {
+      // Vertical cartouche + vermilion hanko chop seal in bottom-right (clear of zoom buttons)
+      const cx = w - 82;
+      const cy = h - 118;
+      ctx.save();
+      ctx.fillStyle = 'rgba(244, 236, 214, 0.92)';
+      ctx.strokeStyle = '#182028';
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(cx, cy, 24, 62);
+      ctx.strokeRect(cx + 0.5, cy + 0.5, 23, 61);
+      ctx.fillStyle = '#182028';
+      ctx.font = '600 11px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('地', cx + 12, cy + 16);
+      ctx.fillText('図', cx + 12, cy + 33);
+      ctx.fillText('版', cx + 12, cy + 50);
+
+      // Vermilion hanko chop seal directly below cartouche
+      const sy = cy + 68;
+      ctx.fillStyle = '#c73d26';
+      ctx.fillRect(cx + 2, sy, 20, 20);
+      ctx.strokeStyle = '#f4ecd6';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(cx + 4.5, sy + 2.5, 15, 15);
+      ctx.fillStyle = '#f4ecd6';
+      ctx.font = '700 10px Georgia, serif';
+      ctx.fillText('印', cx + 12, sy + 10.5);
+      ctx.restore();
+    }
+    return;
+  }
+
+  if (preset === 'charcoal' && w > 220 && h > 180) {
+    // Hand-ruled double graphite margin with subtle pencil overshoot at corners + vignette
+    const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.3, w * 0.5, h * 0.5, Math.hypot(w, h) * 0.58);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(1, 'rgba(32, 30, 26, 0.22)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    const m = 12;
+    const over = 9;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(36, 34, 30, 0.72)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(m - over, m); ctx.lineTo(w - m + over, m);
+    ctx.moveTo(m - over, h - m); ctx.lineTo(w - m + over, h - m);
+    ctx.moveTo(m, m - over); ctx.lineTo(m, h - m + over);
+    ctx.moveTo(w - m, m - over); ctx.lineTo(w - m, h - m + over);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(252, 250, 244, 0.55)';
+    ctx.lineWidth = 0.9;
+    ctx.strokeRect(m + 2.5, m + 2.5, w - m * 2 - 5, h - m * 2 - 5);
+
+    if (w > 460 && h > 300) {
+      ctx.fillStyle = 'rgba(218, 214, 204, 0.88)';
+      ctx.strokeStyle = '#302e2a';
+      ctx.lineWidth = 1.1;
+      const sx = w - 234;
+      const sy = h - 62;
+      ctx.fillRect(sx, sy, 168, 28);
+      ctx.strokeRect(sx + 0.5, sy + 0.5, 167, 27);
+      ctx.fillStyle = '#24221e';
+      ctx.font = 'italic 600 10.5px "IM Fell English", Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`GRAPHITE STUDY · 1:${approxScale.toLocaleString()}`, sx + 84, sy + 14);
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (preset === 'risograph' && w > 220 && h > 180) {
+    // Printmaker corner registration crop marks (⊕) + 3-ink calibration strip
+    const m = 12;
+    ctx.save();
+    ctx.strokeStyle = '#192848';
+    ctx.lineWidth = 1.1;
+    ctx.strokeRect(m + 0.5, m + 0.5, w - m * 2 - 1, h - m * 2 - 1);
+
+    const drawRegMark = (cx: number, cy: number) => {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+      ctx.moveTo(cx - 7.5, cy); ctx.lineTo(cx + 7.5, cy);
+      ctx.moveTo(cx, cy - 7.5); ctx.lineTo(cx, cy + 7.5);
+      ctx.stroke();
+    };
+    ctx.strokeStyle = '#e83850';
+    drawRegMark(m + 10.5, m + 10.5);
+    drawRegMark(w - m - 10.5, m + 10.5);
+    ctx.strokeStyle = '#1b52a8';
+    drawRegMark(m + 10, m + 10);
+    drawRegMark(w - m - 10, m + 10);
+    drawRegMark(m + 10, h - m - 10);
+    drawRegMark(w - m - 10, h - m - 10);
+
+    if (w > 480 && h > 300) {
+      const bx = w - 256;
+      const by = h - 58;
+      ctx.fillStyle = 'rgba(245, 240, 226, 0.94)';
+      ctx.strokeStyle = '#192848';
+      ctx.lineWidth = 1.1;
+      ctx.fillRect(bx, by, 194, 24);
+      ctx.strokeRect(bx + 0.5, by + 0.5, 193, 23);
+      const swatches = ['#e83850', '#1b52a8', '#1d8a5e', '#192848'];
+      swatches.forEach((col, idx) => {
+        ctx.fillStyle = col;
+        ctx.fillRect(bx + 6 + idx * 14, by + 6, 11, 12);
+      });
+      ctx.fillStyle = '#192848';
+      ctx.font = '700 9.5px "Courier New", Consolas, monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`RISO 3-INK · 1:${approxScale.toLocaleString()}`, bx + 68, by + 12.5);
+    }
+    ctx.restore();
     return;
   }
 
@@ -1810,17 +2275,20 @@ function drawRealmAtlasMountains(
 
   if (samples.length === 0) return;
   const reliefSpan = maxE - minE;
-  if (reliefSpan < 45) return;
+  if (reliefSpan < 8) return;
+  const isMountainTerrain = reliefSpan >= 42;
 
   for (const s of samples) {
+    // Keep mountains strictly on land (avoid ocean peaks)
+    if (s.e <= 2.5) continue;
     const rel = (s.e - minE) / Math.max(1, reliefSpan);
-    if (rel < 0.28) continue;
-    if (rel < 0.44 && hashGeo(s.lng, s.lat, 29) < 0.26) continue;
-    const jitterX = (hashGeo(s.lng, s.lat, 11) - 0.5) * 40;
-    const jitterY = (hashGeo(s.lng, s.lat, 17) - 0.5) * 26;
-    const isPeak = rel >= 0.52;
-    const sizeScale = 0.78 + hashGeo(s.lng, s.lat, 43) * 0.5;
-    const size = (isPeak ? 8 + rel * 16 : 6 + rel * 8) * sizeScale;
+    if (rel < (isMountainTerrain ? 0.24 : 0.42)) continue;
+    if (rel < 0.54 && hashGeo(s.lng, s.lat, 29) < 0.28) continue;
+    const jitterX = (hashGeo(s.lng, s.lat, 11) - 0.5) * 34;
+    const jitterY = (hashGeo(s.lng, s.lat, 17) - 0.5) * 22;
+    const isPeak = isMountainTerrain ? rel >= 0.45 : rel >= 0.72;
+    const sizeScale = 0.8 + hashGeo(s.lng, s.lat, 43) * 0.52;
+    const size = (isPeak ? 9 + rel * 18 : 6.5 + rel * 9) * sizeScale;
     peaks.push({ x: s.x + jitterX, y: s.y + jitterY, size, ridge: isPeak });
   }
 
@@ -1829,62 +2297,74 @@ function drawRealmAtlasMountains(
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  const ink = '#2d1a0c';
-  const paper = '#f2e3bf';
-  const shadowWash = '#d5bc8a';
+  const ink = '#28160a';
+  const paper = '#f1e2bd';
+  const shadowWash = '#ccb07a';
 
   for (const pk of peaks) {
-    const halfW = pk.size * (pk.ridge ? 1.05 : 1.35);
-    const peakH = pk.size * (pk.ridge ? 0.94 : 0.42);
+    const halfW = pk.size * (pk.ridge ? 1.12 : 1.42);
+    const peakH = pk.size * (pk.ridge ? 1.02 : 0.44);
     const x = pk.x;
     const y = pk.y;
     if (pk.ridge) {
       // Opaque cream parchment silhouette hides background forest trees cleanly
       ctx.beginPath();
-      ctx.moveTo(x - halfW - 1.5, y + 3);
-      ctx.quadraticCurveTo(x - halfW * 0.36, y - peakH * 0.32, x, y - peakH - 1);
-      ctx.quadraticCurveTo(x + halfW * 0.36, y - peakH * 0.32, x + halfW + 1.5, y + 3);
+      ctx.moveTo(x - halfW - 2, y + 3);
+      ctx.quadraticCurveTo(x - halfW * 0.34, y - peakH * 0.34, x, y - peakH - 1);
+      ctx.quadraticCurveTo(x + halfW * 0.34, y - peakH * 0.34, x + halfW + 2, y + 3);
       ctx.closePath();
       ctx.fillStyle = paper;
       ctx.fill();
 
+      // Tolkien east-flank ink shadow wedge
       ctx.beginPath();
       ctx.moveTo(x, y - peakH);
       ctx.quadraticCurveTo(x + halfW * 0.35, y - peakH * 0.3, x + halfW, y + 2);
-      ctx.lineTo(x + halfW * 0.14, y + 2);
+      ctx.lineTo(x + halfW * 0.08, y + 2);
       ctx.closePath();
       ctx.fillStyle = shadowWash;
       ctx.fill();
 
+      // Bold asymmetric western ridge + jagged crest spine
       ctx.strokeStyle = ink;
-      ctx.lineWidth = 1.25;
+      ctx.lineWidth = 1.35;
       ctx.beginPath();
       ctx.moveTo(x - halfW, y + 2);
-      ctx.quadraticCurveTo(x - halfW * 0.35, y - peakH * 0.3, x, y - peakH);
-      ctx.quadraticCurveTo(x + halfW * 0.35, y - peakH * 0.3, x + halfW, y + 2);
+      ctx.quadraticCurveTo(x - halfW * 0.35, y - peakH * 0.32, x, y - peakH);
+      ctx.quadraticCurveTo(x + halfW * 0.35, y - peakH * 0.32, x + halfW, y + 2);
       ctx.moveTo(x, y - peakH);
+      ctx.lineTo(x - halfW * 0.06, y - peakH * 0.38);
       ctx.lineTo(x + halfW * 0.14, y + 2);
       ctx.stroke();
 
-      ctx.lineWidth = 0.75;
+      // Crisp Tolkien hatched east-side shading lines
+      ctx.lineWidth = 0.78;
       ctx.beginPath();
-      for (let t = 0.25; t <= 0.85; t += 0.22) {
+      for (let t = 0.2; t <= 0.88; t += 0.17) {
         const sy = y - peakH * (1 - t);
-        const sx0 = x + halfW * 0.14 * t;
-        const sx1 = x + halfW * t * 0.92;
+        const sx0 = x + halfW * (0.14 * t - 0.03 * (1 - t));
+        const sx1 = x + halfW * t * 0.94;
         ctx.moveTo(sx0, sy);
-        ctx.lineTo(sx1, sy + 1.5);
+        ctx.lineTo(sx1, sy + 1.8);
       }
       ctx.stroke();
     } else {
+      // Rolling Shire-style hillock with right-side stipple hatch
       ctx.beginPath();
       ctx.moveTo(x - halfW, y + 1.5);
-      ctx.quadraticCurveTo(x, y - peakH * 1.4, x + halfW, y + 1.5);
+      ctx.quadraticCurveTo(x, y - peakH * 1.45, x + halfW, y + 1.5);
       ctx.closePath();
       ctx.fillStyle = paper;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(58, 36, 18, 0.72)';
-      ctx.lineWidth = 1.0;
+      ctx.strokeStyle = 'rgba(48, 28, 12, 0.78)';
+      ctx.lineWidth = 1.05;
+      ctx.stroke();
+      ctx.lineWidth = 0.65;
+      ctx.beginPath();
+      ctx.moveTo(x + halfW * 0.15, y - peakH * 0.55);
+      ctx.lineTo(x + halfW * 0.55, y + 1.0);
+      ctx.moveTo(x + halfW * 0.42, y - peakH * 0.35);
+      ctx.lineTo(x + halfW * 0.78, y + 1.2);
       ctx.stroke();
     }
   }
@@ -1910,8 +2390,8 @@ export function renderDraftingMap(
   // 1. Opaque physical paper / cyanotype medium base (always authentic physical stock!)
   if (preset === 'realmatlas') {
     const bg = ctx.createRadialGradient(w * 0.5, h * 0.5, 40, w * 0.5, h * 0.5, Math.hypot(w, h) * 0.62);
-    bg.addColorStop(0, '#f4e6c3');
-    bg.addColorStop(1, '#d8be89');
+    bg.addColorStop(0, '#f3e5c0');
+    bg.addColorStop(1, '#d4b780');
     ctx.fillStyle = bg;
   } else if (preset === 'parchment') {
     const bg = ctx.createRadialGradient(w * 0.5, h * 0.5, 40, w * 0.5, h * 0.5, Math.hypot(w, h) * 0.6);
@@ -1925,6 +2405,18 @@ export function renderDraftingMap(
     bg.addColorStop(0, '#144c8c');
     bg.addColorStop(1, '#0b3366');
     ctx.fillStyle = bg;
+  } else if (preset === 'ukiyoe') {
+    const bg = ctx.createRadialGradient(w * 0.5, h * 0.5, 40, w * 0.5, h * 0.5, Math.hypot(w, h) * 0.64);
+    bg.addColorStop(0, '#f4ebd4');
+    bg.addColorStop(1, '#e6d8b5');
+    ctx.fillStyle = bg;
+  } else if (preset === 'charcoal') {
+    const bg = ctx.createRadialGradient(w * 0.5, h * 0.5, 40, w * 0.5, h * 0.5, Math.hypot(w, h) * 0.64);
+    bg.addColorStop(0, '#dcd7cb');
+    bg.addColorStop(1, '#c8c3b6');
+    ctx.fillStyle = bg;
+  } else if (preset === 'risograph') {
+    ctx.fillStyle = '#f5f0e2';
   } else {
     ctx.fillStyle = '#efe6d2';
   }
@@ -2049,7 +2541,18 @@ export function renderDraftingMap(
             ? [{ color: '#b8e0ff', blur: 0, offsetPx: 1.1, alpha: 0.65 }]
             : preset === 'woodcut'
               ? [{ color: '#1b1712', blur: 0, offsetPx: 1.2, alpha: 0.72 }]
-              : [{ color: '#6e5c3a', blur: 0, offsetPx: 1.0, alpha: 0.55 }];
+              : preset === 'ukiyoe'
+                ? [
+                    { color: '#2b4d34', blur: 1.5, offsetPx: 3.0, alpha: 0.42, innerOnly: true },
+                    { color: '#181512', blur: 0, offsetPx: 1.25, alpha: 0.85 },
+                  ]
+                : preset === 'charcoal'
+                  ? [{ color: '#383630', blur: 0.6, offsetPx: 1.2, alpha: 0.52 }]
+                  : preset === 'risograph'
+                    ? [{ color: '#1d8a5e', blur: 0, offsetPx: 1.35, alpha: 0.82 }]
+                    : preset === 'realmatlas'
+                      ? [{ color: '#3a2210', blur: 0, offsetPx: 1.15, alpha: 0.72 }]
+                      : [{ color: '#6e5c3a', blur: 0, offsetPx: 1.0, alpha: 0.55 }];
 
       compositeSeamlessRegion(
         ctx,
@@ -2078,16 +2581,32 @@ export function renderDraftingMap(
         preset === 'realmatlas'
           ? fastMode
             ? [
-                { color: '#5c4128', blur: 0, offsetPx: 5.0, alpha: 0.32, innerOnly: true },
-                { color: '#331e0d', blur: 0, offsetPx: 1.7, alpha: 0.94 },
+                { color: '#4d3219', blur: 0, offsetPx: 5.5, alpha: 0.36, innerOnly: true },
+                { color: '#28160a', blur: 0, offsetPx: 1.8, alpha: 0.96 },
               ]
             : [
-                { color: '#5c4128', blur: 0.2, offsetPx: 14.0, alpha: 0.17, innerOnly: true },
-                { color: '#4f351e', blur: 0.1, offsetPx: 9.5, alpha: 0.28, innerOnly: true },
-                { color: '#442c17', blur: 0, offsetPx: 5.5, alpha: 0.44, innerOnly: true },
-                { color: '#331e0d', blur: 0, offsetPx: 1.8, alpha: 0.94 },
+                // 5-ring tight-to-wide Tolkien engraved shoreline ripples
+                { color: '#5c3f24', blur: 0, offsetPx: 18.0, alpha: 0.14, innerOnly: true },
+                { color: '#52361c', blur: 0, offsetPx: 12.5, alpha: 0.24, innerOnly: true },
+                { color: '#462d16', blur: 0, offsetPx: 8.0, alpha: 0.36, innerOnly: true },
+                { color: '#392210', blur: 0, offsetPx: 4.5, alpha: 0.52, innerOnly: true },
+                { color: '#28160a', blur: 0, offsetPx: 1.9, alpha: 0.96 },
               ]
-          : preset === 'parchment'
+          : preset === 'ukiyoe'
+            ? [
+                { color: '#f2ead4', blur: 0, offsetPx: 3.4, alpha: 0.72, innerOnly: true },
+                { color: '#181512', blur: 0, offsetPx: 1.8, alpha: 0.95 },
+              ]
+            : preset === 'charcoal'
+              ? [
+                  { color: '#f7f4ec', blur: 0.4, offsetPx: 2.8, alpha: 0.78, innerOnly: true },
+                  { color: '#2a2824', blur: 0.6, offsetPx: 1.6, alpha: 0.85 },
+                ]
+              : preset === 'risograph'
+                ? [
+                    { color: '#1b52a8', blur: 0, offsetPx: 1.6, alpha: 0.9 },
+                  ]
+                : preset === 'parchment'
           ? fastMode
             ? [{ color: '#4a311a', blur: 0, offsetPx: 1.4, alpha: 0.85 }]
             : [
@@ -2141,16 +2660,28 @@ export function renderDraftingMap(
             ? '#181410'
             : preset === 'watercolor'
               ? '#4d8cb3'
-              : '#4f4030';
-      ctx.lineWidth = preset === 'watercolor' ? 2.4 : 1.4;
+              : preset === 'ukiyoe'
+                ? '#225988'
+                : preset === 'charcoal'
+                  ? '#444644'
+                  : preset === 'risograph'
+                    ? '#1b52a8'
+                    : '#3a2412';
+      ctx.lineWidth = preset === 'watercolor' ? 2.4 : preset === 'realmatlas' ? 2.3 : 1.5;
       ctx.beginPath();
-      const wobble = preset === 'blueprint' ? 0 : preset === 'watercolor' ? 1.4 : 1.0;
+      const wobble = preset === 'blueprint' ? 0 : preset === 'watercolor' ? 1.4 : preset === 'charcoal' ? 1.25 : 1.0;
       for (let i = 0; i < Math.min(240, waterwayFeats.length); i++) {
         for (const line of extractLineStrings(waterwayFeats[i].geometry)) {
           traceHandLine(ctx, map, line, wobble, 0, 5);
         }
       }
       ctx.stroke();
+      // Double-banked winding Tolkien rivers (ink edges with pale cream water core)
+      if (preset === 'realmatlas') {
+        ctx.strokeStyle = '#eadbb6';
+        ctx.lineWidth = 1.05;
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -2159,9 +2690,10 @@ export function renderDraftingMap(
       drawRealmAtlasMountains(ctx, map, w, h, fastMode, onDemReady);
     }
 
-    // 2d. Hand-Drafted Buildings across the ENTIRE viewport (high cap + batched paths!)
+    // 2d. Hand-Drafted Buildings (keep Realm Atlas folio clean like a regional map until deep town zoom)
     const zoom = map.getZoom();
-    if (zoom >= 13.5) {
+    const minBldgZoom = preset === 'realmatlas' ? 15.4 : 13.5;
+    if (zoom >= minBldgZoom) {
       const bldgFeats = safeQuery(['drafting-buildings', 'decode-buildings-anchor']);
       if (bldgFeats.length > 0) {
         const limit = fastMode ? 800 : 3500;
@@ -2266,10 +2798,14 @@ export function renderDraftingMap(
           ctx.strokeStyle =
             preset === 'blueprint'
               ? '#eef8ff'
-              : preset === 'woodcut'
+              : preset === 'woodcut' || preset === 'ukiyoe'
                 ? '#16120e'
-                : '#4d351d';
-          ctx.lineWidth = preset === 'woodcut' ? 1.4 : preset === 'blueprint' ? 1.15 : 0.95;
+                : preset === 'charcoal'
+                  ? '#2e2c28'
+                  : preset === 'risograph'
+                    ? '#192848'
+                    : '#4d351d';
+          ctx.lineWidth = preset === 'woodcut' || preset === 'ukiyoe' ? 1.4 : preset === 'blueprint' ? 1.15 : 0.95;
           ctx.beginPath();
           for (const { proj } of projBuildings) {
             ctx.moveTo(proj[0][0], proj[0][1]);
@@ -2407,9 +2943,13 @@ export function renderDraftingMap(
     const hwyCap = fastMode ? 180 : 320;
 
     if (preset === 'realmatlas') {
-      strokeRoadGroup(minorFeats, minorCap, null, 0, 'rgba(92, 62, 32, 0.54)', 0.95);
-      strokeRoadGroup(majorFeats, majorCap, '#3b2410', 3.9, '#e9cf9c', 2.0);
-      strokeRoadGroup(hwyFeats, hwyCap, '#2e160a', 5.2, '#9e2318', 2.7);
+      // Delicate dotted Shire footpaths, hand-inked double cart tracks, rubricated crimson Great Roads
+      ctx.save();
+      ctx.setLineDash([2.5, 4.0]);
+      strokeRoadGroup(minorFeats, minorCap, null, 0, 'rgba(72, 46, 22, 0.45)', 0.9);
+      ctx.restore();
+      strokeRoadGroup(majorFeats, majorCap, '#331d0c', 3.4, '#ecd6a6', 1.7);
+      strokeRoadGroup(hwyFeats, hwyCap, '#281408', 4.8, '#9e2117', 2.4, '#f2e2bc');
     } else if (preset === 'parchment') {
       strokeRoadGroup(minorFeats, minorCap, 'rgba(98, 72, 42, 0.58)', 2.4, '#faf0d6', 1.2);
       strokeRoadGroup(majorFeats, majorCap, '#4a2e14', 4.6, '#e0b878', 2.5);
@@ -2422,6 +2962,33 @@ export function renderDraftingMap(
       strokeRoadGroup(minorFeats, minorCap, 'rgba(195, 232, 255, 0.65)', 2.6, '#11427d', 1.1);
       strokeRoadGroup(majorFeats, majorCap, '#d8f0ff', 5.2, '#10407a', 3.0, 'rgba(235, 248, 255, 0.78)');
       strokeRoadGroup(hwyFeats, hwyCap, '#ffffff', 7.2, '#155096', 4.4, '#ffffff');
+    } else if (preset === 'ukiyoe') {
+      strokeRoadGroup(minorFeats, minorCap, '#181512', 2.5, '#f2e8cf', 1.15);
+      strokeRoadGroup(majorFeats, majorCap, '#181512', 4.8, '#e3be6f', 2.5);
+      strokeRoadGroup(hwyFeats, hwyCap, '#181512', 6.8, '#c73d26', 3.8);
+    } else if (preset === 'charcoal') {
+      // Double-pass loose sketchy graphite pencil strokes + white chalk highlight on major avenues
+      strokeRoadGroup(minorFeats, minorCap, null, 0, 'rgba(42, 40, 36, 0.52)', 1.0);
+      strokeRoadGroup(majorFeats, majorCap, 'rgba(34, 32, 28, 0.78)', 4.2, 'rgba(244, 242, 234, 0.85)', 1.8);
+      ctx.save();
+      ctx.translate(1.2, -0.9);
+      strokeRoadGroup(majorFeats, majorCap, null, 0, 'rgba(44, 42, 38, 0.34)', 0.9);
+      ctx.restore();
+      strokeRoadGroup(hwyFeats, hwyCap, '#1e1c1a', 6.4, '#f4f2ea', 3.0, '#363430');
+    } else if (preset === 'risograph') {
+      // Deliberately misregistered 3-ink soy plates composited with multiply overprint
+      ctx.save();
+      ctx.globalCompositeOperation = 'multiply';
+      strokeRoadGroup(minorFeats, minorCap, null, 0, 'rgba(25, 40, 72, 0.42)', 1.1);
+      ctx.save();
+      ctx.translate(-1.3, 1.1);
+      strokeRoadGroup(majorFeats, majorCap, null, 0, 'rgba(27, 82, 168, 0.82)', 3.2);
+      ctx.restore();
+      ctx.save();
+      ctx.translate(1.7, -1.2);
+      strokeRoadGroup(hwyFeats, hwyCap, null, 0, 'rgba(232, 56, 80, 0.88)', 4.8);
+      ctx.restore();
+      ctx.restore();
     } else {
       strokeRoadGroup(minorFeats, minorCap, '#181410', 2.5, '#efe6d2', 0.9);
       strokeRoadGroup(majorFeats, majorCap, '#181410', 5.0, '#efe6d2', 2.2);
