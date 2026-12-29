@@ -79,6 +79,176 @@ function fillWrappedRadial(
   }
 }
 
+function strokeWrappedSegment(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  x: number,
+  y: number,
+  ex: number,
+  ey: number
+): void {
+  const minDx = Math.min(0, ex);
+  const maxDx = Math.max(0, ex);
+  const minDy = Math.min(0, ey);
+  const maxDy = Math.max(0, ey);
+  for (let dy = -h; dy <= h; dy += h) {
+    const y0 = y + dy;
+    if (y0 + maxDy < 0 || y0 + minDy > h) continue;
+    for (let dx = -w; dx <= w; dx += w) {
+      const x0 = x + dx;
+      if (x0 + maxDx < 0 || x0 + minDx > w) continue;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x0 + ex, y0 + ey);
+      ctx.stroke();
+    }
+  }
+}
+
+function fillWrappedDot(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  x: number,
+  y: number,
+  rad: number
+): void {
+  for (let dy = -h; dy <= h; dy += h) {
+    if (y + dy + rad < 0 || y + dy - rad > h) continue;
+    for (let dx = -w; dx <= w; dx += w) {
+      if (x + dx + rad < 0 || x + dx - rad > w) continue;
+      ctx.beginPath();
+      ctx.arc(x + dx, y + dy, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+/** Integer toroidal hash in [0, 1) — mathematically seamless modulo `period` */
+function hashTile2D(ix: number, iy: number, period: number, seed: number): number {
+  const wx = ((ix % period) + period) % period;
+  const wy = ((iy % period) + period) % period;
+  let h = (wx * 374761393 + wy * 668265263 + seed * 1442695041) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 0xffffffff;
+}
+
+/** C2-continuous periodic 2D value noise on [0, 1)^2 with exact integer period */
+function periodicValueNoise(u: number, v: number, period: number, seed: number): number {
+  const fx = u * period;
+  const fy = v * period;
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const tx = fx - x0;
+  const ty = fy - y0;
+  const sx = tx * tx * tx * (tx * (tx * 6 - 15) + 10);
+  const sy = ty * ty * ty * (ty * (ty * 6 - 15) + 10);
+  const n00 = hashTile2D(x0, y0, period, seed);
+  const n10 = hashTile2D(x0 + 1, y0, period, seed);
+  const n01 = hashTile2D(x0, y0 + 1, period, seed);
+  const n11 = hashTile2D(x0 + 1, y0 + 1, period, seed);
+  const nx0 = n00 + (n10 - n00) * sx;
+  const nx1 = n01 + (n11 - n01) * sx;
+  return nx0 + (nx1 - nx0) * sy;
+}
+
+/** Seamless multi-octave periodic fBM in [0, 1] */
+function periodicFbm(
+  u: number,
+  v: number,
+  basePeriod: number,
+  octaves: number,
+  seed: number,
+  persistence = 0.54
+): number {
+  let sum = 0;
+  let amp = 1;
+  let norm = 0;
+  let p = basePeriod;
+  for (let o = 0; o < octaves; o++) {
+    sum += periodicValueNoise(u, v, p, seed + o * 97) * amp;
+    norm += amp;
+    amp *= persistence;
+    p *= 2;
+  }
+  return sum / norm;
+}
+
+function clampByte(v: number): number {
+  return v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v);
+}
+
+/**
+ * Generates a mathematically seamless periodic watercolor pigment wash tile
+ * with domain-warped wet-on-wet organic blooms and subtle mineral pigment granulation.
+ */
+function buildSeamlessWatercolorWashTile(
+  key: string,
+  size: number,
+  seed: number,
+  palette: {
+    base: readonly [number, number, number];
+    dark: readonly [number, number, number];
+    light: readonly [number, number, number];
+    warm: readonly [number, number, number];
+    alpha?: number;
+    basePeriod?: number;
+    granulation?: number;
+  }
+): HTMLCanvasElement {
+  return makePatternTile(key, size, size, (ctx, w, h) => {
+    const img = ctx.createImageData(w, h);
+    const data = img.data;
+    const baseP = palette.basePeriod ?? 4;
+    const gran = palette.granulation ?? 0.14;
+    const fixedAlpha = palette.alpha;
+
+    for (let y = 0; y < h; y++) {
+      const v = y / h;
+      for (let x = 0; x < w; x++) {
+        const u = x / w;
+        // Domain-warped periodic coordinates so pigment flows organically instead of grid-aligned blobs
+        const wx = (periodicFbm(u, v, baseP, 2, seed + 13, 0.5) - 0.5) * 0.14;
+        const wy = (periodicFbm(u, v, baseP, 2, seed + 53, 0.5) - 0.5) * 0.14;
+        const uw = u + wx;
+        const vw = v + wy;
+
+        const wash = periodicFbm(uw, vw, baseP, 4, seed + 101, 0.55);
+        const bloom = periodicFbm(uw, vw, baseP * 2, 3, seed + 227, 0.5);
+        // Fine mineral pigment granulation settling into cold-press paper valleys
+        const grain = periodicValueNoise(u, v, Math.round(size / 4), seed + 409) * 0.65 +
+          periodicValueNoise(u, v, Math.round(size / 2), seed + 521) * 0.35;
+
+        // Subtle watercolor backrun/cauliflower ridge where wash crosses mid-contour
+        const edgeBand = Math.max(0, 1 - Math.abs(wash - 0.54) * 7.5) * 0.18;
+
+        let r = palette.base[0];
+        let g = palette.base[1];
+        let b = palette.base[2];
+
+        // Dark pigment pooling vs translucent paper-glow highlights
+        const darkT = Math.max(0, Math.min(1, (0.52 - wash) * 1.65 + edgeBand));
+        const lightT = Math.max(0, Math.min(1, (wash - 0.52) * 1.55));
+        const warmT = Math.max(0, Math.min(1, (bloom - 0.54) * 1.25));
+
+        r += (palette.dark[0] - r) * darkT + (palette.light[0] - r) * lightT + (palette.warm[0] - r) * warmT * 0.45;
+        g += (palette.dark[1] - g) * darkT + (palette.light[1] - g) * lightT + (palette.warm[1] - g) * warmT * 0.45;
+        b += (palette.dark[2] - b) * darkT + (palette.light[2] - b) * lightT + (palette.warm[2] - b) * warmT * 0.45;
+
+        // Subtle granulation modulation (keeps dark areas gently textured like real watercolor)
+        const granShift = (grain - 0.5) * 2 * gran * 28;
+        const idx = (y * w + x) * 4;
+        data[idx] = clampByte(r + granShift);
+        data[idx + 1] = clampByte(g + granShift);
+        data[idx + 2] = clampByte(b + granShift);
+        data[idx + 3] = fixedAlpha !== undefined ? clampByte(fixedAlpha * 255) : 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  });
+}
+
 function getPaperTextureTile(preset: MapStylePreset): HTMLCanvasElement {
   const key = `paper:${preset}`;
 
@@ -101,32 +271,14 @@ function getPaperTextureTile(preset: MapStylePreset): HTMLCanvasElement {
         const ey = Math.sin(ang) * len;
         ctx.strokeStyle = `rgba(92, 54, 18, ${(0.042 + rand() * 0.055).toFixed(4)})`;
         ctx.lineWidth = 0.65;
-        for (const dy of [-h, 0, h]) {
-          for (const dx of [-w, 0, w]) {
-            const x0 = x + dx;
-            const y0 = y + dy;
-            if (x0 + Math.max(0, ex) < 0 || x0 + Math.min(0, ex) > w) continue;
-            if (y0 + Math.max(0, ey) < 0 || y0 + Math.min(0, ey) > h) continue;
-            ctx.beginPath();
-            ctx.moveTo(x0, y0);
-            ctx.lineTo(x0 + ex, y0 + ey);
-            ctx.stroke();
-          }
-        }
+        strokeWrappedSegment(ctx, w, h, x, y, ex, ey);
       }
       for (let i = 0; i < 320; i++) {
         const x = rand() * w;
         const y = rand() * h;
         const rad = 0.5 + rand() * 1.4;
         ctx.fillStyle = `rgba(104, 58, 18, ${(0.055 + rand() * 0.085).toFixed(4)})`;
-        for (const dy of [-h, 0, h]) {
-          for (const dx of [-w, 0, w]) {
-            if (x + dx + rad < 0 || x + dx - rad > w || y + dy + rad < 0 || y + dy - rad > h) continue;
-            ctx.beginPath();
-            ctx.arc(x + dx, y + dy, rad, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
+        fillWrappedDot(ctx, w, h, x, y, rad);
       }
     });
   }
@@ -142,52 +294,70 @@ function getPaperTextureTile(preset: MapStylePreset): HTMLCanvasElement {
         const alpha = 0.045 + rand() * 0.06;
         fillWrappedRadial(ctx, w, h, x, y, r, `rgba(150, 102, 40, ${alpha.toFixed(4)})`);
       }
-      // Fine rag fibers
+      // Fine rag fibers (toroidally wrapped across tile edges)
       for (let i = 0; i < 950; i++) {
         const x = rand() * w;
         const y = rand() * h;
         const len = 3 + rand() * 16;
         const ang = (rand() - 0.5) * 0.9;
-        ctx.strokeStyle = `rgba(104, 68, 28, ${0.038 + rand() * 0.055})`;
+        ctx.strokeStyle = `rgba(104, 68, 28, ${(0.038 + rand() * 0.055).toFixed(4)})`;
         ctx.lineWidth = 0.65;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
-        ctx.stroke();
+        strokeWrappedSegment(ctx, w, h, x, y, Math.cos(ang) * len, Math.sin(ang) * len);
       }
-      // Subtle antiquarian foxing specks
+      // Subtle antiquarian foxing specks (toroidally wrapped)
       for (let i = 0; i < 240; i++) {
-        ctx.fillStyle = `rgba(116, 72, 24, ${0.045 + rand() * 0.065})`;
-        ctx.beginPath();
-        ctx.arc(rand() * w, rand() * h, 0.5 + rand() * 1.4, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillStyle = `rgba(116, 72, 24, ${(0.045 + rand() * 0.065).toFixed(4)})`;
+        fillWrappedDot(ctx, w, h, rand() * w, rand() * h, 0.5 + rand() * 1.4);
       }
     });
   }
 
   if (preset === 'watercolor') {
-    return makePatternTile(key, 192, 192, (ctx, w, h) => {
-      const rand = seededRand(0x7a7e2c);
-      // Cold-press 300gsm rough cotton paper dimples (micro highlight + valley shadow)
-      for (let i = 0; i < 1800; i++) {
-        const x = rand() * w;
-        const y = rand() * h;
-        const r = 0.8 + rand() * 2.2;
-        ctx.fillStyle =
-          i % 2 === 0 ? 'rgba(118, 102, 80, 0.058)' : 'rgba(255, 255, 255, 0.14)';
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fill();
+    // True seamless 256x256 300gsm cold-press cotton paper micro-tooth via directional periodic heightfield
+    return makePatternTile(key, 256, 256, (ctx, w, h) => {
+      const img = ctx.createImageData(w, h);
+      const data = img.data;
+      const heightField = new Float32Array(w * h);
+
+      for (let y = 0; y < h; y++) {
+        const v = y / h;
+        for (let x = 0; x < w; x++) {
+          const u = x / w;
+          // Organic cold-press cotton felt tooth (fine + medium dimples + faint warm deckle variation)
+          const tooth =
+            periodicValueNoise(u, v, 64, 0x71a1) * 0.45 +
+            periodicValueNoise(u, v, 32, 0x71a2) * 0.35 +
+            periodicValueNoise(u, v, 16, 0x71a3) * 0.20;
+          const fiberH = periodicValueNoise(u, v * 3.0, 24, 0x71a4) * 0.14;
+          heightField[y * w + x] = tooth + fiberH;
+        }
       }
-      // Soft cotton weave ridges
-      ctx.strokeStyle = 'rgba(122, 106, 84, 0.04)';
-      ctx.lineWidth = 0.8;
-      for (let y = 0; y < h; y += 6) {
-        ctx.beginPath();
-        ctx.moveTo(0, y + (rand() - 0.5) * 2);
-        ctx.lineTo(w, y + (rand() - 0.5) * 2);
-        ctx.stroke();
+
+      for (let y = 0; y < h; y++) {
+        const ym = (y - 1 + h) % h;
+        const yp = (y + 1) % h;
+        for (let x = 0; x < w; x++) {
+          const xm = (x - 1 + w) % w;
+          const xp = (x + 1) % w;
+          // Directional raking light from upper-left reveals genuine tactile paper tooth without polka-dot artifacts
+          const gx = heightField[y * w + xp] - heightField[y * w + xm];
+          const gy = heightField[yp * w + x] - heightField[ym * w + x];
+          const slope = (gx + gy) * 1.45;
+          const idx = (y * w + x) * 4;
+          if (slope >= 0) {
+            data[idx] = 255;
+            data[idx + 1] = 252;
+            data[idx + 2] = 244;
+            data[idx + 3] = clampByte(Math.min(0.085, slope * 0.18) * 255);
+          } else {
+            data[idx] = 104;
+            data[idx + 1] = 90;
+            data[idx + 2] = 74;
+            data[idx + 3] = clampByte(Math.min(0.085, -slope * 0.20) * 255);
+          }
+        }
       }
+      ctx.putImageData(img, 0, 0);
     });
   }
 
@@ -237,8 +407,35 @@ function getPaperTextureTile(preset: MapStylePreset): HTMLCanvasElement {
     }
     for (let i = 0; i < 420; i++) {
       ctx.fillStyle = 'rgba(24, 18, 12, 0.05)';
-      ctx.fillRect(rand() * w, rand() * h, 1.3, 1.3);
+      fillWrappedDot(ctx, w, h, rand() * w, rand() * h, 0.7);
     }
+  });
+}
+
+/**
+ * Secondary prime-sized (257x257) seamless watercolor pigment cloud layer.
+ * Combined with the 384x384 primary wash (gcd(384, 257) = 1), the repeat period
+ * expands to 98,688 x 98,688 px so large lakes and forests show zero perceptible tiling.
+ */
+function getWatercolorSecondaryWash(kind: 'water' | 'park'): HTMLCanvasElement {
+  const key = `wc-mod:${kind}`;
+  if (kind === 'water') {
+    return buildSeamlessWatercolorWashTile(key, 257, 0x9183, {
+      base: [152, 194, 214],
+      dark: [64, 114, 152],
+      light: [216, 236, 245],
+      warm: [112, 166, 188],
+      basePeriod: 3,
+      granulation: 0.07,
+    });
+  }
+  return buildSeamlessWatercolorWashTile(key, 257, 0x6247, {
+    base: [192, 212, 166],
+    dark: [108, 146, 86],
+    light: [232, 238, 196],
+    warm: [196, 198, 122],
+    basePeriod: 3,
+    granulation: 0.07,
   });
 }
 
@@ -282,61 +479,59 @@ function getWaterFillPattern(preset: MapStylePreset): HTMLCanvasElement {
   }
 
   if (preset === 'watercolor') {
-    return makePatternTile(key, 192, 192, (ctx, w, h) => {
-      const rand = seededRand(0x4a7e99);
-      ctx.fillStyle = '#9ecae0';
-      ctx.fillRect(0, 0, w, h);
-      // Layered wet-on-wet cerulean / Prussian watercolor brush clouds
-      for (let i = 0; i < 56; i++) {
-        const x = rand() * w;
-        const y = rand() * h;
-        const r = 16 + rand() * 40;
-        const g = ctx.createRadialGradient(x, y, 2, x, y, r);
-        const col =
-          i % 3 === 0
-            ? 'rgba(54, 128, 174, 0.32)'
-            : i % 3 === 1
-              ? 'rgba(182, 222, 238, 0.38)'
-              : 'rgba(42, 102, 148, 0.22)';
-        g.addColorStop(0, col);
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(x - r, y - r, r * 2, r * 2);
-      }
+    return buildSeamlessWatercolorWashTile(key, 384, 0x4a7e, {
+      base: [132, 174, 198],
+      dark: [74, 118, 152],
+      light: [190, 218, 232],
+      warm: [104, 154, 178],
+      basePeriod: 4,
+      granulation: 0.14,
     });
   }
 
-  // Realm Atlas: aged parchment sea with faint engraved horizontal wave-hatch stipples
+  // Realm Atlas: aged parchment sea with staggered, toroidally wrapped engraved wave flourishes
   if (preset === 'realmatlas') {
-    return makePatternTile(key, 64, 24, (ctx, w, h) => {
+    return makePatternTile(key, 128, 48, (ctx, w, h) => {
+      const rand = seededRand(0x5ea911);
       ctx.fillStyle = '#ddd0ac';
       ctx.fillRect(0, 0, w, h);
       ctx.strokeStyle = 'rgba(72, 46, 22, 0.16)';
       ctx.lineWidth = 0.75;
-      for (let y = 4; y < h; y += 6) {
-        ctx.beginPath();
-        ctx.moveTo(2, y + 0.5);
-        ctx.quadraticCurveTo(14, y - 1.2, 24, y + 0.5);
-        ctx.moveTo(36, y + 1.5);
-        ctx.quadraticCurveTo(48, y, 58, y + 1.5);
-        ctx.stroke();
+      for (let row = 0; row < 8; row++) {
+        const baseY = row * 6 + 3;
+        const count = 2 + (row % 2);
+        for (let k = 0; k < count; k++) {
+          const x0 = ((k / count) * w + rand() * 22 + row * 19) % w;
+          const span = 16 + rand() * 14;
+          const amp = 1.0 + rand() * 0.9;
+          for (const dx of [-w, 0, w]) {
+            const sx = x0 + dx;
+            if (sx + span < 0 || sx > w) continue;
+            ctx.beginPath();
+            ctx.moveTo(sx, baseY);
+            ctx.quadraticCurveTo(sx + span * 0.5, baseY - amp, sx + span, baseY);
+            ctx.stroke();
+          }
+        }
       }
     });
   }
 
-  // Parchment: antique verdigris wash with delicate copperplate horizontal engraved stipple lines
-  return makePatternTile(key, 48, 18, (ctx, w, h) => {
+  // Parchment: antique verdigris wash with staggered copperplate horizontal stipple dashes
+  return makePatternTile(key, 128, 36, (ctx, w, h) => {
+    const rand = seededRand(0x5ea222);
     ctx.fillStyle = '#cbd6cc';
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = 'rgba(74, 58, 38, 0.20)';
     ctx.lineWidth = 0.7;
-    for (let y = 3; y < h; y += 6) {
-      ctx.beginPath();
-      ctx.moveTo(0, y + 0.5);
-      ctx.lineTo(w * 0.42, y + 0.5);
-      ctx.moveTo(w * 0.58, y + 0.5);
-      ctx.lineTo(w, y + 0.5);
-      ctx.stroke();
+    for (let row = 0; row < 6; row++) {
+      const y = row * 6 + 3.5;
+      let x = (row * 23) % 32;
+      while (x < w) {
+        const dash = 14 + rand() * 18;
+        strokeWrappedSegment(ctx, w, h, x, y, dash, 0);
+        x += dash + 10 + rand() * 16;
+      }
     }
   });
 }
@@ -346,29 +541,47 @@ function getParkFillPattern(preset: MapStylePreset): HTMLCanvasElement {
   const key = `parkpat:${preset}`;
 
   if (preset === 'woodcut') {
-    return makePatternTile(key, 40, 40, (ctx, w, h) => {
+    return makePatternTile(key, 160, 160, (ctx, w, h) => {
+      const rand = seededRand(0x300d77);
       ctx.fillStyle = '#e7ddc4';
       ctx.fillRect(0, 0, w, h);
-      const trees = [
-        [10, 14],
-        [28, 12],
-        [18, 31],
-        [34, 30],
-      ];
+      const wrappedDist = (x1: number, y1: number, x2: number, y2: number): number => {
+        let dx = Math.abs(x1 - x2);
+        let dy = Math.abs(y1 - y2);
+        if (dx > w * 0.5) dx = w - dx;
+        if (dy > h * 0.5) dy = h - dy;
+        return Math.hypot(dx, dy);
+      };
+      const trees: Array<[number, number, number]> = [];
+      for (let attempt = 0; attempt < 260 && trees.length < 44; attempt++) {
+        const tx = rand() * w;
+        const ty = rand() * h;
+        const r = 3.0 + rand() * 1.4;
+        if (trees.some(([ox, oy, or]) => wrappedDist(tx, ty, ox, oy) < (r + or) * 2.1)) continue;
+        trees.push([tx, ty, r]);
+      }
+      trees.sort((a, b) => a[1] - b[1]);
       ctx.strokeStyle = '#1b1712';
-      ctx.lineWidth = 1.15;
-      for (const [tx, ty] of trees) {
-        ctx.beginPath();
-        ctx.moveTo(tx, ty + 4);
-        ctx.lineTo(tx, ty - 2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(tx, ty - 4, 3.3, Math.PI * 0.85, Math.PI * 2.15);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(tx - 3.5, ty + 4);
-        ctx.lineTo(tx + 3.5, ty + 4);
-        ctx.stroke();
+      ctx.lineWidth = 1.1;
+      for (const [tx, ty, r] of trees) {
+        for (const dy of [-h, 0, h]) {
+          for (const dx of [-w, 0, w]) {
+            const x = tx + dx;
+            const y = ty + dy;
+            if (x + r * 2 < 0 || x - r * 2 > w || y + r * 2.5 < 0 || y - r * 2.5 > h) continue;
+            ctx.beginPath();
+            ctx.moveTo(x, y + r * 1.1);
+            ctx.lineTo(x, y - r * 0.5);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(x, y - r * 1.1, r, Math.PI * 0.85, Math.PI * 2.15);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(x - r, y + r * 1.1);
+            ctx.lineTo(x + r, y + r * 1.1);
+            ctx.stroke();
+          }
+        }
       }
     });
   }
@@ -389,36 +602,52 @@ function getParkFillPattern(preset: MapStylePreset): HTMLCanvasElement {
   }
 
   if (preset === 'watercolor') {
-    return makePatternTile(key, 160, 160, (ctx, w, h) => {
-      const rand = seededRand(0x3a9144);
-      ctx.fillStyle = '#cbe0b4';
-      ctx.fillRect(0, 0, w, h);
-      for (let i = 0; i < 48; i++) {
+    const baseTile = buildSeamlessWatercolorWashTile(key, 384, 0x3a91, {
+      base: [168, 194, 144],
+      dark: [106, 142, 86],
+      light: [212, 224, 178],
+      warm: [184, 194, 118],
+      basePeriod: 4,
+      granulation: 0.13,
+    });
+    // Add delicate toroidally-wrapped botanical brush flecks (Poisson-spaced, zero edge clipping!)
+    const ctx = baseTile.getContext('2d');
+    if (ctx) {
+      const w = baseTile.width;
+      const h = baseTile.height;
+      const rand = seededRand(0x3a9155);
+      const wrappedDist = (x1: number, y1: number, x2: number, y2: number): number => {
+        let dx = Math.abs(x1 - x2);
+        let dy = Math.abs(y1 - y2);
+        if (dx > w * 0.5) dx = w - dx;
+        if (dy > h * 0.5) dy = h - dy;
+        return Math.hypot(dx, dy);
+      };
+      const wisps: Array<[number, number, number, number]> = [];
+      for (let i = 0; i < 180 && wisps.length < 36; i++) {
         const x = rand() * w;
         const y = rand() * h;
-        const r = 12 + rand() * 30;
-        const g = ctx.createRadialGradient(x, y, 2, x, y, r);
-        const col =
-          i % 3 === 0
-            ? 'rgba(112, 166, 84, 0.36)'
-            : i % 3 === 1
-              ? 'rgba(186, 202, 108, 0.32)'
-              : 'rgba(78, 132, 68, 0.24)';
-        g.addColorStop(0, col);
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+        const r = 4.5 + rand() * 4.5;
+        if (wisps.some(([ox, oy, or]) => wrappedDist(x, y, ox, oy) < (r + or) * 2.4)) continue;
+        wisps.push([x, y, r, rand() * Math.PI * 2]);
       }
-      ctx.strokeStyle = 'rgba(46, 72, 36, 0.24)';
+      ctx.strokeStyle = 'rgba(54, 82, 42, 0.17)';
       ctx.lineWidth = 0.85;
-      for (let i = 0; i < 24; i++) {
-        const tx = rand() * w;
-        const ty = rand() * h;
-        ctx.beginPath();
-        ctx.arc(tx, ty, 3 + rand() * 3.5, 0.2, Math.PI * 1.85);
-        ctx.stroke();
+      ctx.lineCap = 'round';
+      for (const [wx, wy, r, startAng] of wisps) {
+        for (const dy of [-h, 0, h]) {
+          for (const dx of [-w, 0, w]) {
+            const tx = wx + dx;
+            const ty = wy + dy;
+            if (tx + r + 2 < 0 || tx - r - 2 > w || ty + r + 2 < 0 || ty - r - 2 > h) continue;
+            ctx.beginPath();
+            ctx.arc(tx, ty, r, startAng, startAng + Math.PI * 1.15);
+            ctx.stroke();
+          }
+        }
       }
-    });
+    }
+    return baseTile;
   }
 
   // Realm Atlas: seamless 192×192 organically clustered hand-inked woodland with natural clearings
@@ -523,28 +752,56 @@ function getParkFillPattern(preset: MapStylePreset): HTMLCanvasElement {
     });
   }
 
-  // Parchment: antique olive-buff wash with delicate engraved deciduous grove tufts
-  return makePatternTile(key, 48, 48, (ctx, w, h) => {
+  // Parchment: seamless 192×192 olive-buff wash with organically scattered engraved deciduous grove tufts
+  return makePatternTile(key, 192, 192, (ctx, w, h) => {
+    const rand = seededRand(0x50a977);
     ctx.fillStyle = '#dad8b0';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = 'rgba(72, 54, 28, 0.38)';
+    for (let i = 0; i < 16; i++) {
+      fillWrappedRadial(
+        ctx,
+        w,
+        h,
+        rand() * w,
+        rand() * h,
+        18 + rand() * 34,
+        i % 2 === 0 ? 'rgba(134, 132, 76, 0.12)' : 'rgba(232, 226, 178, 0.18)'
+      );
+    }
+    const wrappedDist = (x1: number, y1: number, x2: number, y2: number): number => {
+      let dx = Math.abs(x1 - x2);
+      let dy = Math.abs(y1 - y2);
+      if (dx > w * 0.5) dx = w - dx;
+      if (dy > h * 0.5) dy = h - dy;
+      return Math.hypot(dx, dy);
+    };
+    const spots: Array<[number, number, number]> = [];
+    for (let attempt = 0; attempt < 220 && spots.length < 38; attempt++) {
+      const tx = rand() * w;
+      const ty = rand() * h;
+      const r = 3.2 + rand() * 1.6;
+      if (spots.some(([ox, oy, or]) => wrappedDist(tx, ty, ox, oy) < (r + or) * 2.2)) continue;
+      spots.push([tx, ty, r]);
+    }
+    ctx.strokeStyle = 'rgba(72, 54, 28, 0.36)';
     ctx.lineWidth = 0.85;
-    const spots = [
-      [11, 16],
-      [33, 14],
-      [22, 34],
-      [41, 36],
-    ];
-    for (const [tx, ty] of spots) {
-      ctx.beginPath();
-      ctx.arc(tx, ty - 2, 3.6, Math.PI * 0.9, Math.PI * 2.1);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(tx - 1, ty + 3);
-      ctx.lineTo(tx - 1, ty - 1);
-      ctx.moveTo(tx - 3.5, ty + 3.2);
-      ctx.lineTo(tx + 4, ty + 3.2);
-      ctx.stroke();
+    for (const [tx, ty, r] of spots) {
+      for (const dy of [-h, 0, h]) {
+        for (const dx of [-w, 0, w]) {
+          const x = tx + dx;
+          const y = ty + dy;
+          if (x + r * 2 < 0 || x - r * 2 > w || y + r * 2 < 0 || y - r * 2 > h) continue;
+          ctx.beginPath();
+          ctx.arc(x, y - 2, r, Math.PI * 0.9, Math.PI * 2.1);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(x - 1, y + 3);
+          ctx.lineTo(x - 1, y - 1);
+          ctx.moveTo(x - r, y + 3.2);
+          ctx.lineTo(x + r + 0.5, y + 3.2);
+          ctx.stroke();
+        }
+      }
     }
   });
 }
@@ -861,23 +1118,44 @@ function compositeSeamlessRegion(
   h: number,
   dpr: number,
   pattern: CanvasPattern | string,
-  outlinePasses: Array<{ color: string; blur: number; offsetPx: number; alpha: number; innerOnly?: boolean }>
+  outlinePasses: Array<{ color: string; blur: number; offsetPx: number; alpha: number; innerOnly?: boolean }>,
+  secondaryOverlay?: {
+    pattern: CanvasPattern;
+    alpha: number;
+    offsetX: number;
+    offsetY: number;
+  },
+  worldOffset?: { x: number; y: number }
 ): void {
   const pw = scratch.width;
   const ph = scratch.height;
   const dstW = ctx.canvas.width;
   const dstH = ctx.canvas.height;
+  const ox = worldOffset?.x ?? 0;
+  const oy = worldOffset?.y ?? 0;
 
-  // 1. Paint pattern/color clipped to exact union silhouette on scratch canvas
+  // 1. Paint pattern/color clipped to exact union silhouette on scratch canvas (anchored to world coords when panning!)
   scratchCtx.setTransform(1, 0, 0, 1, 0, 0);
   scratchCtx.globalCompositeOperation = 'source-over';
   scratchCtx.globalAlpha = 1;
   scratchCtx.clearRect(0, 0, pw, ph);
   scratchCtx.drawImage(maskCanvas, 0, 0, pw, ph);
   scratchCtx.globalCompositeOperation = 'source-in';
-  scratchCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  scratchCtx.setTransform(dpr, 0, 0, dpr, ox * dpr, oy * dpr);
   scratchCtx.fillStyle = pattern;
-  scratchCtx.fillRect(0, 0, w, h);
+  scratchCtx.fillRect(-ox, -oy, w, h);
+
+  // Optional coprime secondary wash pass (breaks up long-range repetition across large lakes & forests)
+  if (secondaryOverlay) {
+    const sx = ox + secondaryOverlay.offsetX;
+    const sy = oy + secondaryOverlay.offsetY;
+    scratchCtx.globalCompositeOperation = 'source-atop';
+    scratchCtx.globalAlpha = secondaryOverlay.alpha;
+    scratchCtx.setTransform(dpr, 0, 0, dpr, sx * dpr, sy * dpr);
+    scratchCtx.fillStyle = secondaryOverlay.pattern;
+    scratchCtx.fillRect(-sx, -sy, w, h);
+    scratchCtx.globalAlpha = 1;
+  }
 
   // Copy filled region onto main canvas at exact full canvas dimensions (100% alignment!)
   ctx.save();
@@ -1741,10 +2019,26 @@ export function renderDraftingMap(
     const [scCanvas, scCtx] = ensureOffscreen(scratchCanvas, mw, mh);
     scratchCanvas = scCanvas;
 
+    // World-space pattern anchor (keeps watercolor washes & woodlands locked to geography while panning)
+    const center = map.getCenter();
+    const mercScale = 512 * Math.pow(2, map.getZoom());
+    const cRad = (Math.max(-85.0511, Math.min(85.0511, center.lat)) * Math.PI) / 180;
+    const worldCx = ((center.lng + 180) / 360) * mercScale;
+    const worldCy = (0.5 - Math.log(Math.tan(cRad) + 1 / Math.cos(cRad)) / (2 * Math.PI)) * mercScale;
+    // Modulo 98688 (384 * 257) avoids float precision loss at high zooms while staying exact across both coprime periods
+    const patAnchor = {
+      x: -(((worldCx - w * 0.5) % 98688 + 98688) % 98688),
+      y: -(((worldCy - h * 0.5) % 98688 + 98688) % 98688),
+    };
+
     // 2a. Seamless Parks / Groves / Foliage Wash
     const parkFeats = safeQuery(['parks-fill']);
     if (pmCtx && scCtx && fillPolygonUnionMask(pmCtx, map, parkFeats, w, h, maskScale)) {
-      const parkPat = getCachedPattern(ctx, `park:${preset}`, () => getParkFillPattern(preset)) ?? '#bdd6b3';
+      const parkPat = getCachedPattern(scCtx, `park:${preset}`, () => getParkFillPattern(preset)) ?? '#bdd6b3';
+      const parkModPat =
+        preset === 'watercolor'
+          ? getCachedPattern(scCtx, 'wc-mod:park', () => getWatercolorSecondaryWash('park'))
+          : null;
       const parkOutlines =
         preset === 'watercolor'
           ? [
@@ -1757,13 +2051,29 @@ export function renderDraftingMap(
               ? [{ color: '#1b1712', blur: 0, offsetPx: 1.2, alpha: 0.72 }]
               : [{ color: '#6e5c3a', blur: 0, offsetPx: 1.0, alpha: 0.55 }];
 
-      compositeSeamlessRegion(ctx, pmCanvas, scCanvas, scCtx, w, h, maskScale, parkPat, parkOutlines);
+      compositeSeamlessRegion(
+        ctx,
+        pmCanvas,
+        scCanvas,
+        scCtx,
+        w,
+        h,
+        maskScale,
+        parkPat,
+        parkOutlines,
+        parkModPat ? { pattern: parkModPat, alpha: 0.44, offsetX: 83, offsetY: 137 } : undefined,
+        patAnchor
+      );
     }
 
     // 2b. Seamless Water Silhouette + Signature Coastline Effects (ZERO tile seams!)
     const waterFeats = safeQuery(['water-fill']);
     if (wmCtx && scCtx && fillPolygonUnionMask(wmCtx, map, waterFeats, w, h, maskScale)) {
-      const waterPat = getCachedPattern(ctx, `water:${preset}`, () => getWaterFillPattern(preset)) ?? '#a0c4d8';
+      const waterPat = getCachedPattern(scCtx, `water:${preset}`, () => getWaterFillPattern(preset)) ?? '#a0c4d8';
+      const waterModPat =
+        preset === 'watercolor'
+          ? getCachedPattern(scCtx, 'wc-mod:water', () => getWatercolorSecondaryWash('water'))
+          : null;
       const waterOutlines =
         preset === 'realmatlas'
           ? fastMode
@@ -1803,7 +2113,19 @@ export function renderDraftingMap(
                   { color: '#181410', blur: 0, offsetPx: 5.8, alpha: 0.80, innerOnly: true },
                 ];
 
-      compositeSeamlessRegion(ctx, wmCanvas, scCanvas, scCtx, w, h, maskScale, waterPat, waterOutlines);
+      compositeSeamlessRegion(
+        ctx,
+        wmCanvas,
+        scCanvas,
+        scCtx,
+        w,
+        h,
+        maskScale,
+        waterPat,
+        waterOutlines,
+        waterModPat ? { pattern: waterModPat, alpha: 0.46, offsetX: 113, offsetY: 67 } : undefined,
+        patAnchor
+      );
     }
 
     // 2c. Waterways (rivers & creeks)
