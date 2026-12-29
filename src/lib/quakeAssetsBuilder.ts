@@ -24,8 +24,8 @@ import {
 import { buildQuakeAxeLocalMesh, QUAKE_AXE_IDLE_POSE } from './quakeAxeMesh';
 import {
   renderQuakeArmorIconRgba,
-  renderQuakeAxeIconRgba,
   renderQuakeBigCharRgba,
+  renderQuakeCompassIconRgba,
   renderQuakeRangerFaceRgba,
 } from './quakeHudArt';
 import { buildCleanRoomProgsDat } from './quakeProgsBuilder';
@@ -262,19 +262,19 @@ function buildFacePic(
 }
 
 function buildStatusBar(palette: Uint8Array, sbarBg: ProceduralTexture): ArrayBuffer {
-  // Stamp the single-bit bloody Quake Axe emblem into the rightmost icon well (224..247)
+  // Stamp the hammered bronze compass dial emblem into the rightmost icon well (224..247)
   const w = 320;
   const h = 24;
   const composite = new Uint8Array(sbarBg.rgba);
-  const axe = renderQuakeAxeIconRgba();
+  const compass = renderQuakeCompassIconRgba();
   for (let y = 0; y < 24; y++) {
     for (let x = 0; x < 24; x++) {
       const si = (y * 24 + x) << 2;
-      if (axe[si + 3] < 128) continue;
+      if (compass[si + 3] < 128) continue;
       const di = (y * w + (224 + x)) << 2;
-      composite[di] = axe[si];
-      composite[di + 1] = axe[si + 1];
-      composite[di + 2] = axe[si + 2];
+      composite[di] = compass[si];
+      composite[di + 1] = compass[si + 1];
+      composite[di + 2] = compass[si + 2];
       composite[di + 3] = 255;
     }
   }
@@ -942,6 +942,7 @@ function toArrayBuffer(u8: Uint8Array): ArrayBuffer {
         'crosshair 1',
         'fov 90',
         'viewsize 110',
+        'r_drawviewmodel 0',
         'r_novis 1',
         'gl_texturemode GL_NEAREST',
         'map bitmaps',

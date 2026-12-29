@@ -81,17 +81,30 @@ const DOOM_FONT_5X7: Record<string, number[]> = {
   ']': [0x0e, 0x02, 0x02, 0x02, 0x02, 0x02, 0x0e],
   A: [0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
   B: [0x1e, 0x11, 0x11, 0x1e, 0x11, 0x11, 0x1e],
+  C: [0x0e, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0e],
+  D: [0x1e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1e],
   E: [0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f],
+  F: [0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x10],
+  G: [0x0e, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0f],
   H: [0x11, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
+  I: [0x0e, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0e],
+  J: [0x07, 0x02, 0x02, 0x02, 0x12, 0x12, 0x0c],
+  K: [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
   L: [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1f],
   M: [0x11, 0x1b, 0x15, 0x15, 0x11, 0x11, 0x11],
+  N: [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
   O: [0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e],
   P: [0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10],
+  Q: [0x0e, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0d],
   R: [0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11],
   S: [0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e],
   T: [0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
   U: [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e],
   V: [0x11, 0x11, 0x11, 0x11, 0x11, 0x0a, 0x04],
+  W: [0x11, 0x11, 0x11, 0x15, 0x15, 0x1b, 0x11],
+  X: [0x11, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0x11],
+  Y: [0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04],
+  Z: [0x1f, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1f],
   ' ': [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
 };
 
@@ -161,9 +174,6 @@ export function DoomMode({
     yaw: Math.PI / 2, // +Y = North
     bobPhase: 0,
     bobAmp: 0,
-    weapon: 2 as 1 | 2 | 3, // 1=Pistol, 2=Shotgun, 3=Chaingun
-    ammo: 50,
-    fireTimer: 0,
     lookFaceDir: 0,
     lookTimer: 1.5,
   });
@@ -176,8 +186,6 @@ export function DoomMode({
     place: 'E1M1',
     elevM: 0,
     buildings: 0,
-    weapon: 2,
-    ammo: 50,
   });
 
   const loadChunk = useCallback(
@@ -242,22 +250,7 @@ export function DoomMode({
         setAutomapOn(automapRef.current);
         return;
       }
-      if (e.key === '1') {
-        e.preventDefault();
-        e.stopPropagation();
-        playerRef.current.weapon = 1;
-        setHudInfo((h) => ({ ...h, weapon: 1 }));
-      } else if (e.key === '2') {
-        e.preventDefault();
-        e.stopPropagation();
-        playerRef.current.weapon = 2;
-        setHudInfo((h) => ({ ...h, weapon: 2 }));
-      } else if (e.key === '3') {
-        e.preventDefault();
-        e.stopPropagation();
-        playerRef.current.weapon = 3;
-        setHudInfo((h) => ({ ...h, weapon: 3 }));
-      } else if (e.key === 'Escape') {
+      if (e.key === 'Escape') {
         if (document.querySelector('.drawer')) return;
         e.preventDefault();
         e.stopPropagation();
@@ -300,14 +293,6 @@ export function DoomMode({
     const onMouseDown = (e: MouseEvent) => {
       dragging = true;
       lastX = e.clientX;
-      // Fire weapon on left click
-      if (e.button === 0 && playerRef.current.fireTimer <= 0) {
-        playerRef.current.fireTimer = playerRef.current.weapon === 3 ? 0.11 : playerRef.current.weapon === 2 ? 0.42 : 0.24;
-        if (playerRef.current.ammo > 0) {
-          playerRef.current.ammo = Math.max(0, playerRef.current.ammo - 1);
-          setHudInfo((h) => ({ ...h, ammo: playerRef.current.ammo }));
-        }
-      }
       if (canvasEl && !document.pointerLockElement) {
         try {
           Promise.resolve(canvasEl.requestPointerLock?.()).catch(() => {});
@@ -414,151 +399,11 @@ export function DoomMode({
     let lastTs = performance.now();
     let hudTick = 0;
 
-    const drawWeaponAndHud = (timeSec: number, showWeapon: boolean) => {
+    const drawStatusHud = () => {
       const p = playerRef.current;
       const sc = resW / 320;
 
-      // 1. Classic 1993 Doom Weapon Sprite (hidden when viewing Automap!)
-      if (showWeapon) {
-        const bobX = Math.cos(p.bobPhase) * 9 * p.bobAmp;
-        const bobY = Math.abs(Math.sin(p.bobPhase)) * 7 * p.bobAmp;
-        const recoil = p.fireTimer > 0 ? Math.sin((p.fireTimer / 0.35) * Math.PI) * 14 : 0;
-        const cx = Math.round(resW * 0.5 + bobX);
-        const baseY = Math.round(viewH + bobY + recoil);
-
-        // Muzzle flash
-        if (p.fireTimer > (p.weapon === 3 ? 0.04 : 0.14)) {
-          ctx.fillStyle = '#ff7818';
-          ctx.beginPath();
-          ctx.moveTo(cx, baseY - 76 * sc);
-          ctx.lineTo(cx - 10 * sc, baseY - 56 * sc);
-          ctx.lineTo(cx - 22 * sc, baseY - 50 * sc);
-          ctx.lineTo(cx - 12 * sc, baseY - 40 * sc);
-          ctx.lineTo(cx + 12 * sc, baseY - 40 * sc);
-          ctx.lineTo(cx + 22 * sc, baseY - 50 * sc);
-          ctx.lineTo(cx + 10 * sc, baseY - 56 * sc);
-          ctx.closePath();
-          ctx.fill();
-          ctx.fillStyle = '#fff599';
-          ctx.beginPath();
-          ctx.moveTo(cx, baseY - 68 * sc);
-          ctx.lineTo(cx - 11 * sc, baseY - 48 * sc);
-          ctx.lineTo(cx + 11 * sc, baseY - 48 * sc);
-          ctx.closePath();
-          ctx.fill();
-        }
-
-        if (p.weapon === 1) {
-          // Detailed 1993 Doom Pistol + Gloved Hand
-          // Slide body
-          ctx.fillStyle = '#1b1c20';
-          ctx.fillRect(cx - 8 * sc, baseY - 52 * sc, 16 * sc, 30 * sc);
-          ctx.fillStyle = '#474952';
-          ctx.fillRect(cx - 6 * sc, baseY - 50 * sc, 12 * sc, 26 * sc);
-          ctx.fillStyle = '#787b86';
-          ctx.fillRect(cx - 3 * sc, baseY - 50 * sc, 5 * sc, 24 * sc);
-          // Front sight & barrel tip
-          ctx.fillStyle = '#111216';
-          ctx.fillRect(cx - 3 * sc, baseY - 54 * sc, 6 * sc, 4 * sc);
-          ctx.fillStyle = '#b4b8c2';
-          ctx.fillRect(cx - 1 * sc, baseY - 55 * sc, 2 * sc, 3 * sc);
-          // Rear sight notch
-          ctx.fillStyle = '#2b2d34';
-          ctx.fillRect(cx - 7 * sc, baseY - 26 * sc, 14 * sc, 5 * sc);
-          // Gloved marine hands clasping grip
-          ctx.fillStyle = '#4d3524';
-          ctx.fillRect(cx - 14 * sc, baseY - 24 * sc, 28 * sc, 26 * sc);
-          ctx.fillStyle = '#7a5438';
-          ctx.fillRect(cx - 11 * sc, baseY - 22 * sc, 22 * sc, 22 * sc);
-          ctx.fillStyle = '#9c6e4c';
-          ctx.fillRect(cx - 8 * sc, baseY - 20 * sc, 7 * sc, 12 * sc);
-          ctx.fillRect(cx + 2 * sc, baseY - 19 * sc, 6 * sc, 11 * sc);
-          // Finger knuckle dividers
-          ctx.fillStyle = '#382418';
-          ctx.fillRect(cx - 10 * sc, baseY - 14 * sc, 20 * sc, 2 * sc);
-          ctx.fillRect(cx - 10 * sc, baseY - 9 * sc, 20 * sc, 2 * sc);
-        } else if (p.weapon === 2) {
-          // Detailed 1993 Doom Pump Shotgun (tapered blued steel barrel + checkered wood pump + gloved fist)
-          // Tapered barrel outer outline
-          ctx.fillStyle = '#181a1e';
-          ctx.beginPath();
-          ctx.moveTo(cx - 11 * sc, baseY - 24 * sc);
-          ctx.lineTo(cx - 6 * sc, baseY - 62 * sc);
-          ctx.lineTo(cx + 6 * sc, baseY - 62 * sc);
-          ctx.lineTo(cx + 11 * sc, baseY - 24 * sc);
-          ctx.closePath();
-          ctx.fill();
-          // Shaded blued-steel barrel + top highlight ridge
-          ctx.fillStyle = '#4c505a';
-          ctx.beginPath();
-          ctx.moveTo(cx - 8 * sc, baseY - 24 * sc);
-          ctx.lineTo(cx - 4 * sc, baseY - 60 * sc);
-          ctx.lineTo(cx + 4 * sc, baseY - 60 * sc);
-          ctx.lineTo(cx + 8 * sc, baseY - 24 * sc);
-          ctx.closePath();
-          ctx.fill();
-          ctx.fillStyle = '#8b909c';
-          ctx.beginPath();
-          ctx.moveTo(cx - 3 * sc, baseY - 24 * sc);
-          ctx.lineTo(cx - 1.5 * sc, baseY - 60 * sc);
-          ctx.lineTo(cx + 1.5 * sc, baseY - 60 * sc);
-          ctx.lineTo(cx + 3 * sc, baseY - 24 * sc);
-          ctx.closePath();
-          ctx.fill();
-          // Brass bead front sight
-          ctx.fillStyle = '#e8c858';
-          ctx.fillRect(cx - 1.5 * sc, baseY - 64 * sc, 3 * sc, 3 * sc);
-          // Checkered mahogany pump forend
-          ctx.fillStyle = '#4c2b16';
-          ctx.beginPath();
-          ctx.moveTo(cx - 15 * sc, baseY - 10 * sc);
-          ctx.lineTo(cx - 11 * sc, baseY - 32 * sc);
-          ctx.lineTo(cx + 11 * sc, baseY - 32 * sc);
-          ctx.lineTo(cx + 15 * sc, baseY - 10 * sc);
-          ctx.closePath();
-          ctx.fill();
-          ctx.fillStyle = '#7c4826';
-          ctx.fillRect(cx - 9 * sc, baseY - 30 * sc, 18 * sc, 18 * sc);
-          ctx.fillStyle = '#9e6238';
-          ctx.fillRect(cx - 4 * sc, baseY - 29 * sc, 6 * sc, 16 * sc);
-          // Horizontal wood grooves
-          ctx.fillStyle = '#3a1f10';
-          for (let g = 0; g < 4; g++) {
-            ctx.fillRect(cx - 10 * sc, baseY - (27 - g * 4) * sc, 20 * sc, 1.2 * sc);
-          }
-          // Gloved support hand
-          ctx.fillStyle = '#5c402c';
-          ctx.fillRect(cx - 18 * sc, baseY - 13 * sc, 36 * sc, 16 * sc);
-          ctx.fillStyle = '#8a6246';
-          ctx.fillRect(cx - 14 * sc, baseY - 11 * sc, 12 * sc, 12 * sc);
-          ctx.fillRect(cx + 2 * sc, baseY - 11 * sc, 12 * sc, 12 * sc);
-        } else {
-          // Detailed 1993 Doom 6-Barrel Chaingun
-          ctx.fillStyle = '#1a1b1f';
-          ctx.fillRect(cx - 21 * sc, baseY - 54 * sc, 42 * sc, 56 * sc);
-          const spin = p.fireTimer > 0 ? Math.floor(timeSec * 36) & 1 : 0;
-          for (let b = -2; b <= 2; b++) {
-            const bx = cx + (b * 7 - 2.5) * sc;
-            ctx.fillStyle = (b + spin) & 1 ? '#7c808c' : '#43464f';
-            ctx.fillRect(bx, baseY - 60 * sc, 5 * sc, 34 * sc);
-            ctx.fillStyle = (b + spin) & 1 ? '#b4b8c4' : '#5e626e';
-            ctx.fillRect(bx + 1 * sc, baseY - 60 * sc, 2 * sc, 32 * sc);
-          }
-          // Barrel clamp collars
-          ctx.fillStyle = '#2d3038';
-          ctx.fillRect(cx - 20 * sc, baseY - 50 * sc, 40 * sc, 5 * sc);
-          ctx.fillRect(cx - 22 * sc, baseY - 30 * sc, 44 * sc, 7 * sc);
-          // Brass ammo belt shroud & rivets
-          ctx.fillStyle = '#9c722c';
-          ctx.fillRect(cx - 23 * sc, baseY - 22 * sc, 46 * sc, 14 * sc);
-          ctx.fillStyle = '#d4a64a';
-          ctx.fillRect(cx - 20 * sc, baseY - 20 * sc, 40 * sc, 5 * sc);
-          ctx.fillStyle = '#25262b';
-          ctx.fillRect(cx - 24 * sc, baseY - 9 * sc, 48 * sc, 12 * sc);
-        }
-      }
-
-      // 2. Classic 1993 Doom 1 Gray Stone Status Bar (beveled stone panels + rivets + crisp pixel font)
+      // Classic 1993 Doom 1 Gray Stone Status Bar (beveled stone panels + rivets + crisp pixel font, no weapons)
       const sy = viewH;
       ctx.fillStyle = '#505056';
       ctx.fillRect(0, sy, resW, sbarH);
@@ -602,28 +447,19 @@ export function DoomMode({
       const numY = Math.round(sy + sbarH * 0.19);
       const lblY = Math.round(sy + sbarH * 0.69);
 
-      // AMMO
-      drawDoomPixelText(ctx, String(p.ammo).padStart(2, '0'), colW * 0.5, numY, numScale, '#d92222', '#ff5438');
-      drawDoomPixelText(ctx, 'AMMO', colW * 0.5, lblY, lblScale, '#c6c6ce');
+      // HDG (compass heading)
+      const hdg = Math.round((((90 - (p.yaw * 180) / Math.PI) % 360) + 360) % 360);
+      drawDoomPixelText(ctx, String(hdg).padStart(3, '0'), colW * 0.5, numY, numScale, '#d92222', '#ff5438');
+      drawDoomPixelText(ctx, 'HDG', colW * 0.5, lblY, lblScale, '#c6c6ce');
 
       // HEALTH
       drawDoomPixelText(ctx, '100%', colW * 1.5, numY, numScale, '#d92222', '#ff5438');
       drawDoomPixelText(ctx, 'HEALTH', colW * 1.5, lblY, lblScale, '#c6c6ce');
 
-      // ARMS
-      const armsScale = Math.max(1, Math.round(1.25 * sc));
-      for (let w = 1; w <= 3; w++) {
-        drawDoomPixelText(
-          ctx,
-          String(w),
-          colW * 2 + colW * (w * 0.25),
-          numY + 1,
-          armsScale,
-          p.weapon === w ? '#f0d848' : '#7a7a82',
-          p.weapon === w ? '#fff496' : undefined
-        );
-      }
-      drawDoomPixelText(ctx, 'ARMS', colW * 2.5, lblY, lblScale, '#c6c6ce');
+      // SECTORS
+      const bldgCount = worldRef.current?.buildings.length ?? 0;
+      drawDoomPixelText(ctx, String(bldgCount), colW * 2.5, numY, numScale, '#f0d848', '#fff496');
+      drawDoomPixelText(ctx, 'BLDG', colW * 2.5, lblY, lblScale, '#c6c6ce');
 
       // EXPRESSIVE PIXEL-ART DOOMGUY MUGSHOT (slot 3)
       const mx = Math.round(colW * 3.5);
@@ -666,16 +502,9 @@ export function DoomMode({
       // Nose shadow
       ctx.fillStyle = '#a86e4c';
       ctx.fillRect(mx - Math.max(1, Math.round(r * 0.08)), my + Math.round(r * 0.05), Math.max(2, Math.round(r * 0.16)), Math.round(r * 0.22));
-      // Mouth (fierce teeth grin on fire, determined scowl normally)
-      if (p.fireTimer > 0) {
-        ctx.fillStyle = '#4a1814';
-        ctx.fillRect(mx - Math.round(r * 0.36), my + Math.round(r * 0.3), Math.round(r * 0.72), Math.round(r * 0.26));
-        ctx.fillStyle = '#f2eee4';
-        ctx.fillRect(mx - Math.round(r * 0.28), my + Math.round(r * 0.34), Math.round(r * 0.56), Math.round(r * 0.14));
-      } else {
-        ctx.fillStyle = '#683428';
-        ctx.fillRect(mx - Math.round(r * 0.28), my + Math.round(r * 0.36), Math.round(r * 0.56), Math.max(2, Math.round(r * 0.12)));
-      }
+      // Determined scowl
+      ctx.fillStyle = '#683428';
+      ctx.fillRect(mx - Math.round(r * 0.28), my + Math.round(r * 0.36), Math.round(r * 0.56), Math.max(2, Math.round(r * 0.12)));
 
       // ARMOR
       drawDoomPixelText(ctx, '100%', colW * 4.5, numY, numScale, '#d92222', '#ff5438');
@@ -794,7 +623,6 @@ export function DoomMode({
       const p = playerRef.current;
       const k = keysRef.current;
 
-      if (p.fireTimer > 0) p.fireTimer = Math.max(0, p.fireTimer - dt);
       p.lookTimer -= dt;
       if (p.lookTimer <= 0) {
         p.lookTimer = 1.2 + Math.random() * 1.8;
@@ -805,13 +633,6 @@ export function DoomMode({
       const turnSpeed = 2.4;
       if (k['ArrowLeft'] || k['KeyQ']) p.yaw += turnSpeed * dt;
       if (k['ArrowRight'] || k['KeyE']) p.yaw -= turnSpeed * dt;
-      if ((k['Space'] || k['ControlLeft'] || k['ControlRight']) && p.fireTimer <= 0) {
-        p.fireTimer = p.weapon === 3 ? 0.11 : p.weapon === 2 ? 0.42 : 0.24;
-        if (p.ammo > 0) {
-          p.ammo--;
-          setHudInfo((h) => ({ ...h, ammo: p.ammo }));
-        }
-      }
 
       const fwd = (k['KeyW'] || k['ArrowUp'] ? 1 : 0) - (k['KeyS'] || k['ArrowDown'] ? 1 : 0);
       const strafe = (k['KeyD'] ? 1 : 0) - (k['KeyA'] ? 1 : 0);
@@ -858,14 +679,14 @@ export function DoomMode({
 
       if (automapRef.current) {
         drawAutomap();
-        drawWeaponAndHud(timeSec, false);
+        drawStatusHud();
         return;
       }
 
       if (!sectors) {
         ctx.fillStyle = '#181414';
         ctx.fillRect(0, 0, resW, resH);
-        drawWeaponAndHud(timeSec, true);
+        drawStatusHud();
         return;
       }
 
@@ -1090,7 +911,7 @@ export function DoomMode({
       }
 
       ctx.putImageData(imgData, 0, 0);
-      drawWeaponAndHud(timeSec, true);
+      drawStatusHud();
     };
 
     scheduleDoomFrame();
@@ -1132,7 +953,7 @@ export function DoomMode({
       {status && (
         <div className="game-overlay-status">
           <div>{status}</div>
-          <div className="game-overlay-hint">WASD/ARROWS MOVE · MOUSE LOOK · 1-3 WEAPONS · CLICK FIRE · TAB AUTOMAP</div>
+          <div className="game-overlay-hint">WASD/ARROWS MOVE · MOUSE LOOK · TAB AUTOMAP</div>
         </div>
       )}
 
@@ -1141,7 +962,7 @@ export function DoomMode({
           window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, bubbles: true }));
         }}
         actions={[
-          { label: 'FIRE', code: 'Space' },
+          { label: 'RUN', code: 'ShiftLeft' },
           { label: 'MAP', code: 'Tab' },
         ]}
       />

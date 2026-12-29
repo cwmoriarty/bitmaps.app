@@ -617,43 +617,42 @@ export function renderQuakeArmorIconRgba(tier: 0 | 1 | 2 = 1): Uint8Array {
 }
 
 /**
- * Gritty 24x24 Single-Bit Bloody Quake 1 Axe Emblem (matches our rebuilt v_axe!).
+ * Gritty 24x24 hammered bronze Quake 1 Compass / Navigation Dial emblem for the right SBAR bay.
  */
-const AXE_ICON_GRID: readonly string[] = [
+const COMPASS_ICON_GRID: readonly string[] = [
   '........................',
   '........................',
-  '........sspp............',
-  '......EEssppp...........',
-  '.....EEsssPppw..........',
-  '....EEssssPppww.........',
-  '....BEssssPppwwk........',
-  '...BBEssssPpp.wwk.......',
-  '...BBEsssspp...wwk......',
-  '....BEssss......wwk.....',
-  '.....Ess.........wwk....',
-  '......k...........wwk...',
-  '...................wwk..',
-  '....................wwk.',
-  '.....................wwk',
-  '......................kk',
-  '........................',
-  '........................',
-  '........................',
-  '........................',
+  '........dddddd..........',
+  '......ddHHHHHHdd........',
+  '.....dHHh....hHHd.......',
+  '....dHH..RRRR..HHd......',
+  '...dHH...RRRR...HHd.....',
+  '...dH....RRRR....Hd.....',
+  '..dHH.....RR.....HHd....',
+  '..dH..s...RR...s..Hd....',
+  '..dH.ss..gGGg..ss.Hd....',
+  '..dH.ss..GggG..ss.Hd....',
+  '..dH..s...ss...s..Hd....',
+  '..dHH.....ss.....HHd....',
+  '...dH.....ss.....Hd.....',
+  '...dHH....ss....HHd.....',
+  '....dHH...ss...HHd......',
+  '.....dHHh....hHHd.......',
+  '......ddhhhhhhdd........',
+  '........dddddd..........',
   '........................',
   '........................',
   '........................',
   '........................',
 ];
 
-export function renderQuakeAxeIconRgba(): Uint8Array {
+export function renderQuakeCompassIconRgba(): Uint8Array {
   const out = new Uint8Array(24 * 24 * 4);
   for (let y = 0; y < 24; y++) {
+    const row = COMPASS_ICON_GRID[y];
     for (let x = 0; x < 24; x++) {
       const o = (y * 24 + x) << 2;
-      // Center vertically (+3px offset)
-      const sy = y - 3;
-      const ch = sy >= 0 && sy < AXE_ICON_GRID.length ? AXE_ICON_GRID[sy][x] : '.';
+      const ch = row[x];
       if (ch === '.') {
         if (x >= 2 && x <= 21 && y >= 2 && y <= 21) {
           const g = (hash2(x, y, 131) - 0.5) * 10;
@@ -666,12 +665,13 @@ export function renderQuakeAxeIconRgba(): Uint8Array {
       }
       const grit = (hash2(x, y, 137) - 0.5) * 16;
       let r = 14, g = 10, b = 8;
-      if (ch === 'E') [r, g, b] = [226, 230, 236]; // Gleaming honed cutting edge
-      else if (ch === 'B') [r, g, b] = [132, 26, 20]; // Dried Quake blood on edge
-      else if (ch === 's') [r, g, b] = [152, 156, 162]; // Hammered steel cheek
-      else if (ch === 'P') [r, g, b] = [88, 86, 90]; // Forged iron eye highlight
-      else if (ch === 'p') [r, g, b] = [56, 54, 58]; // Dark iron poll
-      else if (ch === 'w') [r, g, b] = [138, 88, 48]; // Weathered oak wood haft
+      if (ch === 'H') [r, g, b] = [208, 168, 92];      // Hammered bronze bezel highlight
+      else if (ch === 'h') [r, g, b] = [138, 102, 52]; // Bronze midtone
+      else if (ch === 'd') [r, g, b] = [62, 42, 22];   // Dark forged bezel edge
+      else if (ch === 'R') [r, g, b] = [214, 72, 46];  // Crimson North needle
+      else if (ch === 's') [r, g, b] = [166, 158, 138];// Bone/iron South-East-West needles
+      else if (ch === 'G') [r, g, b] = [232, 206, 138];// Center brass pin highlight
+      else if (ch === 'g') [r, g, b] = [128, 96, 48];  // Center brass pin ring
       out[o] = clampByte(r + grit);
       out[o + 1] = clampByte(g + grit * 0.9);
       out[o + 2] = clampByte(b + grit * 0.8);
@@ -829,10 +829,10 @@ function getCachedArmorIcon(tier: 0 | 1 | 2): Uint8Array {
   return hit;
 }
 
-let cachedAxeIcon: Uint8Array | null = null;
-function getCachedAxeIcon(): Uint8Array {
-  if (!cachedAxeIcon) cachedAxeIcon = renderQuakeAxeIconRgba();
-  return cachedAxeIcon;
+let cachedCompassIcon: Uint8Array | null = null;
+function getCachedCompassIcon(): Uint8Array {
+  if (!cachedCompassIcon) cachedCompassIcon = renderQuakeCompassIconRgba();
+  return cachedCompassIcon;
 }
 
 const cachedFaces = new Map<string, Uint8Array>();
@@ -945,8 +945,8 @@ export function renderQuakeStatusBarCanvas(
   blitRgba(dst, w, h, getCachedFace(stats.lookDir, stats.grimace, stats.pain, damage), 24, 24, 112, 0);
   drawNumRightAligned(136, stats.health, 3, stats.health <= 25);
 
-  // Right bay: Single-bit bloody Quake Axe emblem (224..247) + carved 24x24 heading/speed readout (248..319)
-  blitRgba(dst, w, h, getCachedAxeIcon(), 24, 24, 224, 0);
+  // Right bay: Hammered bronze compass dial (224..247) + carved 24x24 heading/speed readout (248..319)
+  blitRgba(dst, w, h, getCachedCompassIcon(), 24, 24, 224, 0);
   const thirdVal = stats.speedUps >= 15 ? stats.speedUps : stats.heading;
   drawNumRightAligned(248, thirdVal, 3, false);
 

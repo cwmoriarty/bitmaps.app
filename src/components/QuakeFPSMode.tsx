@@ -14,7 +14,6 @@ import {
   type ProceduralTexture,
   type QuakeTexturePack,
 } from '../lib/quakeTextures';
-import { buildQuakeAxeLocalMesh, QUAKE_AXE_IDLE_POSE } from '../lib/quakeAxeMesh';
 import { renderQuakeStatusBarCanvas } from '../lib/quakeHudArt';
 import type { DisplayMode, LngLat, ResolutionMode } from '../types/map';
 
@@ -213,66 +212,6 @@ void main() {
   lit = mix(lit, u_fogColor, fog) * u_tint * vignette;
   lit = clamp(lit + bayer, 0.0, 1.0);
   gl_FragColor = vec4(lit, 1.0);
-}
-`;
-
-// Dedicated textured 3D Quake 1 v_axe viewmodel shader (camera space + swing/bob + metallic sheen + torch bounce)
-const WEAP_VS = `
-attribute vec3 a_pos;
-attribute vec3 a_norm;
-attribute vec2 a_uv;
-attribute float a_spec;
-uniform mat4 u_proj;
-uniform mat4 u_model;
-varying vec3 v_norm;
-varying vec2 v_uv;
-varying float v_spec;
-varying vec3 v_pos;
-void main() {
-  vec4 wp = u_model * vec4(a_pos, 1.0);
-  gl_Position = u_proj * wp;
-  v_norm = (u_model * vec4(a_norm, 0.0)).xyz;
-  v_uv = a_uv;
-  v_spec = a_spec;
-  v_pos = wp.xyz;
-}
-`;
-
-const WEAP_FS = `
-precision mediump float;
-uniform sampler2D u_axeTex;
-uniform vec3 u_torchBounce;
-uniform vec3 u_tint;
-varying vec3 v_norm;
-varying vec2 v_uv;
-varying float v_spec;
-varying vec3 v_pos;
-void main() {
-  vec3 n = normalize(v_norm);
-  vec3 V = normalize(-v_pos);
-  vec3 albedo = texture2D(u_axeTex, v_uv).rgb;
-
-  // Classic moody Quake 1 directional key + subtle corridor fill + metallic steel specular on honed blade
-  vec3 keyDir = normalize(vec3(-0.48, 0.70, 0.56));
-  vec3 fillDir = normalize(vec3(0.55, 0.25, 0.80));
-  vec3 rimDir = normalize(vec3(-0.72, 0.40, -0.55));
-  float key = max(0.0, dot(n, keyDir));
-  float fill = max(0.0, dot(n, fillDir)) * 0.42;
-  float rim = pow(max(0.0, 1.0 - max(0.0, dot(n, V))), 2.6) * max(0.0, dot(n, rimDir) * 0.5 + 0.5) * v_spec * 0.42;
-  vec3 H = normalize(keyDir + V);
-  float spec = pow(max(0.0, dot(n, H)), mix(6.0, 22.0, clamp(v_spec, 0.0, 1.0))) * v_spec * 0.58;
-
-  vec2 dCell = mod(floor(gl_FragCoord.xy), 4.0);
-  float bayer = (mod(dCell.x * 3.0 + dCell.y * 5.0, 8.0) - 3.5) / 116.0;
-
-  vec3 diffuse = vec3(0.32, 0.29, 0.30)
-    + vec3(0.92, 0.86, 0.78) * key * 0.88
-    + vec3(0.42, 0.43, 0.52) * fill
-    + u_torchBounce * max(0.28, 0.50 + n.z * 0.50);
-
-  vec3 specCol = mix(vec3(0.86, 0.88, 0.92), vec3(1.0, 0.78, 0.48), clamp(length(u_torchBounce) * 0.55, 0.0, 0.65));
-  vec3 lit = albedo * diffuse + specCol * (spec + rim);
-  gl_FragColor = vec4(clamp(lit * u_tint + bayer, 0.0, 1.0), 1.0);
 }
 `;
 
@@ -674,7 +613,6 @@ function buildLightMapAndLights(
 const SCRATCH_PROJ = new Float32Array(16);
 const SCRATCH_VIEW = new Float32Array(16);
 const SCRATCH_MVP = new Float32Array(16);
-const SCRATCH_MODEL = new Float32Array(16);
 
 function writePerspective(out: Float32Array, fovY: number, aspect: number, near: number, far: number): Float32Array {
   const f = 1 / Math.tan(fovY / 2);
@@ -1188,62 +1126,6 @@ function buildWorldMesh(world: OsmWorldData, lights: readonly WorldLight[]): Flo
   return new Float32Array(floats);
 }
 
-function uploadAxeSkinTexture(
-  gl: WebGLRenderingContext,
-  skin: ProceduralTexture,
-  existing?: WebGLTexture | null
-): WebGLTexture {
-  const tex = existing ?? gl.createTexture()!;
-  gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, skin.width, skin.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, skin.rgba);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  return tex;
-}
-
-/**
- * Builds the ONLY weapon: authentic 1996 Quake 1 `v_axe` single-bit battle axe + Ranger hand/forearm.
- * Vertex format: [x, y, z, nx, ny, nz, u, v, spec] (9 floats per vertex, centered at grip pivot).
- */
-function build3dAxeMesh(): Float32Array {
-  return buildQuakeAxeLocalMesh().webglVerts;
-}
-
-/** Writes viewmodel rigid transform placing Local Axe origin (grip pivot) at camera-space pivot + Euler pose. */
-function writeWeaponModelMatrix(
-  out: Float32Array,
-  tx: number,
-  ty: number,
-  tz: number,
-  pitch: number,
-  yaw: number,
-  roll: number
-): Float32Array {
-  const cp = Math.cos(pitch), sp = Math.sin(pitch);
-  const cy = Math.cos(yaw), sy = Math.sin(yaw);
-  const cr = Math.cos(roll), sr = Math.sin(roll);
-  // R = Ry(yaw) * Rx(pitch) * Rz(roll)
-  const r00 = cy * cr + sy * sp * sr;
-  const r01 = -cy * sr + sy * sp * cr;
-  const r02 = sy * cp;
-  const r10 = cp * sr;
-  const r11 = cp * cr;
-  const r12 = -sp;
-  const r20 = -sy * cr + cy * sp * sr;
-  const r21 = sy * sr + cy * sp * cr;
-  const r22 = cy * cp;
-  out[0] = r00; out[1] = r10; out[2] = r20; out[3] = 0;
-  out[4] = r01; out[5] = r11; out[6] = r21; out[7] = 0;
-  out[8] = r02; out[9] = r12; out[10] = r22; out[11] = 0;
-  out[12] = QUAKE_AXE_IDLE_POSE.pivotX + tx;
-  out[13] = QUAKE_AXE_IDLE_POSE.pivotY + ty;
-  out[14] = QUAKE_AXE_IDLE_POSE.pivotZ + tz;
-  out[15] = 1;
-  return out;
-}
-
 function getAdapterTint(displayMode: DisplayMode): [number, number, number] {
   switch (displayMode) {
     case 'mono':
@@ -1327,7 +1209,6 @@ export function QuakeFPSMode({
 
     const fallbackPack = getQuakeTexturePack();
     const worldProg = linkProgram(gl, VS_SRC, FS_SRC);
-    const weapProg = linkProgram(gl, WEAP_VS, WEAP_FS);
     const skyProg = linkProgram(gl, SKY_VS, SKY_FS);
 
     const skyLoc = {
@@ -1360,17 +1241,6 @@ export function QuakeFPSMode({
       u_pLightCol: gl.getUniformLocation(worldProg, 'u_pLightCol'),
       u_pLightRad: gl.getUniformLocation(worldProg, 'u_pLightRad'),
     };
-    const weapLoc = {
-      a_pos: gl.getAttribLocation(weapProg, 'a_pos'),
-      a_norm: gl.getAttribLocation(weapProg, 'a_norm'),
-      a_uv: gl.getAttribLocation(weapProg, 'a_uv'),
-      a_spec: gl.getAttribLocation(weapProg, 'a_spec'),
-      u_proj: gl.getUniformLocation(weapProg, 'u_proj'),
-      u_model: gl.getUniformLocation(weapProg, 'u_model'),
-      u_axeTex: gl.getUniformLocation(weapProg, 'u_axeTex'),
-      u_torchBounce: gl.getUniformLocation(weapProg, 'u_torchBounce'),
-      u_tint: gl.getUniformLocation(weapProg, 'u_tint'),
-    };
 
     const maxAttribSlot = Math.max(
       0,
@@ -1380,11 +1250,7 @@ export function QuakeFPSMode({
       worldLoc.a_uv,
       worldLoc.a_tex,
       worldLoc.a_shade,
-      worldLoc.a_relH,
-      weapLoc.a_pos,
-      weapLoc.a_norm,
-      weapLoc.a_uv,
-      weapLoc.a_spec
+      worldLoc.a_relH
     );
     const setActiveAttribs = (active: readonly number[]) => {
       for (let slot = 0; slot <= maxAttribSlot; slot++) {
@@ -1401,11 +1267,9 @@ export function QuakeFPSMode({
       worldLoc.a_shade,
       worldLoc.a_relH,
     ].filter((i) => i >= 0);
-    const weapAttribs = [weapLoc.a_pos, weapLoc.a_norm, weapLoc.a_uv, weapLoc.a_spec].filter((i) => i >= 0);
 
     const atlasTex = uploadAtlasTexture(gl, getAtlasTextures(fallbackPack));
     const skyTex = uploadSkyTexture(gl, fallbackPack.sky);
-    const axeTex = uploadAxeSkinTexture(gl, fallbackPack.axeSkin);
     let lightMapTex: WebGLTexture | null = null;
     let worldLights: WorldLight[] = [];
 
@@ -1417,7 +1281,6 @@ export function QuakeFPSMode({
       if (disposed || !realPack.isRealPhotoPack) return;
       uploadAtlasTexture(gl, getAtlasTextures(realPack), atlasTex);
       uploadSkyTexture(gl, realPack.sky, skyTex);
-      uploadAxeSkinTexture(gl, realPack.axeSkin, axeTex);
       sbarBgRef.current = realPack.sbarBg;
       sbarBgVersionRef.current += 1;
     });
@@ -1429,11 +1292,6 @@ export function QuakeFPSMode({
       new Float32Array([-1, -1, 1, -1, -1, 1, 1, -1, 1, 1, -1, 1]),
       gl.STATIC_DRAW
     );
-
-    const axeVerts = build3dAxeMesh();
-    const axeBuf = gl.createBuffer()!;
-    gl.bindBuffer(gl.ARRAY_BUFFER, axeBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, axeVerts, gl.STATIC_DRAW);
 
     const worldBuf = gl.createBuffer()!;
     let worldVertCount = 0;
@@ -1456,7 +1314,6 @@ export function QuakeFPSMode({
       roll: 0,
       onGround: true,
       bobPhase: 0,
-      swingPhase: 0, // 0 = idle, 0..1 = active battle axe chop!
       painTimer: 0,
       health: 100,
     };
@@ -1518,11 +1375,6 @@ export function QuakeFPSMode({
 
     void loadChunkAt(mountCenterRef.current.lng, mountCenterRef.current.lat, false);
 
-    const swingAxe = () => {
-      if (player.swingPhase > 0.01 && player.swingPhase < 0.78) return;
-      player.swingPhase = 0.015;
-    };
-
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (document.querySelector('.drawer')) return;
@@ -1541,9 +1393,6 @@ export function QuakeFPSMode({
         e.stopPropagation();
         setFlyMode((v) => !v);
         return;
-      }
-      if (e.code === 'ControlLeft' || e.code === 'ControlRight' || e.code === 'KeyE') {
-        swingAxe();
       }
       if (
         e.code === 'Space' ||
@@ -1630,8 +1479,6 @@ export function QuakeFPSMode({
         } catch {
           // Ignore pointer lock rejection in restricted contexts
         }
-      } else {
-        swingAxe();
       }
     };
 
@@ -1900,27 +1747,22 @@ export function QuakeFPSMode({
       const targetRoll = Math.max(-1, Math.min(1, lateralVel / 10.5)) * ((2.6 * Math.PI) / 180);
       player.roll += (targetRoll - player.roll) * Math.min(1, dt * 14.0);
 
-      // Quake 1 crisp figure-8 walking bob phase & battle-axe chop progression
+      // Quake 1 crisp walking bob phase
       const horizSpeed = Math.hypot(player.vx, player.vy);
       if (player.onGround && horizSpeed > 0.6) {
         player.bobPhase += dt * (6.2 + horizSpeed * 0.32);
-      }
-      if (player.swingPhase > 0) {
-        player.swingPhase += dt * 2.95;
-        if (player.swingPhase >= 1) player.swingPhase = 0;
       }
       player.painTimer = Math.max(0, player.painTimer - dt);
 
       // Select nearest 12 active flickering torch/sconce/lava PointLights around player
       pLightRadBuf.fill(0);
-      let axeTorchR = 0, axeTorchG = 0, axeTorchB = 0;
       if (worldLights.length > 0) {
         const ranked = worldLights
           .map((l) => ({ l, d2: (l.x - player.x) ** 2 + (l.y - player.y) ** 2 }))
           .sort((a, b) => a.d2 - b.d2);
         const count = Math.min(MAX_POINT_LIGHTS, ranked.length);
         for (let i = 0; i < count; i++) {
-          const { l, d2 } = ranked[i];
+          const { l } = ranked[i];
           const flick =
             l.kind === 'lava'
               ? 0.86 + 0.14 * Math.sin(tSec * 4.2 + l.phase)
@@ -1941,13 +1783,6 @@ export function QuakeFPSMode({
             pLightColBuf[i * 3 + 1] = 1.02 * flick;
             pLightColBuf[i * 3 + 2] = 0.26 * flick;
             pLightRadBuf[i] = l.kind === 'sconce' ? 18.5 : 22.0;
-          }
-          // Warm torch bounce onto Ranger's steel battle axe when standing near a fire!
-          if (d2 < 320) {
-            const w = 1 / (1 + d2 * 0.045);
-            axeTorchR += pLightColBuf[i * 3] * w * 0.32;
-            axeTorchG += pLightColBuf[i * 3 + 1] * w * 0.32;
-            axeTorchB += pLightColBuf[i * 3 + 2] * w * 0.32;
           }
         }
       }
@@ -2029,77 +1864,11 @@ export function QuakeFPSMode({
         gl.drawArrays(gl.TRIANGLES, 0, worldVertCount);
       }
 
-      // Pass 3: Authentic 1996 Quake 1 Single-Bit Axe Viewmodel (Figure-8 Bob, Strafe Tilt & Overhead Hack)
-      gl.clear(gl.DEPTH_BUFFER_BIT);
-      gl.enable(gl.DEPTH_TEST);
-      gl.useProgram(weapProg);
-      const weapProj = writePerspective(SCRATCH_PROJ, (62 * Math.PI) / 180, aspect, 0.04, 10);
-      const bobScale = player.onGround ? Math.min(1, horizSpeed / 8.5) : 0.15;
-      // Classic Quake 1 figure-8 walk bob: horizontal sin(t), vertical -abs(cos(t))
-      let wx = Math.sin(player.bobPhase) * 0.024 * bobScale;
-      let wy = -Math.abs(Math.cos(player.bobPhase)) * 0.020 * bobScale;
-      let wz = Math.sin(player.bobPhase * 2.0) * 0.010 * bobScale;
-
-      let wPitch = QUAKE_AXE_IDLE_POSE.pitch;
-      let wYaw = QUAKE_AXE_IDLE_POSE.yaw;
-      let wRoll = QUAKE_AXE_IDLE_POSE.roll - player.roll * 1.4;
-
-      if (player.swingPhase > 0) {
-        const s = player.swingPhase;
-        if (s < 0.24) {
-          // Quake 1 cock-back: raise axe high-right, tilting wrist backward
-          const k = s / 0.24;
-          const ease = k * k;
-          wx += 0.055 * ease;
-          wy += 0.105 * ease;
-          wz += 0.045 * ease;
-          wPitch += 0.44 * ease;
-          wYaw += 0.22 * ease;
-          wRoll -= 0.34 * ease;
-        } else if (s < 0.60) {
-          // Explosive diagonal downward-left chop right across the center crosshair
-          const k = (s - 0.24) / 0.36;
-          const ease = 1 - (1 - k) * (1 - k);
-          wx += 0.055 - 0.33 * ease;
-          wy += 0.105 - 0.24 * ease;
-          wz += 0.045 - 0.14 * ease;
-          wPitch += 0.44 - 1.32 * ease;
-          wYaw += 0.22 - 0.52 * ease;
-          wRoll += -0.34 + 0.98 * ease;
-        } else {
-          // Snappy recovery back into lower-right ready stance
-          const k = 1 - (s - 0.60) / 0.40;
-          wx += -0.275 * k;
-          wy += -0.135 * k;
-          wz += -0.095 * k;
-          wPitch += -0.88 * k;
-          wYaw += -0.30 * k;
-          wRoll += 0.64 * k;
-        }
-      }
-
-      const weapModel = writeWeaponModelMatrix(SCRATCH_MODEL, wx, wy, wz, wPitch, wYaw, wRoll);
-      gl.uniformMatrix4fv(weapLoc.u_proj, false, weapProj);
-      gl.uniformMatrix4fv(weapLoc.u_model, false, weapModel);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, axeTex);
-      gl.uniform1i(weapLoc.u_axeTex, 0);
-      gl.uniform3f(weapLoc.u_torchBounce, Math.min(1.4, axeTorchR), Math.min(0.85, axeTorchG), Math.min(0.35, axeTorchB));
-      gl.uniform3fv(weapLoc.u_tint, tint);
-
-      gl.bindBuffer(gl.ARRAY_BUFFER, axeBuf);
-      setActiveAttribs(weapAttribs);
-      if (weapLoc.a_pos >= 0) gl.vertexAttribPointer(weapLoc.a_pos, 3, gl.FLOAT, false, 36, 0);
-      if (weapLoc.a_norm >= 0) gl.vertexAttribPointer(weapLoc.a_norm, 3, gl.FLOAT, false, 36, 12);
-      if (weapLoc.a_uv >= 0) gl.vertexAttribPointer(weapLoc.a_uv, 2, gl.FLOAT, false, 36, 24);
-      if (weapLoc.a_spec >= 0) gl.vertexAttribPointer(weapLoc.a_spec, 1, gl.FLOAT, false, 36, 32);
-      gl.drawArrays(gl.TRIANGLES, 0, axeVerts.length / 9);
-
       // Render authentic 320x24 pixel-art Quake 1 SBAR (dirty-checked for zero per-frame overhead)
       const sbarCanvas = sbarCanvasRef.current;
       if (sbarCanvas) {
         const pain = player.painTimer > 0;
-        const grimace = player.swingPhase > 0.18 && player.swingPhase < 0.72;
+        const grimace = false;
         let lookDir: -1 | 0 | 1 = 0;
         if (lateralVel < -2.2) lookDir = -1;
         else if (lateralVel > 2.2) lookDir = 1;
@@ -2191,13 +1960,10 @@ export function QuakeFPSMode({
       }
       gl.deleteTexture(atlasTex);
       gl.deleteTexture(skyTex);
-      gl.deleteTexture(axeTex);
       if (lightMapTex) gl.deleteTexture(lightMapTex);
       gl.deleteBuffer(worldBuf);
       gl.deleteBuffer(skyBuf);
-      gl.deleteBuffer(axeBuf);
       gl.deleteProgram(worldProg);
-      gl.deleteProgram(weapProg);
       gl.deleteProgram(skyProg);
     };
   }, [mapRef]);
@@ -2242,7 +2008,6 @@ export function QuakeFPSMode({
           window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, bubbles: true }));
         }}
         actions={[
-          { label: 'CHOP', code: 'KeyE' },
           { label: 'JUMP', code: 'Space' },
           { label: 'FLY', code: 'KeyF' },
         ]}

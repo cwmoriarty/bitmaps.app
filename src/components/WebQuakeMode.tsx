@@ -270,7 +270,7 @@ export function WebQuakeMode({
         }}
         actions={[
           { label: 'JUMP', code: 'Space' },
-          { label: 'FIRE', code: 'ControlLeft' },
+          { label: 'FLY', code: 'KeyN' },
         ]}
       />
 
