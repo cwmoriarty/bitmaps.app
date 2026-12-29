@@ -5341,6 +5341,21 @@ input[type='search']::-webkit-search-results-decoration {
 .cg-cyan { color: #6ce0ff; }
 .cg-green { color: #58ff78; }
 
+.cg-smw-bar {
+  background: rgba(16, 20, 44, 0.94);
+  border-color: #ffe048;
+  box-shadow: inset 0 0 0 2px #d83828, 2px 2px 0 #000000;
+  color: #ffffff;
+}
+
+.cg-smw-world {
+  color: #ff5848;
+}
+
+.cg-smw-star {
+  color: #78e8ff;
+}
+
 .cg-sonic3d .cg-panel {
   background: rgba(16, 40, 120, 0.92);
   border-color: #ffe038;

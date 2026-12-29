@@ -234,6 +234,30 @@ function compositeTiledRegion(
 function getGameGroundTile(preset: MapStylePreset): HTMLCanvasElement {
   const key = `gv:ground:${preset}`;
   switch (preset) {
+    case 'marioworld':
+      // 1990 SNES Dinosaur Land sunlit emerald meadow with layered terraced grass dots & tiny flowers
+      return makeTile(key, 32, 32, (ctx) => {
+        ctx.fillStyle = '#58b838';
+        ctx.fillRect(0, 0, 32, 32);
+        // Subtle sunlit diagonal meadow bands
+        ctx.fillStyle = '#68c844';
+        ctx.fillRect(0, 0, 16, 16);
+        ctx.fillRect(16, 16, 16, 16);
+        // Iconic SMW tiny rounded grass blades & yellow/white overworld wildflowers
+        ctx.fillStyle = '#3c9424';
+        for (const [x, y] of [[3, 5], [19, 3], [9, 19], [25, 21]]) {
+          ctx.fillRect(x, y, 2, 2);
+          ctx.fillRect(x + 2, y + 1, 2, 2);
+          ctx.fillRect(x + 4, y, 2, 2);
+        }
+        ctx.fillStyle = '#ffe848';
+        ctx.fillRect(12, 8, 2, 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(26, 10, 2, 2);
+        ctx.fillStyle = '#ff5848';
+        ctx.fillRect(6, 26, 2, 2);
+      });
+
     case 'sonic3d':
       // Isometric emerald grass diamond facets + bright sunny highlights (Sonic 3D Blast Green Grove)
       return makeTile(key, 32, 16, (ctx) => {
@@ -437,6 +461,26 @@ function getGameGroundTile(preset: MapStylePreset): HTMLCanvasElement {
 function getGameWaterTile(preset: MapStylePreset): HTMLCanvasElement {
   const key = `gv:water:${preset}`;
   switch (preset) {
+    case 'marioworld':
+      // Iconic SMW vibrant cobalt-blue SNES sea with crisp curved cyan/white wave crests
+      return makeTile(key, 32, 24, (ctx) => {
+        ctx.fillStyle = '#2870e8';
+        ctx.fillRect(0, 0, 32, 24);
+        ctx.fillStyle = '#3888f8';
+        ctx.fillRect(0, 0, 32, 12);
+        // Two-tone pixel wave arcs
+        const drawWave = (x: number, y: number) => {
+          ctx.fillStyle = '#78c8ff';
+          ctx.fillRect(x, y + 1, 2, 2);
+          ctx.fillRect(x + 2, y, 6, 2);
+          ctx.fillRect(x + 8, y + 1, 2, 2);
+          ctx.fillStyle = '#e8f8ff';
+          ctx.fillRect(x + 3, y, 4, 1);
+        };
+        drawWave(3, 4);
+        drawWave(19, 15);
+      });
+
     case 'sonic3d':
       // Bright sparkling Genesis/Saturn cobalt checkerboard shimmer water
       return makeTile(key, 24, 16, (ctx) => {
@@ -585,6 +629,31 @@ function getGameWaterTile(preset: MapStylePreset): HTMLCanvasElement {
 function getGameParkTile(preset: MapStylePreset): HTMLCanvasElement {
   const key = `gv:park:${preset}`;
   switch (preset) {
+    case 'marioworld':
+      // Iconic SMW Yoshi's Island / Forest of Illusion puffy rounded emerald trees & terraced hillocks
+      return makeTile(key, 28, 28, (ctx) => {
+        ctx.fillStyle = '#389628';
+        ctx.fillRect(0, 0, 28, 28);
+        // Puffy dark-outlined SMW tree canopy with bright lime crown & brown trunk
+        const drawSmwTree = (cx: number, cy: number) => {
+          ctx.fillStyle = '#201810';
+          ctx.fillRect(cx - 8, cy - 6, 16, 12);
+          ctx.fillRect(cx - 6, cy - 8, 12, 16);
+          ctx.fillStyle = '#603818';
+          ctx.fillRect(cx - 2, cy + 5, 4, 4);
+          ctx.fillStyle = '#287820';
+          ctx.fillRect(cx - 7, cy - 5, 14, 10);
+          ctx.fillStyle = '#48b830';
+          ctx.fillRect(cx - 6, cy - 7, 12, 10);
+          ctx.fillStyle = '#88e850';
+          ctx.fillRect(cx - 4, cy - 6, 6, 4);
+          // Tiny Yoshi fruit / red berry accent
+          ctx.fillStyle = '#ff4838';
+          ctx.fillRect(cx + 2, cy - 1, 2, 2);
+        };
+        drawSmwTree(14, 13);
+      });
+
     case 'sonic3d':
       // Iconic Sonic checkered brown/ochre cliff earth + bright palm/emerald meadow
       return makeTile(key, 24, 24, (ctx) => {
@@ -871,7 +940,12 @@ export function renderClassicGameMap(
   const parkFeats = getFeats(['parks-fill']);
   if (pmCtx && scCtx && fillUnionMask(pmCtx, parkFeats, proj, mw, mh)) {
     const parkBorder =
-      preset === 'zelda'
+      preset === 'marioworld'
+        ? [
+            { color: '#1e5818', offsetPx: 3 },
+            { color: '#181818', offsetPx: 1 },
+          ]
+        : preset === 'zelda'
         ? [{ color: '#184418', offsetPx: 2 }]
         : preset === 'pokemongba'
           ? [{ color: '#1e5822', offsetPx: 2 }]
@@ -889,7 +963,14 @@ export function renderClassicGameMap(
   const waterFeats = getFeats(['water-fill']);
   if (wmCtx && scCtx && fillUnionMask(wmCtx, waterFeats, proj, mw, mh)) {
     const shorePasses =
-      preset === 'zelda'
+      preset === 'marioworld'
+        ? [
+            // Iconic SMW multi-band island cliff/sand beach shoreline
+            { color: '#f4d888', offsetPx: 5 },
+            { color: '#b87028', offsetPx: 3 },
+            { color: '#182440', offsetPx: 1 },
+          ]
+        : preset === 'zelda'
         ? [
             { color: '#e8d088', offsetPx: 4 },
             { color: '#987438', offsetPx: 2 },
@@ -1001,7 +1082,38 @@ export function renderClassicGameMap(
     ctx.restore();
   };
 
-  if (preset === 'gta2') {
+  if (preset === 'marioworld') {
+    // Iconic SMW overworld sandy dirt paths + bold yellow/red circular level stage nodes!
+    drawRoad(minorFeats, 500, '#603810', 4, '#f0cc78', 2);
+    drawRoad(majorFeats, 350, '#48280c', 6, '#f8d880', 4, [3, 3], '#d89c44');
+    drawRoad(hwyFeats, 220, '#381c08', 8, '#ffe478', 5, [5, 4], '#e84830');
+
+    // Stamp iconic SMW circular yellow (normal stage) & red (2-exit secret stage) level dots!
+    const placedDots: Array<[number, number]> = [];
+    const candidates = [...hwyFeats.slice(0, 40), ...majorFeats.slice(0, 40)];
+    for (let i = 0; i < candidates.length && placedDots.length < 22; i++) {
+      const line = extractLineStrings(candidates[i].geometry)[0];
+      if (!line || line.length < 2) continue;
+      const mid = line[Math.floor(line.length * 0.5)];
+      proj(mid[0], mid[1], pt);
+      const dx = Math.round(pt[0]);
+      const dy = Math.round(pt[1]);
+      if (dx < 24 || dx > w - 24 || dy < 38 || dy > h - 28) continue;
+      if (placedDots.some(([ox, oy]) => (ox - dx) ** 2 + (oy - dy) ** 2 < 46 * 46)) continue;
+      placedDots.push([dx, dy]);
+      const isRed = i % 3 === 0;
+      // Classic flat beveled oval SMW stage tile on the path
+      ctx.fillStyle = '#181818';
+      ctx.fillRect(dx - 6, dy - 4, 12, 8);
+      ctx.fillRect(dx - 5, dy - 5, 10, 10);
+      ctx.fillStyle = isRed ? '#b81c14' : '#c88c10';
+      ctx.fillRect(dx - 5, dy - 3, 10, 6);
+      ctx.fillStyle = isRed ? '#ff4430' : '#ffe828';
+      ctx.fillRect(dx - 4, dy - 4, 8, 6);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(dx - 3, dy - 3, 3, 2);
+    }
+  } else if (preset === 'gta2') {
     // Classic GTA 2 dark urban asphalt with crisp white dashed lane dividers & yellow curbs
     drawRoad(minorFeats, 650, '#5a5e64', 5, '#1c1e22', 3);
     drawRoad(majorFeats, 420, '#d8b848', 8, '#1a1c20', 6, [6, 6], '#e8e8e8');
@@ -1151,7 +1263,38 @@ export function renderClassicGameMap(
         }
       }
 
-      if (preset === 'gta2') {
+      if (preset === 'marioworld') {
+    // Iconic SMW overworld sandy dirt paths + bold yellow/red circular level stage nodes!
+    drawRoad(minorFeats, 500, '#603810', 4, '#f0cc78', 2);
+    drawRoad(majorFeats, 350, '#48280c', 6, '#f8d880', 4, [3, 3], '#d89c44');
+    drawRoad(hwyFeats, 220, '#381c08', 8, '#ffe478', 5, [5, 4], '#e84830');
+
+    // Stamp iconic SMW circular yellow (normal stage) & red (2-exit secret stage) level dots!
+    const placedDots: Array<[number, number]> = [];
+    const candidates = [...hwyFeats.slice(0, 40), ...majorFeats.slice(0, 40)];
+    for (let i = 0; i < candidates.length && placedDots.length < 22; i++) {
+      const line = extractLineStrings(candidates[i].geometry)[0];
+      if (!line || line.length < 2) continue;
+      const mid = line[Math.floor(line.length * 0.5)];
+      proj(mid[0], mid[1], pt);
+      const dx = Math.round(pt[0]);
+      const dy = Math.round(pt[1]);
+      if (dx < 24 || dx > w - 24 || dy < 38 || dy > h - 28) continue;
+      if (placedDots.some(([ox, oy]) => (ox - dx) ** 2 + (oy - dy) ** 2 < 46 * 46)) continue;
+      placedDots.push([dx, dy]);
+      const isRed = i % 3 === 0;
+      // Classic flat beveled oval SMW stage tile on the path
+      ctx.fillStyle = '#181818';
+      ctx.fillRect(dx - 6, dy - 4, 12, 8);
+      ctx.fillRect(dx - 5, dy - 5, 10, 10);
+      ctx.fillStyle = isRed ? '#b81c14' : '#c88c10';
+      ctx.fillRect(dx - 5, dy - 3, 10, 6);
+      ctx.fillStyle = isRed ? '#ff4430' : '#ffe828';
+      ctx.fillRect(dx - 4, dy - 4, 8, 6);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(dx - 3, dy - 3, 3, 2);
+    }
+  } else if (preset === 'gta2') {
         // True GTA 1/2 radial top-down 2.5D perspective rooftop extrusion!
         const vcx = w * 0.5;
         const vcy = h * 0.5;
@@ -1197,6 +1340,7 @@ export function renderClassicGameMap(
       } else {
         // Stylized pixel-art building footprints with drop shadows & iconic game roofs
         const roofPalettes: Record<string, { roofs: string[]; border: string; shadow: string }> = {
+          marioworld: { roofs: ['#e83828', '#f8d028', '#d8d8e0', '#3898f0'], border: '#181820', shadow: 'rgba(18,36,12,0.45)' },
           sonic3d: { roofs: ['#d84028', '#2878e8', '#e8b828', '#e8e8e8'], border: '#182440', shadow: 'rgba(0,0,0,0.42)' },
           diablo: { roofs: ['rgba(38,30,24,0.75)'], border: '#b89664', shadow: 'rgba(0,0,0,0.65)' },
           zelda: { roofs: ['#c83828', '#3878c8', '#c88838', '#a84830'], border: '#241810', shadow: 'rgba(18,32,12,0.45)' },

@@ -82,7 +82,8 @@ export type MapStylePreset =
   | 'ukiyoe'
   | 'charcoal'
   | 'risograph'
-  // Classic Video Game Views (12 iconic console & PC styles)
+  // Classic Video Game Views (13 iconic console & PC styles)
+  | 'marioworld'
   | 'sonic3d'
   | 'diablo'
   | 'zelda'
@@ -118,6 +119,7 @@ export const DRAFTING_PRESETS: readonly MapStylePreset[] = [
 ];
 
 export const CLASSIC_GAME_PRESETS: readonly MapStylePreset[] = [
+  'marioworld',
   'sonic3d',
   'diablo',
   'zelda',
@@ -147,6 +149,7 @@ export function isDraftingPreset(preset: MapStylePreset): boolean {
 
 export function isClassicGamePreset(preset: MapStylePreset): boolean {
   return (
+    preset === 'marioworld' ||
     preset === 'sonic3d' ||
     preset === 'diablo' ||
     preset === 'zelda' ||
@@ -250,6 +253,7 @@ export const PRESET_URL_SLUGS: Record<MapStylePreset, string> = {
   ukiyoe: 'ukiyoe',
   charcoal: 'charcoal',
   risograph: 'risograph',
+  marioworld: 'dinoisle90',
   sonic3d: 'isohog96',
   diablo: 'cryptarpg96',
   zelda: 'quest16',
@@ -306,6 +310,7 @@ export const PRESET_SHORT_LABELS: Record<MapStylePreset, string> = {
   ukiyoe: 'UKIYO-E',
   charcoal: 'GRAPHITE',
   risograph: 'RISOGRAPH',
+  marioworld: 'WORLD MAP 90',
   sonic3d: 'ISO BLAST 96',
   diablo: 'CRYPT ARPG 96',
   zelda: 'OVERWORLD 91',
@@ -363,6 +368,13 @@ export function parsePresetFromSlug(raw: string | null): MapStylePreset | null {
     riso: 'risograph',
     screenprint: 'risograph',
     halftone: 'risograph',
+    dinoisle90: 'marioworld',
+    smw: 'marioworld',
+    supermarioworld: 'marioworld',
+    'super-mario-world': 'marioworld',
+    mario: 'marioworld',
+    dinosaurland: 'marioworld',
+    yoshisisland: 'marioworld',
     isohog96: 'sonic3d',
     sonic: 'sonic3d',
     greenhill: 'sonic3d',

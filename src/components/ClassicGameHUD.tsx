@@ -26,6 +26,20 @@ export function ClassicGameHUD({
   const score = Math.round(Math.abs(center.lat * 1000) + Math.abs(center.lng * 1000)) % 999900;
   const zLevel = Math.max(1, Math.round(zoom));
 
+  if (preset === 'marioworld') {
+    return (
+      <div className="cg-hud cg-marioworld" aria-hidden="true">
+        <div className="cg-panel cg-top-right cg-smw-bar">
+          <span className="cg-smw-world">WORLD {Math.max(1, (zLevel % 7) + 1)}</span>
+          <span>×05</span>
+          <span className="cg-gold">◎{String((zLevel * 7) % 100).padStart(2, '0')}</span>
+          <span className="cg-smw-star">★{String((zLevel * 3) % 96).padStart(2, '0')}</span>
+          <span>{String(score).padStart(6, '0')}</span>
+        </div>
+      </div>
+    );
+  }
+
   if (preset === 'sonic3d') {
     return (
       <div className="cg-hud cg-sonic3d" aria-hidden="true">

@@ -55,6 +55,7 @@ const MODE_PLACEHOLDERS: Partial<Record<MapStylePreset, string>> = {
   ukiyoe: 'Ward, bridge, or bay...',
   charcoal: 'Sketch place or street...',
   risograph: 'Locate print area...',
+  marioworld: 'Jump to world or stage...',
   sonic3d: 'Warp to zone...',
   diablo: 'Enter waypoint...',
   zelda: 'Seek temple or town...',

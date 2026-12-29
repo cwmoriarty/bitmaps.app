@@ -752,6 +752,30 @@ export function getEmulatorPalette(
     };
   }
 
+  // Classic Game #0: 1990 16-Bit SNES Overworld Island (Vibrant Emerald, Cobalt Sea, Sandy Paths & Red/Yellow Stage Dots)
+  if (preset === 'marioworld') {
+    return {
+      bg: '#58b838',
+      water: '#2870e8',
+      waterLine: '#e8c068',
+      park: '#309028',
+      boundary: '#e83828',
+      rail: '#8c5820',
+      transit: '#ff3828',
+      roadMinor: '#f0cc78',
+      roadMinorCasing: '#603810',
+      roadMajor: '#f8d880',
+      roadMajorCasing: '#502c0c',
+      highway: '#ffe478',
+      highwayCasing: '#a82818',
+      label: '#ffffff',
+      subLabel: '#fff088',
+      labelHalo: '#182448',
+      routeLine: '#ffe838',
+      routeCasing: '#201008',
+    };
+  }
+
   // Classic Game #1: Sonic 3D Isometric (Green Grove Emerald, Checkered Ochre, Sparkling Cobalt)
   if (preset === 'sonic3d') {
     return {

@@ -42,6 +42,9 @@ describe('Map presets, slugs, and trademark hygiene', () => {
     expect(parsePresetFromSlug('edo')).toBe('ukiyoe');
     expect(parsePresetFromSlug('graphite')).toBe('charcoal');
     expect(parsePresetFromSlug('riso')).toBe('risograph');
+    expect(parsePresetFromSlug('smw')).toBe('marioworld');
+    expect(parsePresetFromSlug('supermarioworld')).toBe('marioworld');
+    expect(parsePresetFromSlug('mario')).toBe('marioworld');
     expect(parsePresetFromSlug('sonic3d')).toBe('sonic3d');
     expect(parsePresetFromSlug('diablo')).toBe('diablo');
     expect(parsePresetFromSlug('zelda')).toBe('zelda');
@@ -66,7 +69,7 @@ describe('Map presets, slugs, and trademark hygiene', () => {
 
   it('keeps trademarked third-party names out of visible labels and canonical URL slugs', () => {
     const forbidden =
-      /\b(google|encarta|arcgis|autocad|caltopo|middle-?earth|tolkien|lotr|quake|doom|simcity|sonic|diablo|zelda|hyrule|pokemon|starcraft|age of empires|civilization|fallout|pip-?boy|grand theft auto|gta|command & conquer|tiberium|rollercoaster tycoon|metal gear|soliton)\b/i;
+      /\b(google|encarta|arcgis|autocad|caltopo|middle-?earth|tolkien|lotr|quake|doom|simcity|mario|nintendo|yoshi|sonic|diablo|zelda|hyrule|pokemon|starcraft|age of empires|civilization|fallout|pip-?boy|grand theft auto|gta|command & conquer|tiberium|rollercoaster tycoon|metal gear|soliton)\b/i;
     for (const preset of ALL_PRESETS) {
       expect(PRESET_SHORT_LABELS[preset]).not.toMatch(forbidden);
       expect(PRESET_URL_SLUGS[preset]).not.toMatch(forbidden);
@@ -80,7 +83,7 @@ describe('Map presets, slugs, and trademark hygiene', () => {
       expect(isClassicGamePreset(p)).toBe(false);
       expect(isWorkstationHudPreset(p)).toBe(false);
     }
-    expect(CLASSIC_GAME_PRESETS.length).toBe(12);
+    expect(CLASSIC_GAME_PRESETS.length).toBe(13);
     for (const p of CLASSIC_GAME_PRESETS) {
       expect(isClassicGamePreset(p)).toBe(true);
       expect(isDraftingPreset(p)).toBe(false);

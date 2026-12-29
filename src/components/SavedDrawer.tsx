@@ -110,6 +110,7 @@ const SUITE_TITLES: Record<MapStylePreset, string> = {
   ukiyoe: 'Nishiki-e — Ukiyo-e',
   charcoal: 'Study — Graphite',
   risograph: 'Print — Risograph',
+  marioworld: 'World Map 90',
   sonic3d: 'Iso Blast 96',
   diablo: 'Crypt ARPG 96',
   zelda: 'Overworld 91',
@@ -445,6 +446,7 @@ export function SavedDrawer({
                   <div className="pill-group">
                     {(
                       [
+                        ['marioworld', 'WORLD MAP 90'],
                         ['sonic3d', 'ISO BLAST 96'],
                         ['diablo', 'CRYPT ARPG 96'],
                         ['zelda', 'OVERWORLD 91'],
