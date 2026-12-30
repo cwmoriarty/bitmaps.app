@@ -258,23 +258,6 @@ function collectVisibleCanvases(root: HTMLElement): Array<{ canvas: HTMLCanvasEl
     }
   }
 
-  // Support same-origin WebQuake iframe canvas when BSP 3D mode is active
-  if (rawCanvases.length === 0 && gameRoot) {
-    const iframe = gameRoot.querySelector('iframe');
-    try {
-      const doc = iframe?.contentDocument;
-      const iframeRect = iframe?.getBoundingClientRect();
-      if (doc && iframeRect) {
-        for (const c of Array.from(doc.querySelectorAll('canvas'))) {
-          if (c.width === 0 || c.height === 0) continue;
-          rawCanvases.push({ canvas: c, rect: iframeRect });
-        }
-      }
-    } catch {
-      // Cross-origin iframe
-    }
-  }
-
   return rawCanvases;
 }
 

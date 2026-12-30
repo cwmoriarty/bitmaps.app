@@ -102,8 +102,6 @@ export type MapStylePreset =
   | 'f15'
   | 'falcon4'
   | 'owlfly2'
-  | 'quakefps'
-  | 'quake1'
   | 'doom1'
   | 'simcity2000';
 
@@ -212,12 +210,7 @@ export function isFlightSimPreset(preset: MapStylePreset): boolean {
 }
 
 export function isInteractiveWorldPreset(preset: MapStylePreset): boolean {
-  return (
-    preset === 'quakefps' ||
-    preset === 'quake1' ||
-    preset === 'doom1' ||
-    preset === 'simcity2000'
-  );
+  return preset === 'doom1' || preset === 'simcity2000';
 }
 
 /** Canonical trademark-clean URL slug for each preset (old slugs remain accepted on read). */
@@ -271,8 +264,6 @@ export const PRESET_URL_SLUGS: Record<MapStylePreset, string> = {
   f15: 'strikejet92',
   falcon4: 'viper98',
   owlfly2: 'owlfly2',
-  quakefps: 'retrofps',
-  quake1: 'bsp3d',
   doom1: 'sectorfps',
   simcity2000: 'isocity94',
 };
@@ -328,8 +319,6 @@ export const PRESET_SHORT_LABELS: Record<MapStylePreset, string> = {
   f15: 'STRIKE JET 92',
   falcon4: 'VIPER SIM 98',
   owlfly2: 'OWL FLY II',
-  quakefps: '90S 3D FPS',
-  quake1: 'BSP 3D ENGINE',
   doom1: 'SECTOR FPS',
   simcity2000: 'ISO CITY 94',
 };
@@ -357,10 +346,6 @@ export function parsePresetFromSlug(raw: string | null): MapStylePreset | null {
     pacific42: 'battlehawks',
     strikejet92: 'f15',
     viper98: 'falcon4',
-    retrofps: 'quakefps',
-    quake: 'quakefps',
-    bsp3d: 'quake1',
-    webquake: 'quake1',
     sectorfps: 'doom1',
     doom: 'doom1',
     isocity94: 'simcity2000',

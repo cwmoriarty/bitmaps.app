@@ -129,8 +129,6 @@ const SUITE_TITLES: Record<MapStylePreset, string> = {
   f15: 'Strike Jet 92',
   falcon4: 'Viper Sim 98',
   owlfly2: 'OWL FLY II',
-  quakefps: '90s 3D FPS',
-  quake1: 'BSP 3D Engine',
   doom1: 'Sector FPS',
   simcity2000: 'Iso City 94',
   pmtiles: 'Display Properties — R2',
@@ -529,8 +527,6 @@ export function SavedDrawer({
                   <div className="pill-group">
                     {(
                       [
-                        ['quake1', 'BSP 3D'],
-                        ['quakefps', '90S 3D FPS'],
                         ['doom1', 'SECTOR FPS'],
                         ['simcity2000', 'ISO CITY 94'],
                         ['flightsim', 'PROP FLIGHT'],
@@ -885,21 +881,6 @@ export function SavedDrawer({
                         CC BY-SA 4.0
                       </a>
                       ; converted to WOFF/WOFF2 + CP437 bitmap); Uncial Antiqua &amp; IM Fell English (SIL OFL 1.1).
-                    </div>
-                    <div>
-                      BSP 3D Engine: Triang3l/WebQuake (
-                      <a href="/webquake/GNU.md" target="_blank" rel="noreferrer">
-                        GPLv2
-                      </a>
-                      ;{' '}
-                      <a
-                        href="https://github.com/cwmoriarty/bitmaps.app"
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        source
-                      </a>
-                      ; clean-room procedural assets).
                     </div>
                   </div>
                 </fieldset>

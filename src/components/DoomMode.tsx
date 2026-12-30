@@ -8,7 +8,7 @@ import {
   SURFACE_WATER,
   type OsmWorldData,
 } from '../lib/osmWorld';
-import { getDoomTexturePack } from '../lib/quakeTextures';
+import { getDoomTexturePack } from '../lib/doomTextures';
 
 interface DoomModeProps {
   mapRef: React.MutableRefObject<maplibregl.Map | null>;

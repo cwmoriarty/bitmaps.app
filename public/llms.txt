@@ -1,6 +1,6 @@
 # bitmaps.app
 
-> Vintage cartography, historic CRT display adapters, hand-drawn drafting atlases, flight simulators, and 3D FPS viewports rendered live from OpenStreetMap vector tiles and DEM terrain.
+> Vintage cartography, historic CRT display adapters, hand-drawn drafting atlases, flight simulators, and 3D viewports rendered live from OpenStreetMap vector tiles and DEM terrain.
 
 ## Viewports
 
@@ -8,8 +8,7 @@
 - [World Map 90](https://bitmaps.app/?mode=dinoisle90): 16-bit overworld map mode with stage dots, castles, and dotted map paths.
 - [Realm Atlas](https://bitmaps.app/?mode=realmatlas): Hand-drawn parchment fantasy cartography with contour hachures and calligraphic labels.
 - [Pro GIS Workstation](https://bitmaps.app/?mode=progis): Desktop GIS viewport with CAD, topo, and elevation tools.
-- [90s 3D FPS](https://bitmaps.app/?mode=fps3d): Textured first-person 3D street explorer built from live OSM building footprints.
-- [BSP 3D Engine](https://bitmaps.app/?mode=bsp3d): Sandboxed WebQuake (GPLv2) BSP compiler and WebGL engine running directly over real OSM cities.
+- [Sector FPS](https://bitmaps.app/?mode=sectorfps): Stepped-sector 1993 raycast explorer built from live OSM buildings and DEM elevation.
 - [Iso City 94](https://bitmaps.app/?mode=isocity94): Isometric city builder viewport rendered from real buildings, roads, water, and terrain.
 - [USGS Topo & Terrain](https://bitmaps.app/?mode=usgstopo): Topographic quad maps with elevation contours and slope shading.
 
@@ -18,4 +17,3 @@
 - [GitHub Repository](https://github.com/cwmoriarty/bitmaps.app): Source code and build workflow.
 - [OpenStreetMap Copyright](https://www.openstreetmap.org/copyright): Base vector map data (ODbL).
 - [OpenFreeMap](https://openfreemap.org/): Open vector tile hosting.
-- [WebQuake GPLv2 License](https://bitmaps.app/webquake/GNU.md): GPLv2 license for the sandboxed BSP 3D engine.

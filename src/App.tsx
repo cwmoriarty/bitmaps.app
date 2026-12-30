@@ -40,12 +40,6 @@ const FlightSimHUD = lazy(() =>
 const OwlFlyHUD = lazy(() =>
   import('./components/OwlFlyHUD').then((m) => ({ default: m.OwlFlyHUD }))
 );
-const QuakeFPSMode = lazy(() =>
-  import('./components/QuakeFPSMode').then((m) => ({ default: m.QuakeFPSMode }))
-);
-const WebQuakeMode = lazy(() =>
-  import('./components/WebQuakeMode').then((m) => ({ default: m.WebQuakeMode }))
-);
 const DoomMode = lazy(() =>
   import('./components/DoomMode').then((m) => ({ default: m.DoomMode }))
 );
@@ -581,24 +575,12 @@ export function App() {
       }
       setHasInteracted(true);
     };
-    const dismissOnIframeFocus = () => {
-      if (document.activeElement?.tagName === 'IFRAME') {
-        setHasInteracted(true);
-      }
-    };
-    const dismissOnIframeMsg = (e: MessageEvent) => {
-      if (e.origin === window.location.origin && e.data?.type === 'webquake:interacted') {
-        setHasInteracted(true);
-      }
-    };
     window.addEventListener('pointerdown', dismissOnAnyUse, { capture: true });
     window.addEventListener('mousedown', dismissOnAnyUse, { capture: true });
     window.addEventListener('touchstart', dismissOnAnyUse, { capture: true, passive: true });
     window.addEventListener('click', dismissOnAnyUse, { capture: true });
     window.addEventListener('wheel', dismissOnAnyUse, { capture: true, passive: true });
     window.addEventListener('keydown', dismissOnAnyUse, { capture: true });
-    window.addEventListener('blur', dismissOnIframeFocus);
-    window.addEventListener('message', dismissOnIframeMsg);
     return () => {
       window.removeEventListener('pointerdown', dismissOnAnyUse, { capture: true });
       window.removeEventListener('mousedown', dismissOnAnyUse, { capture: true });
@@ -606,8 +588,6 @@ export function App() {
       window.removeEventListener('click', dismissOnAnyUse, { capture: true });
       window.removeEventListener('wheel', dismissOnAnyUse, { capture: true });
       window.removeEventListener('keydown', dismissOnAnyUse, { capture: true });
-      window.removeEventListener('blur', dismissOnIframeFocus);
-      window.removeEventListener('message', dismissOnIframeMsg);
     };
   }, [hasInteracted]);
 
@@ -1071,7 +1051,6 @@ export function App() {
   const handleExitWorldSim = useCallback(() => {
     handleSelectStylePreset(lastMapPresetRef.current);
   }, [handleSelectStylePreset]);
-  const handleSyncGameCoords = useCallback((coords: LngLat) => setMapCenter(coords), []);
   const handleMoveGameCenter = useCallback((lng: number, lat: number, bearing?: number) => {
     setMapCenter({ lng, lat });
     if (typeof bearing === 'number' && Number.isFinite(bearing)) {
@@ -1531,29 +1510,6 @@ export function App() {
               </div>
             }
           >
-          {stylePreset === 'quakefps' && (
-            <QuakeFPSMode
-              mapRef={mapRef}
-              initialCenter={mapCenter}
-              displayMode={effectiveDisplayMode}
-              resolutionMode={effectiveResolutionMode}
-              onSyncCenter={handleSyncGameCoords}
-              onOpenDrawer={handleOpenGameMenu}
-              onExit={handleExitWorldSim}
-            />
-          )}
-          {stylePreset === 'quake1' && (
-            <WebQuakeMode
-              mapRef={mapRef}
-              initialCenter={mapCenter}
-              displayMode={effectiveDisplayMode}
-              resolutionMode={effectiveResolutionMode}
-              onMoveCenter={handleMoveGameCenter}
-              onOpenMenu={handleOpenGameMenu}
-              onExit={handleExitWorldSim}
-              onInteract={markInteracted}
-            />
-          )}
           {stylePreset === 'doom1' && (
             <DoomMode
               mapRef={mapRef}

@@ -4,13 +4,13 @@ Open-data vector maps, vintage cartography, hand-drafted sheets, terrain tools, 
 
 ## Capabilities
 
-- **Map Modes (53 presets):**
+- **Map Modes (51 presets):**
   - **GIS & CAD:** Pro GIS, Desktop GIS 9, Open GIS 3, Workstation 91, CAD R14, Globe 3D 04
   - **Topo & Charts:** USGS US Topo, USGS Hybrid, USGS Relief, Topo 3DEP, Topo Quad 7.5, VFR Sectional, Marine ENC, Handheld GPS
   - **Retro Atlases:** TIGER, World Atlas 98, Web Atlas 98, Web Maps 05, Atlas 95, 8-Bit Atlas, GPS 99, Basic Print, optional R2 PMTiles
   - **Drafting Sheets:** Parchment, Realm Atlas (DEM-driven mountain ridges & leagues scale), Watercolor, Blueprint, Woodcut, Ukiyo-e, Graphite, Risograph
   - **Classic Game Views:** World Map 90, Iso Blast 96, Crypt ARPG 96, Overworld 91, Pocket GBA 02, Star RTS 98, Empires 99, Civ Iso 96, Wasteland 97, Metro 2D 99, Command 95, Park Tycoon 99, Radar Ops 98
-  - **3D & Sims:** Flight simulators (Prop Flight 89, Pacific 1942, Strike Jet 92, Viper Sim 98, Owl Fly II) and 3D/isometric world renderers (BSP 3D, 90s 3D FPS, Sector FPS, Iso City 94)
+  - **3D & Sims:** Flight simulators (Prop Flight 89, Pacific 1942, Strike Jet 92, Viper Sim 98, Owl Fly II) and 3D/isometric world renderers (Sector FPS, Iso City 94)
 - **Display Hardware & ANSI Art:** 15 display adapters (`Native`, `SVGA`, `VGA 256`, `EGA 16`, `CGA`, `12-Bit OCS`, `1-Bit DTP`, `Mono P39`, `Amber P3`, `Plasma`, `STN LCD`, `ZX Clash`, `VFD`, `XY Vector`), 8 resolutions, CRT scanlines, and a multi-scale perceptual CP437 ANSI art renderer (Truecolor, 12-bit, VGA-256, EGA-16, and monochrome/CGA palettes).
 - **Navigation & Terrain Tools:** Geocoding autocomplete, turn-by-turn driving/cycling/walking routing, live GPS tracking, interactive distance/area/DEM elevation profiler with `.gpx` drag-and-drop import and export, slope angle shading, and contour overlays.
 - **Poster & Multi-Page PDF Print Studio:** Single-sheet framed or borderless posters and multi-page tiled wall maps (`2×2` up to `4×4` on Letter, Legal, Tabloid, A4, or A3) exported as high-res PNG or real multi-page PDF with overlap guides, crop marks, sheet labels, and an assembly index page.
@@ -93,4 +93,3 @@ npm run deploy
 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), vector tiles via [OpenFreeMap](https://openfreemap.org/) / [OpenMapTiles](https://openmaptiles.org/), US topo & elevation data via [USGS National Map](https://apps.nationalmap.gov/) and AWS Open Data Terrain Tiles.
 - IBM PC BIOS 8×16 CP437 font data derived from VileR's Oldschool PC Font Pack (CC-BY-SA 4.0, see `public/fonts/LICENSE-int10h.txt`).
-- `public/webquake/` is licensed under GNU GPLv2 (`public/webquake/GNU.md`).

@@ -11,8 +11,8 @@ const VISIBLE_BUILDING_LAYER_IDS = new Set([
 ]);
 
 describe('resolveMapStyle building coverage across all views and adapters', () => {
-  it('emits at least one visible building layer (minzoom <= 13) for all 53 presets x all 15 adapters', () => {
-    expect(ALL_PRESETS.length).toBeGreaterThanOrEqual(53);
+  it('emits at least one visible building layer (minzoom <= 13) for all 51 presets x all 15 adapters', () => {
+    expect(ALL_PRESETS.length).toBeGreaterThanOrEqual(51);
 
     for (const preset of ALL_PRESETS) {
       for (const displayMode of DISPLAY_MODES) {

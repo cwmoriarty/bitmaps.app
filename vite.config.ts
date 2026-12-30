@@ -109,12 +109,10 @@ export default defineConfig({
             },
           },
           {
-            // Cache lazy JS chunks, on-demand int10h/drafting fonts, and 3D textures only when actually used
+            // Cache lazy JS chunks and on-demand int10h/drafting fonts only when actually used
             urlPattern: ({ sameOrigin, url }) =>
               sameOrigin &&
-              (url.pathname.startsWith('/assets/') ||
-                url.pathname.startsWith('/fonts/') ||
-                url.pathname.startsWith('/textures/')),
+              (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/')),
             handler: 'CacheFirst',
             options: {
               cacheName: 'bitmaps-lazy-assets',

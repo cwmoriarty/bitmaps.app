@@ -82,8 +82,6 @@ export interface OsmWorldData {
   spawnYawRad: number;
   /** Optimal street-corridor spawn heading: compass yaw (0 = North, PI/2 = East) */
   spawnCompassRad: number;
-  /** Optimal street-corridor spawn heading in Quake degrees (0 = East, 90 = North) */
-  spawnQuakeYawDeg: number;
   /** Helper: local meters (x East, y North) -> [lng, lat] */
   localToLngLat: (x: number, y: number) => [number, number];
   /** Helper: local meters (x East, y North) -> relative ground height in meters */
@@ -661,7 +659,6 @@ export async function extractOsmWorld(
   }
   const spawnYawRad = bestYawRad;
   const spawnCompassRad = ((Math.PI * 0.5 - spawnYawRad) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
-  const spawnQuakeYawDeg = Math.round(((spawnYawRad * 180) / Math.PI + 360) % 360);
 
   const localToLngLat = (x: number, y: number): [number, number] => [
     centerLng + x / mPerDegLng,
@@ -696,7 +693,6 @@ export async function extractOsmWorld(
     spawnZ,
     spawnYawRad,
     spawnCompassRad,
-    spawnQuakeYawDeg,
     localToLngLat,
     sampleRelHeight,
     sampleSurface,

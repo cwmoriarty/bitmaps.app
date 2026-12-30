@@ -61,10 +61,6 @@ describe('Map presets, slugs, and trademark hygiene', () => {
     expect(parsePresetFromSlug('gmaps2005')).toBe('webmaps2005');
     expect(parsePresetFromSlug('caltopo')).toBe('usgstopo');
     expect(parsePresetFromSlug('ustopo')).toBe('usgstopo');
-    expect(parsePresetFromSlug('quake')).toBe('quakefps');
-    expect(parsePresetFromSlug('webquake')).toBe('quake1');
-    expect(parsePresetFromSlug('quake1')).toBe('quake1');
-    expect(parsePresetFromSlug('bsp3d')).toBe('quake1');
     expect(parsePresetFromSlug('doom')).toBe('doom1');
     expect(parsePresetFromSlug('simcity')).toBe('simcity2000');
     expect(parsePresetFromSlug('sc2k')).toBe('simcity2000');
@@ -107,7 +103,7 @@ describe('Map presets, slugs, and trademark hygiene', () => {
     expect(isWorkstationHudPreset('usgstopo')).toBe(true);
     expect(isWorkstationHudPreset('desktopgis')).toBe(true);
     expect(isFlightSimPreset('flightsim')).toBe(true);
-    expect(isInteractiveWorldPreset('quake1')).toBe(true);
+    expect(isInteractiveWorldPreset('doom1')).toBe(true);
     expect(isInteractiveWorldPreset('simcity2000')).toBe(true);
   });
 

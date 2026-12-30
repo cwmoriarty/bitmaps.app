@@ -302,8 +302,6 @@ input[type='search']::-webkit-search-results-decoration {
   [data-mode='f15'],
   [data-mode='falcon4'],
   [data-mode='owlfly2'],
-  [data-mode='quake1'],
-  [data-mode='quakefps'],
   [data-mode='doom1'],
   [data-mode='diablo'],
   [data-mode='starcraft'],
@@ -3398,10 +3396,6 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 /* Lift bottom-left signature above full-width bottom status bars & cockpits */
-.app-shell:is([data-mode='quakefps'], [data-mode='quake1']) .libleft {
-  bottom: 84px;
-}
-
 .app-shell[data-mode='doom1'] .libleft {
   bottom: calc(16dvh + 12px);
 }
@@ -3411,7 +3405,7 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 /* ==========================================================================
-   3D & Isometric Game Modes (Quake FPS, Quake 1 WebQuake, Doom 1, SimCity 2000)
+   3D & Isometric Game Modes (Sector FPS, Iso City 94)
    ========================================================================== */
 
 .game-mode-root {
@@ -3428,7 +3422,6 @@ input[type='search']::-webkit-search-results-decoration {
 .game-mode-canvas,
 .game-mode-overlay,
 .game-canvas-pixelated,
-.webquake-iframe,
 .sc2k-canvas {
   position: absolute;
   inset: 0;
@@ -3553,62 +3546,6 @@ input[type='search']::-webkit-search-results-decoration {
   border: 1px solid #6b543d;
   pointer-events: none;
   white-space: nowrap;
-}
-
-/* Quake FPS classic dark-bronze hammered stone status bar */
-.quake-crt-vignette {
-  position: fixed;
-  inset: 0;
-  z-index: 3;
-  pointer-events: none;
-  background: radial-gradient(
-    ellipse at center,
-    rgba(0, 0, 0, 0) 56%,
-    rgba(22, 14, 10, 0.24) 84%,
-    rgba(10, 6, 4, 0.52) 100%
-  );
-}
-
-/* Authentic 1996 id Software Quake 1 SBAR (centered 320x24 pixel-art plate over tiled BACKTILE) */
-.quake-sbar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 5;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-  background-color: #1c140e;
-  background-image: url('/textures/quake/sbar_backtile.png');
-  background-repeat: repeat;
-  background-size: 128px 128px;
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-  border-top: 2px solid #5c432b;
-  box-shadow:
-    inset 0 2px 0 rgba(196, 152, 92, 0.28),
-    0 -4px 14px rgba(0, 0, 0, 0.85);
-}
-
-.quake-sbar-canvas {
-  display: block;
-  width: min(100%, 640px);
-  height: auto;
-  aspect-ratio: 320 / 24;
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-  box-shadow:
-    -2px 0 0 #120b07,
-    2px 0 0 #120b07,
-    0 -1px 6px rgba(0, 0, 0, 0.7);
-}
-
-@media (min-width: 1920px) {
-  .quake-sbar-canvas {
-    width: 960px;
-  }
 }
 
 /* SimCity 2000 classic beveled Win95 / Mac System 7 chrome */
@@ -3803,8 +3740,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -3841,8 +3776,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -3862,8 +3795,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -3877,8 +3808,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -3900,8 +3829,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -3917,8 +3844,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -3943,8 +3868,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -3964,8 +3887,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -3981,8 +3902,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -4002,8 +3921,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -4021,8 +3938,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -4038,8 +3953,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -4059,8 +3972,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -4081,8 +3992,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -4097,8 +4006,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -4118,8 +4025,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -4134,8 +4039,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -4150,8 +4053,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -4168,8 +4069,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -4189,8 +4088,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -4211,8 +4108,6 @@ input[type='search']::-webkit-search-results-decoration {
     [data-mode='streetatlas'],
     [data-mode='pmtiles'],
     [data-mode='flightsim'],
-    [data-mode='quake1'],
-    [data-mode='quakefps'],
     [data-mode='doom1'],
     [data-mode='simcity2000']
   )
@@ -4499,17 +4394,6 @@ input[type='search']::-webkit-search-results-decoration {
   font-size: 11px;
   line-height: 1.2;
   pointer-events: auto;
-}
-
-/* Keep WebQuake attribution clear of the bottom SBAR numerals at all resolutions */
-.webquake-mode .game-attribution {
-  top: 40px;
-  right: 10px;
-  bottom: auto;
-  font-size: 10px;
-  background: rgba(16, 12, 9, 0.76);
-  border: 1px solid #4e3b29;
-  color: #c9b496;
 }
 
 .game-attribution a {
@@ -5770,19 +5654,6 @@ input[type='search']::-webkit-search-results-decoration {
   }
 }
 
-/* Match weathered Quake bronze palette on touch screens inside Quake modes */
-:is(.quake-fps-root, .webquake-mode) .touch-pad-toggle {
-  background: rgba(28, 19, 13, 0.88);
-  color: #e8c982;
-  border: 2px solid #7a593a;
-}
-
-:is(.quake-fps-root, .webquake-mode) .touch-pad-toggle.active {
-  background: #5a3c22;
-  color: #fff2cc;
-  border-color: #c89b5a;
-}
-
 .touch-pad-toggle.active {
   background: #2d6a4f;
   color: #ffffff;
@@ -6012,7 +5883,6 @@ input[type='search']::-webkit-search-results-decoration {
   .app-shell[data-mode='cad98'] .libleft {
     bottom: 118px;
   }
-  .quake-sbar-coords,
   .game-hint-banner {
     display: none;
   }
