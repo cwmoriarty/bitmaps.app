@@ -1563,6 +1563,237 @@ export function getEmulatorPalette(
       };
 }
 
+export interface BuildingStyleSpec {
+  mode: 'extrusion' | 'fill' | 'wireframe';
+  fill: string;
+  outline: string;
+  opacity: number;
+  outlineOpacity: number;
+}
+
+export function getBuildingStyle(
+  preset: MapStylePreset,
+  displayMode: DisplayMode,
+  scheme: ColorScheme,
+  p: Palette
+): BuildingStyleSpec {
+  const isFlightSim =
+    preset === 'flightsim' ||
+    preset === 'battlehawks' ||
+    preset === 'f15' ||
+    preset === 'falcon4' ||
+    preset === 'owlfly2';
+  const is3dWorkstation = preset === 'earth3d' || preset === 'progis';
+  const isDark = scheme === 'dark';
+
+  // Wireframe XY Vector storage tube: crisp hollow outlines even in 3D/flight sim modes
+  if (displayMode === 'xyvector') {
+    return {
+      mode: 'wireframe',
+      fill: 'transparent',
+      outline: isFlightSim || is3dWorkstation ? '#28f0b8' : '#199e78',
+      opacity: 1,
+      outlineOpacity: 0.92,
+    };
+  }
+
+  // 3D polygon buildings in all 5 flight sims (incl. Battlehawks 1942) + Globe 3D & Pro GIS
+  if (isFlightSim || is3dWorkstation) {
+    const adapterColor =
+      displayMode === 'mono'
+        ? '#36d436'
+        : displayMode === 'amber'
+          ? '#b86b00'
+          : displayMode === 'plasma'
+            ? '#b83708'
+            : displayMode === 'mac1bit'
+              ? '#8a8a8a'
+              : displayMode === 'stnlcd'
+                ? '#306230'
+                : displayMode === 'cga'
+                  ? '#ff55ff'
+                  : displayMode === 'cgarg'
+                    ? '#ff5555'
+                    : displayMode === 'zxclash'
+                      ? '#00d7d7'
+                      : displayMode === 'vfd'
+                        ? '#159982'
+                        : displayMode === 'ega'
+                          ? '#aaaaaa'
+                          : null;
+
+    const presetColor =
+      preset === 'owlfly2'
+        ? '#8b99a8'
+        : preset === 'falcon4'
+          ? '#6d7564'
+          : preset === 'f15'
+            ? '#8f7d5e'
+            : preset === 'battlehawks'
+              ? '#7d7356'
+              : preset === 'flightsim'
+                ? '#aaaaaa'
+                : preset === 'earth3d'
+                  ? '#2a404f'
+                  : isDark
+                    ? '#323c4a'
+                    : '#d5dbe0';
+
+    return {
+      mode: 'extrusion',
+      fill: adapterColor ?? presetColor,
+      outline: adapterColor ?? presetColor,
+      opacity: isFlightSim ? 1 : preset === 'earth3d' ? 0.88 : 0.72,
+      outlineOpacity: 1,
+    };
+  }
+
+  // Hardware wireframe monochrome / 4-color CGA adapters: crisp hollow footprint outlines
+  if (displayMode === 'mono') {
+    return { mode: 'wireframe', fill: 'transparent', outline: '#28a828', opacity: 1, outlineOpacity: 0.9 };
+  }
+  if (displayMode === 'amber') {
+    return { mode: 'wireframe', fill: 'transparent', outline: '#8c5000', opacity: 1, outlineOpacity: 0.9 };
+  }
+  if (displayMode === 'cga') {
+    return { mode: 'wireframe', fill: 'transparent', outline: '#ff55ff', opacity: 1, outlineOpacity: 1 };
+  }
+  if (displayMode === 'cgarg') {
+    return { mode: 'wireframe', fill: 'transparent', outline: '#ff5555', opacity: 1, outlineOpacity: 1 };
+  }
+
+  // Non-wireframe hardware-indexed adapters (exact adapter palettes)
+  if (displayMode === 'plasma') {
+    return { mode: 'fill', fill: '#380d02', outline: '#b83708', opacity: 0.9, outlineOpacity: 0.95 };
+  }
+  if (displayMode === 'mac1bit') {
+    return { mode: 'fill', fill: '#dfdfdf', outline: '#000000', opacity: 1, outlineOpacity: 1 };
+  }
+  if (displayMode === 'stnlcd') {
+    return { mode: 'fill', fill: '#8bac0f', outline: '#306230', opacity: 1, outlineOpacity: 1 };
+  }
+  if (displayMode === 'vfd') {
+    return { mode: 'fill', fill: '#092622', outline: '#159982', opacity: 0.9, outlineOpacity: 0.95 };
+  }
+  if (displayMode === 'zxclash' || displayMode === 'ega') {
+    const lightPaper =
+      preset === 'encarta98' ||
+      preset === 'webmaps2005' ||
+      preset === 'streetatlas' ||
+      preset === 'parchment' ||
+      preset === 'realmatlas' ||
+      preset === 'watercolor' ||
+      preset === 'woodcut';
+    if (displayMode === 'ega') {
+      return lightPaper
+        ? { mode: 'fill', fill: '#aaaaaa', outline: '#555555', opacity: 1, outlineOpacity: 1 }
+        : { mode: 'fill', fill: '#555555', outline: '#aaaaaa', opacity: 1, outlineOpacity: 1 };
+    }
+    return lightPaper
+      ? { mode: 'fill', fill: '#aaaaaa', outline: '#000000', opacity: 1, outlineOpacity: 1 }
+      : { mode: 'fill', fill: '#555555', outline: '#d7d7d7', opacity: 1, outlineOpacity: 1 };
+  }
+
+  // Wireframe CAD & ARC/INFO workstation presets (ACI / ARCPLOT dedicated building pen)
+  if (preset === 'cad98') {
+    return { mode: 'wireframe', fill: 'transparent', outline: '#ff8800', opacity: 1, outlineOpacity: 0.92 };
+  }
+  if (preset === 'arcinfo') {
+    return { mode: 'wireframe', fill: 'transparent', outline: '#5588ff', opacity: 1, outlineOpacity: 0.9 };
+  }
+
+  // Official USGS National Map raster overlays (translucent footprints + crisp ink borders)
+  if (preset === 'usgsimagery') {
+    return { mode: 'fill', fill: '#ffe380', outline: '#ffe380', opacity: 0.16, outlineOpacity: 0.72 };
+  }
+  if (preset === 'usgstopo' || preset === 'usgsshaded') {
+    return { mode: 'fill', fill: '#8f8270', outline: '#4f463a', opacity: 0.28, outlineOpacity: 0.65 };
+  }
+
+  // Drafting & Classic Game presets (base vector layer under custom canvas pass)
+  if (preset === 'parchment' || preset === 'realmatlas' || preset === 'ukiyoe') {
+    return { mode: 'fill', fill: '#e4d3ae', outline: '#8f724d', opacity: 0.85, outlineOpacity: 0.9 };
+  }
+  if (preset === 'watercolor') {
+    return { mode: 'fill', fill: '#dfd0be', outline: '#6e6257', opacity: 0.82, outlineOpacity: 0.85 };
+  }
+  if (preset === 'blueprint') {
+    return { mode: 'fill', fill: '#19549c', outline: '#7ec0f5', opacity: 0.85, outlineOpacity: 0.95 };
+  }
+  if (preset === 'woodcut') {
+    return { mode: 'fill', fill: '#dfd7c5', outline: p.waterLine, opacity: 0.85, outlineOpacity: 0.95 };
+  }
+  if (preset === 'charcoal') {
+    return { mode: 'fill', fill: '#b8b4aa', outline: p.waterLine, opacity: 0.85, outlineOpacity: 0.9 };
+  }
+  if (preset === 'risograph') {
+    return { mode: 'fill', fill: '#e6d6d2', outline: p.waterLine, opacity: 0.85, outlineOpacity: 0.9 };
+  }
+  if (isClassicGamePreset(preset)) {
+    return { mode: 'fill', fill: p.roadMajor, outline: p.labelHalo, opacity: 0.8, outlineOpacity: 0.9 };
+  }
+
+  // BASIC dot-matrix SYMAP printer: dedicated mid-dark luminance band between parks (#8c8c8c) and roads (#101010)
+  if (preset === 'basic') {
+    return { mode: 'fill', fill: '#5c5c5c', outline: '#242424', opacity: 1, outlineOpacity: 1 };
+  }
+
+  // Standard 2D Cartography, Retro Atlases, Desktop GIS & Charts
+  if (preset === 'webmaps2005') {
+    return { mode: 'fill', fill: '#d8d8d0', outline: '#a8a8a0', opacity: 0.92, outlineOpacity: 0.9 };
+  }
+  if (preset === 'encarta98') {
+    return isDark
+      ? { mode: 'fill', fill: '#21382e', outline: '#4a7060', opacity: 0.85, outlineOpacity: 0.85 }
+      : { mode: 'fill', fill: '#ded4b4', outline: '#a39573', opacity: 0.85, outlineOpacity: 0.85 };
+  }
+  if (preset === 'streetatlas') {
+    return isDark
+      ? { mode: 'fill', fill: '#222920', outline: '#4a5746', opacity: 0.85, outlineOpacity: 0.85 }
+      : { mode: 'fill', fill: '#ebe2ba', outline: '#b5a87a', opacity: 0.88, outlineOpacity: 0.88 };
+  }
+  if (preset === 'atlas86') {
+    return { mode: 'fill', fill: '#483a8c', outline: '#70a4b2', opacity: 0.92, outlineOpacity: 0.95 };
+  }
+  if (preset === 'indash99') {
+    return isDark
+      ? { mode: 'fill', fill: '#122d33', outline: '#2f636e', opacity: 0.88, outlineOpacity: 0.9 }
+      : { mode: 'fill', fill: '#c2cba7', outline: '#7a8568', opacity: 0.88, outlineOpacity: 0.9 };
+  }
+  if (preset === 'desktopgis') {
+    return { mode: 'fill', fill: '#e3dfd2', outline: '#a8a292', opacity: 0.88, outlineOpacity: 0.9 };
+  }
+  if (preset === 'opengis') {
+    return isDark
+      ? { mode: 'fill', fill: '#2e3338', outline: '#525c66', opacity: 0.88, outlineOpacity: 0.9 }
+      : { mode: 'fill', fill: '#e4e1d6', outline: '#b5b1a3', opacity: 0.88, outlineOpacity: 0.9 };
+  }
+  if (preset === 'webatlas98') {
+    return { mode: 'fill', fill: '#e8e3be', outline: '#ada67d', opacity: 0.88, outlineOpacity: 0.9 };
+  }
+  if (preset === 'handheldgps') {
+    return { mode: 'fill', fill: '#9db080', outline: '#3a4d2c', opacity: 0.9, outlineOpacity: 0.95 };
+  }
+  if (preset === 'vfrchart') {
+    return { mode: 'fill', fill: '#e3dac0', outline: '#9c8e6e', opacity: 0.7, outlineOpacity: 0.75 };
+  }
+  if (preset === 'marineenc') {
+    return isDark
+      ? { mode: 'fill', fill: '#3b3726', outline: '#6e674d', opacity: 0.88, outlineOpacity: 0.9 }
+      : { mode: 'fill', fill: '#d6c894', outline: '#8a7c50', opacity: 0.88, outlineOpacity: 0.9 };
+  }
+  if (preset === 'topo' || preset === 'topoquad') {
+    return isDark
+      ? { mode: 'fill', fill: '#222b24', outline: '#45574a', opacity: 0.85, outlineOpacity: 0.88 }
+      : { mode: 'fill', fill: '#dfdacf', outline: '#a39b8c', opacity: 0.85, outlineOpacity: 0.88 };
+  }
+
+  // Default TIGER & R2 PMTiles
+  return isDark
+    ? { mode: 'fill', fill: '#13261d', outline: '#2c5c46', opacity: 0.88, outlineOpacity: 0.9 }
+    : { mode: 'fill', fill: '#e3dfd2', outline: '#b0a896', opacity: 0.88, outlineOpacity: 0.9 };
+}
+
 export function getLabelColors(
   preset: MapStylePreset,
   displayMode: DisplayMode,
@@ -1889,6 +2120,15 @@ export function resolveMapStyle(
     });
   }
 
+  const bldgStyle = getBuildingStyle(preset, displayMode, scheme, p);
+  const isFlightSim =
+    preset === 'flightsim' ||
+    preset === 'battlehawks' ||
+    preset === 'f15' ||
+    preset === 'falcon4' ||
+    preset === 'owlfly2';
+  const is3dWorkstation = preset === 'earth3d' || preset === 'progis';
+
   // Parks: wireframe arcs in ARC/INFO & XY Vector, omitted in 4-color CGA/Mono/Amber/TIGER/USGS raster
   if (isUsgsRaster) {
     // Preserve official USGS raster terrain, woodland, and aerial imagery unobstructed
@@ -1925,59 +2165,6 @@ export function resolveMapStyle(
         'fill-antialias': fillAntialias,
       },
     });
-    // Subtle architectural building footprints in Drafting, Classic Games, Topo, and Native modes at high zoom
-    if (
-      isNativeSmooth ||
-      isDraftingPreset(preset) ||
-      isClassicGamePreset(preset) ||
-      preset === 'topo'
-    ) {
-      const bldgFill =
-        preset === 'parchment' || preset === 'realmatlas' || preset === 'ukiyoe'
-          ? '#e4d3ae'
-          : preset === 'watercolor'
-            ? '#dfd0be'
-            : preset === 'charcoal'
-              ? '#b8b4aa'
-              : preset === 'risograph'
-                ? '#e6d6d2'
-                : preset === 'blueprint'
-                  ? '#19549c'
-                  : preset === 'woodcut'
-                    ? '#dfd7c5'
-                    : isClassicGamePreset(preset)
-                      ? p.roadMajor
-                      : scheme === 'dark'
-                        ? '#1a241f'
-                        : '#e5e2d8';
-      const bldgOutline =
-        preset === 'blueprint'
-          ? '#7ec0f5'
-          : preset === 'woodcut' || preset === 'ukiyoe' || preset === 'charcoal' || preset === 'risograph'
-            ? p.waterLine
-            : preset === 'parchment' || preset === 'realmatlas'
-              ? '#8f724d'
-              : preset === 'watercolor'
-                ? '#6e6257'
-                : isClassicGamePreset(preset)
-                  ? p.labelHalo
-                  : scheme === 'dark'
-                    ? '#2d3b33'
-                    : '#cbc5b8';
-      layers.push({
-        id: 'drafting-buildings',
-        type: 'fill',
-        source: 'openmaptiles',
-        'source-layer': 'building',
-        minzoom: 13.5,
-        paint: {
-          'fill-color': bldgFill,
-          'fill-outline-color': bldgOutline,
-          'fill-opacity': isNativeSmooth ? 0.85 : 0.7,
-          'fill-antialias': fillAntialias,
-        },
-      });
-    }
     if (isDraftingPreset(preset) && !isHardwareIndexed) {
       if (preset === 'watercolor') {
         layers.push({
@@ -2020,6 +2207,51 @@ export function resolveMapStyle(
         },
       });
     }
+  }
+
+  // Universal 2D building footprints across ALL non-extruded views & ALL adapters (starting at OpenFreeMap z13)
+  if (bldgStyle.mode === 'fill') {
+    layers.push(
+      {
+        id: 'buildings-fill',
+        type: 'fill',
+        source: 'openmaptiles',
+        'source-layer': 'building',
+        minzoom: 13,
+        paint: {
+          'fill-color': bldgStyle.fill,
+          'fill-opacity': bldgStyle.opacity,
+          'fill-antialias': fillAntialias,
+        },
+      },
+      {
+        id: 'buildings-outline',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'building',
+        minzoom: 13,
+        layout: sharpLineLayout,
+        paint: {
+          'line-color': bldgStyle.outline,
+          'line-width': isNativeSmooth ? 0.85 : pxW(1.0),
+          'line-opacity': bldgStyle.outlineOpacity,
+        },
+      }
+    );
+  } else if (bldgStyle.mode === 'wireframe') {
+    layers.push({
+      id: 'buildings-outline',
+      type: 'line',
+      source: 'openmaptiles',
+      'source-layer': 'building',
+      minzoom: isFlightSim ? 12 : 13,
+      layout: sharpLineLayout,
+      paint: {
+        'line-color': bldgStyle.outline,
+        'line-width': isNativeSmooth ? 0.9 : pxW(1.0),
+        'line-opacity': bldgStyle.outlineOpacity,
+      },
+    });
   }
 
   // Political, rail & road vector layers (skipped on USGSTopo since official USGS Topo bakes roads/trails/contours)
@@ -2199,72 +2431,35 @@ export function resolveMapStyle(
 
   } // end if (preset !== 'usgstopo')
 
-  // Flat-shaded 3D polygon buildings ONLY in polygon flight sims (omitted in sprite-based 1988 Battlehawks 1942 & pure wireframe XY Vector!)
-  if (
-    displayMode !== 'xyvector' &&
-    (preset === 'flightsim' ||
-      preset === 'f15' ||
-      preset === 'falcon4' ||
-      preset === 'owlfly2')
-  ) {
+  // 3D polygon buildings in all 5 flight sims (incl. Pacific 1942) + Pro GIS & Globe 3D 04
+  if (bldgStyle.mode === 'extrusion' && isFlightSim) {
     layers.push({
       id: 'fs-buildings',
       type: 'fill-extrusion',
       source: 'openmaptiles',
       'source-layer': 'building',
       minzoom: 12,
+      filter: ['!=', ['get', 'hide_3d'], true],
       paint: {
-        'fill-extrusion-color':
-          displayMode === 'mono'
-            ? '#36d436'
-            : displayMode === 'amber'
-              ? '#b86b00'
-              : displayMode === 'plasma'
-                ? '#b83708'
-                : displayMode === 'mac1bit'
-                  ? '#8a8a8a'
-                  : displayMode === 'stnlcd'
-                    ? '#306230'
-                    : displayMode === 'cga'
-                      ? '#ff55ff'
-                      : displayMode === 'cgarg'
-                        ? '#ff5555'
-                        : displayMode === 'zxclash'
-                          ? '#00d7d7'
-                          : displayMode === 'vfd'
-                            ? '#159982'
-                            : displayMode === 'ega'
-                              ? '#aaaaaa'
-                              : preset === 'owlfly2'
-                                ? '#8b99a8'
-                                : preset === 'falcon4'
-                                  ? '#6d7564'
-                                  : preset === 'f15'
-                                    ? '#8f7d5e'
-                                    : '#aaaaaa',
+        'fill-extrusion-color': bldgStyle.fill,
         'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 22],
-        'fill-extrusion-opacity': 1,
+        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+        'fill-extrusion-opacity': bldgStyle.opacity,
       },
     });
-  }
-
-  // Subtle 3D building extrusions in Pro GIS & Globe 3D 04
-  if (preset === 'earth3d' || preset === 'progis') {
+  } else if (bldgStyle.mode === 'extrusion' && is3dWorkstation) {
     layers.push({
       id: 'workstation-3d-buildings',
       type: 'fill-extrusion',
       source: 'openmaptiles',
       'source-layer': 'building',
-      minzoom: 13.5,
+      minzoom: 13,
+      filter: ['!=', ['get', 'hide_3d'], true],
       paint: {
-        'fill-extrusion-color':
-          preset === 'earth3d'
-            ? '#2a404f'
-            : scheme === 'dark'
-              ? '#323c4a'
-              : '#d5dbe0',
+        'fill-extrusion-color': bldgStyle.fill,
         'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 14],
-        'fill-extrusion-opacity': preset === 'earth3d' ? 0.85 : 0.65,
+        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+        'fill-extrusion-opacity': bldgStyle.opacity,
       },
     });
   }

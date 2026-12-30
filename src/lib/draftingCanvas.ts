@@ -2476,7 +2476,6 @@ export function renderDraftingMap(
       'parks-fill',
       'water-fill',
       'waterway-lines',
-      'drafting-buildings',
       'decode-buildings-anchor',
       'boundaries',
       'railroads',
@@ -2704,13 +2703,20 @@ export function renderDraftingMap(
       drawRealmAtlasMountains(ctx, map, w, h, fastMode, onDemReady);
     }
 
-    // 2d. Hand-Drafted Buildings (keep Realm Atlas folio clean like a regional map until deep town zoom)
+    // 2d. Hand-Drafted Buildings across all 8 drafting modes starting at OpenFreeMap z13
     const zoom = map.getZoom();
-    const minBldgZoom = preset === 'realmatlas' ? 15.4 : 13.5;
-    if (zoom >= minBldgZoom) {
-      const bldgFeats = safeQuery(['drafting-buildings', 'decode-buildings-anchor']);
+    if (zoom >= 13) {
+      const bldgFeats = safeQuery(['decode-buildings-anchor']);
       if (bldgFeats.length > 0) {
-        const limit = fastMode ? 800 : 3500;
+        // OpenFreeMap groups many buildings into MultiPolygons per tile; flatten ring references first
+        // so capping/striding spans all viewport tiles evenly instead of cutting off southern tiles.
+        const allRings: RingCoords[] = [];
+        for (let i = 0; i < bldgFeats.length; i++) {
+          const rings = extractPolygonRings(bldgFeats[i].geometry);
+          for (let r = 0; r < rings.length; r++) allRings.push(rings[r]);
+        }
+        const limit = fastMode ? 2400 : 16000;
+        const step = allRings.length > limit ? allRings.length / limit : 1;
         const hatchPat =
           preset !== 'watercolor'
             ? getCachedPattern(ctx, `bldg:${preset}`, () => getBuildingHatchPattern(preset))
@@ -2727,41 +2733,37 @@ export function renderDraftingMap(
         ctx.lineCap = 'round';
 
         const projBuildings: Array<{ proj: ProjectedRing; hIdx: number; large: boolean }> = [];
-        let drawn = 0;
         const projFn = activeProject;
-        for (let i = 0; i < bldgFeats.length && drawn < limit; i++) {
-          const rings = extractPolygonRings(bldgFeats[i].geometry);
-          for (const ring of rings) {
-            if (drawn >= limit) break;
-            const proj: ProjectedRing = [];
-            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-            for (const [lng, lat] of ring) {
-              let px: number;
-              let py: number;
-              if (projFn) {
-                projFn(lng, lat, scratchPt);
-                px = scratchPt[0];
-                py = scratchPt[1];
-              } else {
-                const p = map.project([lng, lat]);
-                px = p.x;
-                py = p.y;
-              }
-              proj.push([px, py]);
-              if (px < minX) minX = px;
-              if (px > maxX) maxX = px;
-              if (py < minY) minY = py;
-              if (py > maxY) maxY = py;
+        const iterCount = step > 1 ? limit : allRings.length;
+        for (let idx = 0; idx < iterCount; idx++) {
+          const ring = allRings[step > 1 ? Math.floor(idx * step) : idx];
+          const proj: ProjectedRing = [];
+          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+          for (const [lng, lat] of ring) {
+            let px: number;
+            let py: number;
+            if (projFn) {
+              projFn(lng, lat, scratchPt);
+              px = scratchPt[0];
+              py = scratchPt[1];
+            } else {
+              const p = map.project([lng, lat]);
+              px = p.x;
+              py = p.y;
             }
-            if (maxX < -10 || minX > w + 10 || maxY < -10 || minY > h + 10) continue;
-            if (maxX - minX < 3.5 && maxY - minY < 3.5) continue;
-            drawn++;
-            projBuildings.push({
-              proj,
-              hIdx: Math.floor(hashGeo(ring[0][0], ring[0][1], 7) * wcPalette.length),
-              large: maxX - minX > 16 || maxY - minY > 16,
-            });
+            proj.push([px, py]);
+            if (px < minX) minX = px;
+            if (px > maxX) maxX = px;
+            if (py < minY) minY = py;
+            if (py > maxY) maxY = py;
           }
+          if (maxX < -10 || minX > w + 10 || maxY < -10 || minY > h + 10) continue;
+          if (maxX - minX < 2.5 && maxY - minY < 2.5) continue;
+          projBuildings.push({
+            proj,
+            hIdx: Math.floor(hashGeo(ring[0][0], ring[0][1], 7) * wcPalette.length),
+            large: maxX - minX > 16 || maxY - minY > 16,
+          });
         }
 
         // Batched relief shadows for woodcut & watercolor
@@ -2930,7 +2932,9 @@ export function renderDraftingMap(
       ctx.lineJoin = 'round';
       ctx.beginPath();
       const lim = Math.min(maxCount, feats.length);
-      for (let i = 0; i < lim; i++) {
+      const step = feats.length > maxCount ? feats.length / maxCount : 1;
+      for (let idx = 0; idx < lim; idx++) {
+        const i = step > 1 ? Math.floor(idx * step) : idx;
         for (const line of extractLineStrings(feats[i].geometry)) {
           traceHandLine(ctx, map, line, roadWobble, roadOvershoot, fastMode ? 8 : 5);
         }
@@ -2952,9 +2956,9 @@ export function renderDraftingMap(
       ctx.restore();
     };
 
-    const minorCap = fastMode ? 320 : 900;
-    const majorCap = fastMode ? 240 : 520;
-    const hwyCap = fastMode ? 180 : 320;
+    const minorCap = fastMode ? 650 : 2600;
+    const majorCap = fastMode ? 500 : 2200;
+    const hwyCap = fastMode ? 400 : 1600;
 
     if (preset === 'realmatlas') {
       // Delicate dotted Shire footpaths, hand-inked double cart tracks, rubricated crimson Great Roads

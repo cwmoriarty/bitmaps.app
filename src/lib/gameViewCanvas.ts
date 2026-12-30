@@ -879,7 +879,6 @@ export function renderClassicGameMap(
     'parks-fill',
     'water-fill',
     'waterway-lines',
-    'drafting-buildings',
     'decode-buildings-anchor',
     'boundaries',
     'railroads',
@@ -1022,8 +1021,11 @@ export function renderClassicGameMap(
   // 5. Roads, Railroads & Signature Game Path Styling
   const traceLines = (feats: GeoJSON.Feature[], limit: number) => {
     ctx.beginPath();
-    const cap = Math.min(limit, feats.length);
-    for (let i = 0; i < cap; i++) {
+    const maxCap = Math.max(limit * 3, 1800);
+    const cap = Math.min(maxCap, feats.length);
+    const step = feats.length > maxCap ? feats.length / maxCap : 1;
+    for (let idx = 0; idx < cap; idx++) {
+      const i = step > 1 ? Math.floor(idx * step) : idx;
       for (const line of extractLineStrings(feats[i].geometry)) {
         proj(line[0][0], line[0][1], pt);
         ctx.moveTo(Math.round(pt[0]), Math.round(pt[1]));
@@ -1219,38 +1221,44 @@ export function renderClassicGameMap(
     }
   }
 
-  // 6. Signature Game Buildings (at zoom >= 13.5)
+  // 6. Signature Game Buildings (starting at OpenFreeMap z13)
   const zoom = map.getZoom();
-  if (zoom >= 13.5) {
-    const bldgFeats = getFeats(['drafting-buildings', 'decode-buildings-anchor']);
+  if (zoom >= 13) {
+    const bldgFeats = getFeats(['decode-buildings-anchor']);
     if (bldgFeats.length > 0) {
-      const limit = preset === 'gta2' ? 900 : 1200;
+      // Flatten MultiPolygon building rings first so capping/striding spans all viewport tiles evenly
+      const allRings: RingCoords[] = [];
+      for (let i = 0; i < bldgFeats.length; i++) {
+        const rings = extractPolygonRings(bldgFeats[i].geometry);
+        for (let r = 0; r < rings.length; r++) allRings.push(rings[r]);
+      }
+      const limit = preset === 'gta2' ? 2400 : 8000;
+      const step = allRings.length > limit ? allRings.length / limit : 1;
+      const iterCount = step > 1 ? limit : allRings.length;
       const projBldgs: Array<{ ring: ProjectedRing; cx: number; cy: number; hash: number }> = [];
-      for (let i = 0; i < bldgFeats.length && projBldgs.length < limit; i++) {
-        for (const ring of extractPolygonRings(bldgFeats[i].geometry)) {
-          if (projBldgs.length >= limit) break;
-          const pr: ProjectedRing = [];
-          let sx = 0, sy = 0, minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-          for (const [lng, lat] of ring) {
-            proj(lng, lat, pt);
-            const px = Math.round(pt[0]);
-            const py = Math.round(pt[1]);
-            pr.push([px, py]);
-            sx += px; sy += py;
-            if (px < minX) minX = px;
-            if (px > maxX) maxX = px;
-            if (py < minY) minY = py;
-            if (py > maxY) maxY = py;
-          }
-          if (maxX < -8 || minX > w + 8 || maxY < -8 || minY > h + 8) continue;
-          if (maxX - minX < 3 && maxY - minY < 3) continue;
-          projBldgs.push({
-            ring: pr,
-            cx: sx / pr.length,
-            cy: sy / pr.length,
-            hash: hashGeo(ring[0][0], ring[0][1], 19),
-          });
+      for (let idx = 0; idx < iterCount; idx++) {
+        const ring = allRings[step > 1 ? Math.floor(idx * step) : idx];
+        const pr: ProjectedRing = [];
+        let sx = 0, sy = 0, minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const [lng, lat] of ring) {
+          proj(lng, lat, pt);
+          const px = Math.round(pt[0]);
+          const py = Math.round(pt[1]);
+          pr.push([px, py]);
+          sx += px; sy += py;
+          if (px < minX) minX = px;
+          if (px > maxX) maxX = px;
+          if (py < minY) minY = py;
+          if (py > maxY) maxY = py;
         }
+        if (maxX < -8 || minX > w + 8 || maxY < -8 || minY > h + 8) continue;
+        if (maxX - minX < 2 && maxY - minY < 2) continue;
+        projBldgs.push({
+          ring: pr,
+          cx: sx / pr.length,
+          cy: sy / pr.length,
+          hash: hashGeo(ring[0][0], ring[0][1], 19),
+        });
       }
 
       if (preset === 'gta2') {
