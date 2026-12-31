@@ -2965,6 +2965,52 @@ input[type='search']::-webkit-search-results-decoration {
   gap: 4px;
 }
 
+.featured-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px;
+}
+
+.featured-mode-card {
+  display: flex;
+  flex-direction: column;
+  padding: 3px;
+  gap: 3px;
+  background: var(--surface-muted);
+  color: var(--text);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+}
+
+.featured-mode-card:hover {
+  border-color: var(--accent);
+}
+
+.featured-mode-card.active {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+
+.featured-mode-thumb {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 64 / 34;
+  border: 1px solid rgba(0, 0, 0, 0.35);
+}
+
+.featured-mode-label {
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Subtle unboxed OSM attribution in bottom-right (no bottom bar!) */
 .osm-attribution {
   position: fixed;
@@ -3548,9 +3594,9 @@ input[type='search']::-webkit-search-results-decoration {
   white-space: nowrap;
 }
 
-/* SimCity 2000 classic beveled Win95 / Mac System 7 chrome */
+/* SimCity 2000 classic beveled System 7 / Win 3.1 Maxis chrome */
 .sc2k-mode {
-  background: #182430;
+  background: #0e1722;
   color: #14181c;
   font-family: var(--ui-font, 'IBM VGA 8x16', ui-monospace, monospace);
 }
@@ -3570,9 +3616,16 @@ input[type='search']::-webkit-search-results-decoration {
   justify-content: space-between;
   gap: 8px;
   padding: 4px 8px;
-  background: #2f5b69;
-  color: #f4f7f8;
-  border-bottom: 2px solid #162b33;
+  background: repeating-linear-gradient(
+    to bottom,
+    #d4d8dc 0px,
+    #d4d8dc 1px,
+    #adb2b8 1px,
+    #adb2b8 2px
+  );
+  color: #101418;
+  border-bottom: 2px solid #2a3038;
+  box-shadow: inset 0 1px 0 #f4f6f8;
   font-size: 12px;
   font-weight: 700;
 }
@@ -3580,6 +3633,10 @@ input[type='search']::-webkit-search-results-decoration {
 .sc2k-city-title {
   flex: 1;
   min-width: 0;
+  padding: 1px 8px;
+  background: #d4d8dc;
+  border: 1px solid #7c828a;
+  text-align: center;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3606,7 +3663,7 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .sc2k-btn:hover {
-  background: #d8dce0;
+  background: #dce0e4;
 }
 
 .sc2k-toolbar {
@@ -3614,8 +3671,8 @@ input[type='search']::-webkit-search-results-decoration {
   top: 40px;
   left: 10px;
   z-index: 6;
-  width: 78px;
-  padding: 4px;
+  width: 96px;
+  padding: 3px;
   background: #c4c8cc;
   border-top: 2px solid #f4f6f8;
   border-left: 2px solid #f4f6f8;
@@ -3623,22 +3680,43 @@ input[type='search']::-webkit-search-results-decoration {
   border-bottom: 2px solid #4d545b;
   display: flex;
   flex-direction: column;
+  gap: 4px;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.42);
+}
+
+.sc2k-toolbar-head {
+  padding: 2px 3px;
+  background: #2f5b69;
+  color: #f4f7f8;
+  font-size: 9px;
+  font-weight: 700;
+  text-align: center;
+  letter-spacing: 0.04em;
+}
+
+.sc2k-tool-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
   gap: 3px;
-  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.35);
 }
 
 .sc2k-tool {
-  padding: 5px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 2px;
   background: #d2d6da;
   color: #161a1e;
   border-top: 2px solid #f4f6f8;
   border-left: 2px solid #f4f6f8;
   border-right: 2px solid #636b73;
   border-bottom: 2px solid #636b73;
-  font-size: 10px;
+  font-size: 8px;
   font-weight: 700;
+  line-height: 1;
   cursor: pointer;
-  text-align: center;
 }
 
 .sc2k-tool:hover {
@@ -3654,10 +3732,62 @@ input[type='search']::-webkit-search-results-decoration {
   border-bottom-color: #74c69d;
 }
 
+.sc2k-rci {
+  padding: 4px 6px 3px;
+  background: #202428;
+  border-top: 1px solid #4d545b;
+  border-left: 1px solid #4d545b;
+  border-right: 1px solid #f4f6f8;
+  border-bottom: 1px solid #f4f6f8;
+}
+
+.sc2k-rci-bars {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
+  height: 30px;
+  border-bottom: 1px solid #687078;
+}
+
+.sc2k-rci-col {
+  width: 14px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.sc2k-rci-bar {
+  width: 10px;
+}
+
+.sc2k-rci-r {
+  background: #38c448;
+  border-top: 1px solid #9cf0a4;
+}
+
+.sc2k-rci-c {
+  background: #3c8ce8;
+  border-top: 1px solid #a4d0ff;
+}
+
+.sc2k-rci-i {
+  background: #ecc838;
+  border-top: 1px solid #fff098;
+}
+
+.sc2k-rci-labels {
+  display: flex;
+  justify-content: space-around;
+  margin-top: 2px;
+  color: #e6eaee;
+  font-size: 9px;
+  font-weight: 700;
+}
+
 .sc2k-tool-meta {
-  padding: 3px 2px 1px;
+  padding: 2px 2px 1px;
   text-align: center;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 700;
   color: #2c353d;
 }
@@ -3667,15 +3797,15 @@ input[type='search']::-webkit-search-results-decoration {
   top: 40px;
   right: 12px;
   z-index: 7;
-  width: 210px;
+  width: 216px;
   background: #cfd3d7;
   color: #14181c;
   border-top: 2px solid #f4f6f8;
   border-left: 2px solid #f4f6f8;
   border-right: 2px solid #4d545b;
   border-bottom: 2px solid #4d545b;
-  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.4);
-  font-size: 12px;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.42);
+  font-size: 11px;
 }
 
 .sc2k-query-head {
@@ -3699,7 +3829,7 @@ input[type='search']::-webkit-search-results-decoration {
 .sc2k-minimap-frame {
   position: absolute;
   right: 12px;
-  bottom: 12px;
+  bottom: 24px;
   z-index: 6;
   padding: 4px;
   background: #c4c8cc;
@@ -3707,7 +3837,7 @@ input[type='search']::-webkit-search-results-decoration {
   border-left: 2px solid #f4f6f8;
   border-right: 2px solid #4d545b;
   border-bottom: 2px solid #4d545b;
-  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.4);
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.42);
 }
 
 .sc2k-minimap-head {
@@ -3720,10 +3850,11 @@ input[type='search']::-webkit-search-results-decoration {
 
 .sc2k-minimap-canvas {
   display: block;
-  width: 112px;
-  height: 112px;
+  width: 120px;
+  height: 120px;
   border: 1px solid #3c444c;
   image-rendering: pixelated;
+  cursor: pointer;
 }
 
 /* ==========================================================================

@@ -162,7 +162,7 @@ function readInitialUrlParams() {
     ? { lat: rawLat, lng: rawLon }
     : cachedIpCenter ?? { lat: 40.7128, lng: -74.006 };
   const zoom =
-    Number.isFinite(rawZoom) && rawZoom >= 1 && rawZoom <= 22 ? rawZoom : hasCoords ? 14 : 12;
+    Number.isFinite(rawZoom) && rawZoom >= 1 && rawZoom <= 22 ? rawZoom : hasCoords ? 14 : 13.6;
   const bearing = Number.isFinite(rawBearing) ? ((rawBearing % 360) + 360) % 360 : 0;
 
   let initialPlace: Place | null = null;
@@ -678,7 +678,7 @@ export function App() {
 
       const ipCoords = await fetchIpGeolocation(controller.signal);
       if (ipCoords) {
-        applyStartingCenter(ipCoords, 12, false);
+        applyStartingCenter(ipCoords, 13.6, false);
       }
       if (!cancelled) setUrlSyncReady(true);
     };

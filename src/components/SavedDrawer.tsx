@@ -134,6 +134,27 @@ const SUITE_TITLES: Record<MapStylePreset, string> = {
   pmtiles: 'Display Properties — R2',
 };
 
+const FEATURED_MODE_CARDS: ReadonlyArray<{
+  preset: MapStylePreset;
+  label: string;
+  bg: string;
+  water: string;
+  road: string;
+  hwy: string;
+  bldg: string;
+  bldgStroke: string;
+  accent: string;
+}> = [
+  { preset: 'tiger', label: 'TIGER', bg: '#060a08', water: '#091e2e', road: '#74c69d', hwy: '#ff5555', bldg: '#13261d', bldgStroke: '#2c5c46', accent: '#74c69d' },
+  { preset: 'realmatlas', label: 'REALM ATLAS', bg: '#f2e3bf', water: '#d8cca8', road: '#4a311a', hwy: '#a32319', bldg: '#d8c398', bldgStroke: '#4d351d', accent: '#a32319' },
+  { preset: 'marioworld', label: 'WORLD MAP 90', bg: '#58b838', water: '#2870e8', road: '#f8d880', hwy: '#e84830', bldg: '#e83828', bldgStroke: '#181820', accent: '#ffe828' },
+  { preset: 'simcity2000', label: 'ISO CITY 94', bg: '#bfa26e', water: '#245ca8', road: '#4a4e54', hwy: '#c4c8ce', bldg: '#6ca4bc', bldgStroke: '#202428', accent: '#38c448' },
+  { preset: 'cad98', label: 'CAD R14', bg: '#000000', water: '#001c1c', road: '#ffffff', hwy: '#ffff00', bldg: '#000000', bldgStroke: '#ff8800', accent: '#00ffff' },
+  { preset: 'watercolor', label: 'WATERCOLOR', bg: '#f8f4e8', water: '#93bbd2', road: '#f4c778', hwy: '#e68468', bldg: '#d8a688', bldgStroke: '#3d3732', accent: '#7ba868' },
+  { preset: 'usgsimagery', label: 'USGS HYBRID', bg: '#1e2c22', water: '#10283d', road: '#ffe380', hwy: '#ff922b', bldg: '#44503c', bldgStroke: '#ffe380', accent: '#ffe380' },
+  { preset: 'webmaps2005', label: 'WEB MAPS 05', bg: '#f2efe9', water: '#99b3cc', road: '#f8d568', hwy: '#f59f3d', bldg: '#d8d8d0', bldgStroke: '#9c9c94', accent: '#3366cc' },
+];
+
 type DrawerTab = 'modes' | 'display' | 'places' | 'about';
 
 export function SavedDrawer({
@@ -398,6 +419,41 @@ export function SavedDrawer({
           >
             {effectiveTab === 'modes' && (
               <>
+                <fieldset className="props-group">
+                  <legend className="props-legend">Featured</legend>
+                  <div className="featured-mode-grid">
+                    {FEATURED_MODE_CARDS.map((card) => (
+                      <button
+                        key={card.preset}
+                        type="button"
+                        aria-pressed={stylePreset === card.preset}
+                        className={`featured-mode-card ${stylePreset === card.preset ? 'active' : ''}`}
+                        onClick={() => {
+                          onChangeStylePreset(card.preset);
+                          if (card.preset === 'simcity2000') onClose();
+                        }}
+                      >
+                        <svg
+                          className="featured-mode-thumb"
+                          viewBox="0 0 64 34"
+                          aria-hidden="true"
+                        >
+                          <rect width="64" height="34" fill={card.bg} />
+                          <path d="M44 0 L64 0 L64 34 L48 34 Q42 22 46 12 Z" fill={card.water} />
+                          <rect x="6" y="5" width="11" height="8" fill={card.bldg} stroke={card.bldgStroke} strokeWidth="1" />
+                          <rect x="20" y="6" width="9" height="10" fill={card.bldg} stroke={card.bldgStroke} strokeWidth="1" />
+                          <rect x="8" y="19" width="13" height="9" fill={card.bldg} stroke={card.bldgStroke} strokeWidth="1" />
+                          <rect x="25" y="20" width="12" height="8" fill={card.bldg} stroke={card.bldgStroke} strokeWidth="1" />
+                          <path d="M0 16 L45 14 M18 0 L22 34 M35 0 L38 34" stroke={card.road} strokeWidth="1.8" fill="none" />
+                          <path d="M0 28 Q24 22 45 4" stroke={card.hwy} strokeWidth="2.4" fill="none" />
+                          <circle cx="34" cy="14" r="2.2" fill={card.accent} />
+                        </svg>
+                        <span className="featured-mode-label">{card.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+
                 <fieldset className="props-group">
                   <legend className="props-legend">GIS &amp; CAD</legend>
                   <div className="pill-group">
