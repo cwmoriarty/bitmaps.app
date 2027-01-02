@@ -110,6 +110,14 @@ export function __resetWorkerStateForTests(): void {
 
 const USER_AGENT = 'bitmaps.app/1.0 (+https://bitmaps.app; contact@cwmoriarty.com)';
 
+const SECURITY_HEADERS: Record<string, string> = {
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(self), payment=(), usb=()',
+};
+
 function parseAllowedOrigins(env: Env): string[] {
   return (env.ALLOWED_ORIGINS || '')
     .split(',')
@@ -190,6 +198,9 @@ function isValidLatLon(lat: number, lon: number): boolean {
 
 function withCors(response: Response, corsHeaders: Record<string, string>, cacheStatus: string): Response {
   const headers = new Headers(response.headers);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+    headers.set(k, v);
+  }
   for (const [k, v] of Object.entries(corsHeaders)) {
     headers.set(k, v);
   }
@@ -208,6 +219,7 @@ function jsonError(
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
+      ...SECURITY_HEADERS,
       ...corsHeaders,
       ...extraHeaders,
     },
@@ -435,8 +447,14 @@ async function handleR2Tile(
     return jsonError(404, 'R2 tiles bucket is not configured.', corsHeaders);
   }
 
-  // Strict key validation: prevent traversal and restrict to .pmtiles archives
-  if (key.includes('..') || !/^[a-zA-Z0-9._/-]+\.pmtiles$/.test(key)) {
+  // Strict key validation: prevent traversal, leading/duplicate slashes, and restrict to .pmtiles archives
+  if (
+    key.startsWith('/') ||
+    key.includes('..') ||
+    key.includes('//') ||
+    key.includes('\\') ||
+    !/^[a-zA-Z0-9._/-]+\.pmtiles$/.test(key)
+  ) {
     return jsonError(400, 'Invalid tile archive path.', corsHeaders);
   }
 
@@ -526,7 +544,7 @@ export default {
 
     try {
       if (request.method === 'OPTIONS') {
-        return new Response(null, { status: 204, headers: corsHeaders });
+        return new Response(null, { status: 204, headers: { ...SECURITY_HEADERS, ...corsHeaders } });
       }
 
       if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -535,7 +553,12 @@ export default {
 
       if (url.pathname === '/health') {
         return new Response(JSON.stringify({ status: 'ok', service: 'bitmaps-api-proxy' }), {
-          headers: { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders },
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+            ...SECURITY_HEADERS,
+            ...corsHeaders,
+          },
         });
       }
 
@@ -593,6 +616,7 @@ export default {
             headers: {
               'Content-Type': 'application/json; charset=utf-8',
               'Cache-Control': 'private, no-store',
+              ...SECURITY_HEADERS,
               ...corsHeaders,
             },
           }

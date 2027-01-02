@@ -317,4 +317,44 @@ describe('bitmaps-api-proxy Cloudflare Worker', () => {
     );
     expect(res.status).toBe(502);
   });
+
+  it('sets security headers and blocks localhost Origin in production and malformed /tiles/ paths', async () => {
+    const env = makeEnv({
+      TILES_BUCKET: {
+        head: vi.fn(),
+        get: vi.fn(),
+      } as unknown as R2Bucket,
+    });
+
+    const health = await worker.fetch(
+      new Request('https://api.bitmaps.app/health', {
+        headers: { Origin: 'https://bitmaps.app' },
+      }),
+      env,
+      makeCtx()
+    );
+    expect(health.status).toBe(200);
+    expect(health.headers.get('Strict-Transport-Security')).toContain('max-age=');
+    expect(health.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(health.headers.get('X-Frame-Options')).toBe('DENY');
+    expect(health.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
+
+    const localhostBlocked = await worker.fetch(
+      new Request('https://api.bitmaps.app/api/geocode?q=boston', {
+        headers: { Origin: 'http://localhost:5173', 'CF-Connecting-IP': '1.2.3.25' },
+      }),
+      env,
+      makeCtx()
+    );
+    expect(localhostBlocked.status).toBe(403);
+
+    const leadingSlash = await worker.fetch(
+      new Request('https://api.bitmaps.app/tiles//planet.pmtiles', {
+        headers: { Origin: 'https://bitmaps.app', 'CF-Connecting-IP': '1.2.3.26' },
+      }),
+      env,
+      makeCtx()
+    );
+    expect(leadingSlash.status).toBe(400);
+  });
 });
