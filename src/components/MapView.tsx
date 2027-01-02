@@ -21,12 +21,15 @@ import {
 import { createRetroGpuPipeline, type RetroGpuPipeline } from '../lib/retroShader';
 import { getComputerCanvasFontSpec, resolveComputerFont } from '../lib/int10hFonts';
 import {
+  ensurePMTilesProtocol,
   getEmulatorPalette,
   getFramebufferMetrics,
   getLabelColors,
   getNativePixelRatio,
   getPixelGrid,
   getResolutionLodBias,
+  isPMTilesProtocolReady,
+  isValidPmtilesUrl,
   resolveMapStyle,
 } from '../lib/mapStyles';
 import type { ColorScheme } from '../lib/theme';
@@ -1249,16 +1252,20 @@ export function MapView({
 
     let map: MapLibreMap;
     try {
+      const waitForPMTiles =
+        stylePreset === 'pmtiles' && isValidPmtilesUrl(pmtilesUrl) && !isPMTilesProtocolReady();
       map = new maplibregl.Map({
         container: containerRef.current,
-        style: resolveMapStyle(
-          stylePreset,
-          displayMode,
-          colorScheme,
-          pmtilesUrl,
-          resolutionMode,
-          initMetrics.pixelRatio
-        ),
+        style: waitForPMTiles
+          ? { version: 8, sources: {}, layers: [] }
+          : resolveMapStyle(
+              stylePreset,
+              displayMode,
+              colorScheme,
+              pmtilesUrl,
+              resolutionMode,
+              initMetrics.pixelRatio
+            ),
         center: [initialCenter.lng, initialCenter.lat],
         zoom: initialZoom,
         bearing: initialBearing,
@@ -1442,21 +1449,48 @@ export function MapView({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
+    const needsPMTiles = stylePreset === 'pmtiles' && isValidPmtilesUrl(pmtilesUrl);
+    const waitingForProtocol = needsPMTiles && !isPMTilesProtocolReady();
     if (!styleInitializedRef.current) {
       styleInitializedRef.current = true;
-      return;
+      if (!waitingForProtocol) return;
     }
-    const host = containerRef.current;
-    const metrics = getFramebufferMetrics(
-      resolutionMode,
-      host?.clientWidth || window.innerWidth,
-      host?.clientHeight || window.innerHeight
-    );
-    map.resize();
-    map.setPixelRatio(metrics.pixelRatio);
-    map.setStyle(
-      resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl, resolutionMode, metrics.pixelRatio)
-    );
+
+    const applyStyle = () => {
+      const host = containerRef.current;
+      const metrics = getFramebufferMetrics(
+        resolutionMode,
+        host?.clientWidth || window.innerWidth,
+        host?.clientHeight || window.innerHeight
+      );
+      map.resize();
+      map.setPixelRatio(metrics.pixelRatio);
+      map.setStyle(
+        resolveMapStyle(stylePreset, displayMode, colorScheme, pmtilesUrl, resolutionMode, metrics.pixelRatio)
+      );
+    };
+
+    if (waitingForProtocol) {
+      let cancelled = false;
+      void ensurePMTilesProtocol()
+        .then(() => {
+          if (cancelled || mapRef.current !== map) return;
+          applyStyle();
+        })
+        .catch(() => {
+          if (cancelled || mapRef.current !== map) return;
+          setMapNotice({
+            kind: 'error',
+            text: 'Failed to load PMTiles protocol handler.',
+            reloadable: true,
+          });
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    applyStyle();
   }, [stylePreset, displayMode, resolutionMode, colorScheme, pmtilesUrl]);
 
   // Keep MapLibre canvas dimensions synchronized whenever the unified virtual screen resizes
