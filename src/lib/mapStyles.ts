@@ -21,15 +21,24 @@ const USGS_SHADED_TILES =
 let protocolRegistered = false;
 let protocolPromise: Promise<void> | null = null;
 
+export function isPMTilesProtocolReady(): boolean {
+  return protocolRegistered;
+}
+
 export function ensurePMTilesProtocol(): Promise<void> {
   if (protocolRegistered) return Promise.resolve();
   if (!protocolPromise) {
-    protocolPromise = import('pmtiles').then(({ Protocol }) => {
-      if (protocolRegistered) return;
-      const protocol = new Protocol();
-      maplibregl.addProtocol('pmtiles', protocol.tile);
-      protocolRegistered = true;
-    });
+    protocolPromise = import('pmtiles')
+      .then(({ Protocol }) => {
+        if (protocolRegistered) return;
+        const protocol = new Protocol();
+        maplibregl.addProtocol('pmtiles', protocol.tile);
+        protocolRegistered = true;
+      })
+      .catch((err) => {
+        protocolPromise = null;
+        throw err;
+      });
   }
   return protocolPromise;
 }

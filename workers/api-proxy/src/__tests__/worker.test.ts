@@ -303,7 +303,10 @@ describe('bitmaps-api-proxy Cloudflare Worker', () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(
       new Response('x', {
         status: 200,
-        headers: { 'Content-Length': String(3 * 1024 * 1024) },
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': String(3 * 1024 * 1024),
+        },
       })
     );
     vi.stubGlobal('fetch', fetchMock);
@@ -334,6 +337,9 @@ describe('bitmaps-api-proxy Cloudflare Worker', () => {
       makeCtx()
     );
     expect(health.status).toBe(200);
+    expect(health.headers.get('Content-Security-Policy')).toBe(
+      "default-src 'none'; frame-ancestors 'none'"
+    );
     expect(health.headers.get('Strict-Transport-Security')).toContain('max-age=');
     expect(health.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(health.headers.get('X-Frame-Options')).toBe('DENY');
@@ -356,5 +362,120 @@ describe('bitmaps-api-proxy Cloudflare Worker', () => {
       makeCtx()
     );
     expect(leadingSlash.status).toBe(400);
+
+    const crossSiteTile = await worker.fetch(
+      new Request('https://api.bitmaps.app/tiles/planet.pmtiles', {
+        headers: { 'Sec-Fetch-Site': 'cross-site', 'CF-Connecting-IP': '1.2.3.27' },
+      }),
+      env,
+      makeCtx()
+    );
+    expect(crossSiteTile.status).toBe(403);
+  });
+
+  it('omits public fallbacks for custom bike/foot routing servers and strips auth headers on cross-origin failover', async () => {
+    const customBike = resolveRouteUpstreams(
+      'cycling',
+      '-71.0589,42.3601;-71.0922,42.3598',
+      makeEnv({ OSRM_BIKE_BASE_URL: 'https://bike.internal.example' })
+    );
+    expect(customBike.primary).toContain('https://bike.internal.example/route/v1/cycling/');
+    expect(customBike.fallback).toBeUndefined();
+
+    const customFoot = resolveRouteUpstreams(
+      'foot',
+      '-71.0589,42.3601;-71.0922,42.3598',
+      makeEnv({ OSRM_FOOT_BASE_URL: 'https://foot.internal.example' })
+    );
+    expect(customFoot.primary).toContain('https://foot.internal.example/route/v1/foot/');
+    expect(customFoot.fallback).toBeUndefined();
+
+    const primaryRes = new Response('down', { status: 503 });
+    const primaryCancel = vi.spyOn(primaryRes.body!, 'cancel');
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(primaryRes)
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: 'Ok', routes: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await worker.fetch(
+      new Request(
+        'https://api.bitmaps.app/api/route?profile=driving&coords=-71.0589,42.3601;-71.0922,42.3598',
+        { headers: { 'CF-Connecting-IP': '1.2.3.28' } }
+      ),
+      makeEnv({
+        OSRM_BASE_URL: 'https://routing.openstreetmap.de/routed-car',
+        ROUTING_API_KEY: 'super-secret-token',
+      }),
+      makeCtx()
+    );
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const primaryHeaders = fetchMock.mock.calls[0][1]?.headers as Record<string, string>;
+    const fallbackHeaders = fetchMock.mock.calls[1][1]?.headers as Record<string, string>;
+    expect(primaryHeaders.Authorization).toBe('Bearer super-secret-token');
+    expect(fallbackHeaders.Authorization).toBeUndefined();
+    expect(primaryCancel).toHaveBeenCalledTimes(1);
+
+    const primaryErr = new Response('bad gateway', { status: 502 });
+    const fallbackErr = new Response('unavailable', { status: 503 });
+    const fallbackCancel = vi.spyOn(fallbackErr.body!, 'cancel');
+    fetchMock.mockResolvedValueOnce(primaryErr).mockResolvedValueOnce(fallbackErr);
+
+    const bothFail = await worker.fetch(
+      new Request(
+        'https://api.bitmaps.app/api/route?profile=driving&coords=-71.0590,42.3602;-71.0923,42.3599',
+        { headers: { 'CF-Connecting-IP': '1.2.3.29' } }
+      ),
+      makeEnv({ OSRM_BASE_URL: 'https://routing.openstreetmap.de/routed-car' }),
+      makeCtx()
+    );
+    expect(bothFail.status).toBe(502);
+    expect(fallbackCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects non-JSON HTTP 200 upstream responses without caching and normalizes JSON Content-Type', async () => {
+    const htmlRes = new Response('<html>error</html>', {
+      status: 200,
+      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    });
+    const htmlCancel = vi.spyOn(htmlRes.body!, 'cancel');
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(htmlRes)
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ features: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/geo+json; charset=ISO-8859-1' },
+        })
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const rejected = await worker.fetch(
+      new Request('https://api.bitmaps.app/api/geocode?q=htmltest', {
+        headers: { Origin: 'https://bitmaps.app', 'CF-Connecting-IP': '1.2.3.30' },
+      }),
+      makeEnv(),
+      makeCtx()
+    );
+    expect(rejected.status).toBe(502);
+    expect(htmlCancel).toHaveBeenCalledTimes(1);
+    expect(cacheStore.size).toBe(0);
+
+    const accepted = await worker.fetch(
+      new Request('https://api.bitmaps.app/api/geocode?q=geojsontest', {
+        headers: { Origin: 'https://bitmaps.app', 'CF-Connecting-IP': '1.2.3.31' },
+      }),
+      makeEnv(),
+      makeCtx()
+    );
+    expect(accepted.status).toBe(200);
+    expect(accepted.headers.get('Content-Type')).toBe('application/json; charset=utf-8');
+    expect(cacheStore.size).toBe(1);
   });
 });

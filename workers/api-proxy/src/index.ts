@@ -44,13 +44,19 @@ export function resolveRouteUpstreams(
   if (profile === 'cycling') {
     const bikeBase = env.OSRM_BIKE_BASE_URL?.replace(/\/+$/, '');
     if (bikeBase) {
-      return {
-        primary: formatEndpoint(bikeBase, 'cycling'),
-        fallback: formatEndpoint(
-          bikeBase === DEFAULT_OSRM_BIKE ? FALLBACK_OSRM_DEMO : DEFAULT_OSRM_BIKE,
-          'cycling'
-        ),
-      };
+      if (bikeBase === DEFAULT_OSRM_BIKE) {
+        return {
+          primary: formatEndpoint(bikeBase, 'cycling'),
+          fallback: formatEndpoint(FALLBACK_OSRM_DEMO, 'cycling'),
+        };
+      }
+      if (bikeBase === FALLBACK_OSRM_DEMO) {
+        return {
+          primary: formatEndpoint(bikeBase, 'cycling'),
+          fallback: formatEndpoint(DEFAULT_OSRM_BIKE, 'cycling'),
+        };
+      }
+      return { primary: formatEndpoint(bikeBase, 'cycling') };
     }
     if (isPublicDefault) {
       return {
@@ -64,13 +70,19 @@ export function resolveRouteUpstreams(
   if (profile === 'foot') {
     const footBase = env.OSRM_FOOT_BASE_URL?.replace(/\/+$/, '');
     if (footBase) {
-      return {
-        primary: formatEndpoint(footBase, 'foot'),
-        fallback: formatEndpoint(
-          footBase === DEFAULT_OSRM_FOOT ? FALLBACK_OSRM_DEMO : DEFAULT_OSRM_FOOT,
-          'foot'
-        ),
-      };
+      if (footBase === DEFAULT_OSRM_FOOT) {
+        return {
+          primary: formatEndpoint(footBase, 'foot'),
+          fallback: formatEndpoint(FALLBACK_OSRM_DEMO, 'foot'),
+        };
+      }
+      if (footBase === FALLBACK_OSRM_DEMO) {
+        return {
+          primary: formatEndpoint(footBase, 'foot'),
+          fallback: formatEndpoint(DEFAULT_OSRM_FOOT, 'foot'),
+        };
+      }
+      return { primary: formatEndpoint(footBase, 'foot') };
     }
     if (isPublicDefault) {
       return {
@@ -111,6 +123,7 @@ export function __resetWorkerStateForTests(): void {
 const USER_AGENT = 'bitmaps.app/1.0 (+https://bitmaps.app; contact@cwmoriarty.com)';
 
 const SECURITY_HEADERS: Record<string, string> = {
+  'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -331,8 +344,11 @@ async function proxyJsonWithEdgeCache(
     return withCors(cached, corsHeaders, 'HIT');
   }
 
+  const primaryOrigin = new URL(upstreamUrl).origin;
+
   const attemptFetch = async (
-    targetUrl: string
+    targetUrl: string,
+    includeExtraHeaders: boolean
   ): Promise<{ res: Response | null; backedOffSeconds?: number }> => {
     const host = new URL(targetUrl).host;
     const now = Date.now();
@@ -348,7 +364,7 @@ async function proxyJsonWithEdgeCache(
         headers: {
           'User-Agent': USER_AGENT,
           Accept: 'application/json',
-          ...extraHeaders,
+          ...(includeExtraHeaders ? extraHeaders : undefined),
         },
         signal: AbortSignal.timeout(4500),
         cf: {
@@ -377,17 +393,34 @@ async function proxyJsonWithEdgeCache(
     }
   };
 
-  let attempt = await attemptFetch(upstreamUrl);
+  let attempt = await attemptFetch(upstreamUrl, true);
   let upstream = attempt.res;
   let backedOffSeconds = attempt.backedOffSeconds;
 
   if ((!upstream || !upstream.ok) && fallbackUpstreamUrl && fallbackUpstreamUrl !== upstreamUrl) {
-    const fallbackAttempt = await attemptFetch(fallbackUpstreamUrl);
+    const sameOriginFallback = new URL(fallbackUpstreamUrl).origin === primaryOrigin;
+    const fallbackAttempt = await attemptFetch(fallbackUpstreamUrl, sameOriginFallback);
     if (fallbackAttempt.res && (fallbackAttempt.res.ok || !upstream)) {
+      if (upstream) {
+        try {
+          await upstream.body?.cancel();
+        } catch {
+          // ignore cancel error
+        }
+      }
       upstream = fallbackAttempt.res;
       backedOffSeconds = fallbackAttempt.backedOffSeconds;
-    } else if (!upstream && fallbackAttempt.backedOffSeconds) {
-      backedOffSeconds = fallbackAttempt.backedOffSeconds;
+    } else {
+      if (fallbackAttempt.res) {
+        try {
+          await fallbackAttempt.res.body?.cancel();
+        } catch {
+          // ignore cancel error
+        }
+      }
+      if (!upstream && fallbackAttempt.backedOffSeconds) {
+        backedOffSeconds = fallbackAttempt.backedOffSeconds;
+      }
     }
   }
 
@@ -419,6 +452,19 @@ async function proxyJsonWithEdgeCache(
     );
   }
 
+  const rawContentType = upstream.headers.get('Content-Type') || '';
+  const mediaType = rawContentType.split(';', 1)[0].trim().toLowerCase();
+  const isJsonContentType =
+    mediaType === 'application/json' || /^application\/[a-z0-9.+-]+\+json$/.test(mediaType);
+  if (!isJsonContentType) {
+    try {
+      await upstream.body?.cancel();
+    } catch {
+      // ignore cancel error
+    }
+    return jsonError(502, 'Upstream returned non-JSON response.', corsHeaders);
+  }
+
   const body = await readBoundedBody(upstream, MAX_UPSTREAM_JSON_BYTES);
   if (!body) {
     return jsonError(502, 'Upstream response exceeded size limit or failed.', corsHeaders);
@@ -427,7 +473,7 @@ async function proxyJsonWithEdgeCache(
   // Store in Cloudflare Edge Cache WITHOUT Vary: Origin or requester-specific CORS headers
   const swr = Math.min(3600, ttlSeconds);
   const cacheHeaders = new Headers({
-    'Content-Type': upstream.headers.get('Content-Type') || 'application/json; charset=utf-8',
+    'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': `public, max-age=${ttlSeconds}, stale-while-revalidate=${swr}`,
   });
   const cacheableResponse = new Response(body, { status: 200, headers: cacheHeaders });
@@ -569,7 +615,7 @@ export default {
       }
       if (
         !originHeader &&
-        url.pathname.startsWith('/api/') &&
+        (url.pathname.startsWith('/api/') || url.pathname.startsWith('/tiles/')) &&
         request.headers.get('Sec-Fetch-Site') === 'cross-site'
       ) {
         return jsonError(403, 'Cross-site request not allowed.', corsHeaders);

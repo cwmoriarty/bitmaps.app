@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { resolveMapStyle } from '../lib/mapStyles';
+import { describe, expect, it, vi } from 'vitest';
+import { ensurePMTilesProtocol, isPMTilesProtocolReady, resolveMapStyle } from '../lib/mapStyles';
 import { DISPLAY_MODES, PRESET_URL_SLUGS, type MapStylePreset } from '../types/map';
 
 const ALL_PRESETS = Object.keys(PRESET_URL_SLUGS) as MapStylePreset[];
@@ -79,5 +79,36 @@ describe('resolveMapStyle building coverage across all views and adapters', () =
       expect(rasterIdx).toBeGreaterThanOrEqual(0);
       expect(bldgIdx).toBeGreaterThan(rasterIdx);
     }
+  });
+
+  it('retries PMTiles protocol loading after a transient failure and exposes readiness', async () => {
+    vi.resetModules();
+    const addProtocol = vi.fn();
+    let shouldFail = true;
+    vi.doMock('maplibre-gl', () => ({ default: { addProtocol } }));
+    vi.doMock('pmtiles', () => ({
+      Protocol: class {
+        tile = vi.fn();
+        constructor() {
+          if (shouldFail) throw new Error('chunk load failed');
+        }
+      },
+    }));
+
+    const mod = await import('../lib/mapStyles');
+    expect(mod.isPMTilesProtocolReady()).toBe(false);
+    await expect(mod.ensurePMTilesProtocol()).rejects.toThrow('chunk load failed');
+    expect(mod.isPMTilesProtocolReady()).toBe(false);
+
+    shouldFail = false;
+    await mod.ensurePMTilesProtocol();
+    expect(mod.isPMTilesProtocolReady()).toBe(true);
+    expect(addProtocol).toHaveBeenCalledTimes(1);
+    expect(isPMTilesProtocolReady()).toBe(false);
+    expect(typeof ensurePMTilesProtocol).toBe('function');
+
+    vi.doUnmock('maplibre-gl');
+    vi.doUnmock('pmtiles');
+    vi.resetModules();
   });
 });
